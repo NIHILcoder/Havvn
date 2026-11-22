@@ -238,13 +238,14 @@ export class RSSService {
       if (!current()) return [];
       if (wasFailing) this.scheduleCheck({ ...feed, consecutiveFailures: 0 });
       log.debug('RSS feed unchanged (304)', { name: feed.name });
+      await this.applyPendingRules(feed, current);
       return db.getRSSItems(feedId);
     }
 
     const items = parseFeed(fetched.body, feedId);
 
     // Save and learn which items are actually NEW (not seen on a prior check)
-    const newItems = await db.saveRSSItems(items);
+    const newItems = await db.saveRSSItems(items, !isFirstCheck);
     if (!current()) return [];
     await db.updateRSSFeed(feedId, {
       lastChecked: checkedAt,
@@ -259,9 +260,8 @@ export class RSSService {
     // A feed that recovered goes back to its normal interval from its backoff.
     if (wasFailing) this.scheduleCheck({ ...feed, consecutiveFailures: 0 });
 
-    // Rules act only on items that appeared after the feed was added.
+    await this.applyPendingRules(feed, current);
     if (!isFirstCheck && newItems.length > 0) {
-      await this.applyRules(feed, newItems, current);
       // A feed fetching quietly in the background is invisible otherwise: you
       // only learn it found something by opening the page.
       if (current()) await this.notifyNewItems(feed, newItems);
@@ -269,6 +269,13 @@ export class RSSService {
 
     log.info('RSS feed checked', { name: feed.name, items: items.length, newItems: newItems.length });
     return items;
+  }
+
+  private async applyPendingRules(feed: RSSFeed, current: () => boolean): Promise<void> {
+    const pending = (await db.getRSSItems(feed.id)).filter(item => item.pendingAutoGrab);
+    if (!current() || pending.length === 0) return;
+    const retry = await this.applyRules(feed, pending.filter(item => !item.downloaded && !item.ignored), current);
+    if (current()) db.clearRSSAutoGrab(feed.id, new Set(pending.map(item => item.guid).filter(guid => !retry.has(guid))));
   }
 
   /** Tell the user a feed brought something in, if they asked to be told. */
@@ -289,15 +296,15 @@ export class RSSService {
    * Replaces the old one-filter-per-feed path: a rule can span feeds, several
    * rules can share a feed, and each brings its own destination.
    */
-  private async applyRules(feed: RSSFeed, newItems: RSSItem[], current: () => boolean): Promise<void> {
+  private async applyRules(feed: RSSFeed, newItems: RSSItem[], current: () => boolean): Promise<Set<string>> {
+    const retry = new Set<string>();
     const rules = (await db.getRSSRules()).filter(r => r.enabled && ruleCoversFeed(r, feed.id));
-    if (rules.length === 0) return;
 
     // One item can satisfy two rules; download it once, for the first that claims it.
     const claimed = new Set<string>();
 
     for (const rule of rules) {
-      if (!current()) return;
+      if (!current()) break;
       const candidates = newItems.filter(i => !claimed.has(i.guid));
       if (candidates.length === 0) break;
 
@@ -312,6 +319,11 @@ export class RSSService {
       for (const item of selected) claimed.add(item.guid);
 
       const grabbed = await this.downloadForRule(rule, feed, selected, current);
+      if (!current()) break;
+      const successful = new Set(grabbed);
+      for (const item of selected) {
+        if (!successful.has(item.guid)) retry.add(item.guid);
+      }
       await db.updateRSSRule(rule.id, {
         lastMatch: new Date().toISOString(),
         grabbedKeys: rememberKeys(rule, keysToRemember(rule, selected, grabbed)),
@@ -324,6 +336,7 @@ export class RSSService {
         skippedDuplicates: skippedDuplicates.length,
       });
     }
+    return retry;
   }
 
   async checkAllFeeds(): Promise<void> {

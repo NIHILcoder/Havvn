@@ -29,8 +29,8 @@ const POLL_MS = 15000;
 
 let timer: NodeJS.Timeout | null = null;
 let mainWindow: BrowserWindow | null = null;
-let lastKey: string | null = null;          // last network key we applied for
-let activeProfileId: string | null = null;  // profile currently in effect ('' base)
+let lastKey: string | null = null;
+let activeProfileId: string | null = null;
 let lastInfo: NetworkInfo = { key: '', label: '' };
 let generation = 0;
 
@@ -102,15 +102,6 @@ function toInfo(mac?: string, ssid?: string, name?: string, iface?: string, gate
 }
 
 // ── Apply ────────────────────────────────────────────────────────────────────
-/** Push the effective (base + overlay) engine settings live. Never writes base. */
-async function applyEffective(profile: NetworkProfile | null): Promise<void> {
-  try {
-    await getTorrentManager().setNetworkProfile(profile);
-  } catch (e) {
-    log.warn('Failed to apply effective settings', { error: e instanceof Error ? e.message : String(e) });
-  }
-}
-
 /** Re-evaluate the current network and apply the matching profile (or base). */
 export async function applyForCurrentNetwork(force = false): Promise<void> {
   const revision = ++generation;
@@ -119,24 +110,29 @@ export async function applyForCurrentNetwork(force = false): Promise<void> {
   if (revision !== generation) return;
   lastInfo = info;
 
-  if (settings.networkProfilesEnabled !== true) {
-    // Feature off → ensure base settings are in effect, drop any active overlay.
-    if (activeProfileId !== null) { activeProfileId = null; await applyEffective(null); broadcast(); }
-    lastKey = info.key;
+  const match = settings.networkProfilesEnabled === true && info.key
+    ? db.getNetworkProfiles().find(profile => profile.networkKey === info.key) ?? null
+    : null;
+  const profileId = match?.id ?? null;
+  if (!force && info.key === lastKey && profileId === activeProfileId) return;
+  lastKey = null;
+  try {
+    await getTorrentManager().setNetworkProfile(match);
+  } catch (error) {
+    log.warn('Failed to apply effective settings', { error: error instanceof Error ? error.message : String(error) });
+    if (revision === generation) {
+      activeProfileId = null;
+      broadcast();
+    }
     return;
   }
-
-  if (!force && info.key === lastKey) return; // same network, nothing to do
+  if (revision !== generation) return;
   lastKey = info.key;
-
-  const profiles = db.getNetworkProfiles();
-  const match = info.key ? profiles.find((p) => p.networkKey === info.key) || null : null;
+  activeProfileId = profileId;
   // Keep the matched profile's friendly label fresh for the UI.
   if (match && info.label && match.networkLabel !== info.label) {
     db.saveNetworkProfile({ ...match, networkLabel: info.label });
   }
-  activeProfileId = match?.id ?? null;
-  await applyEffective(match);
   log.info('Network profile applied', { network: info.label, profile: match?.name || '(base settings)' });
   broadcast();
 }

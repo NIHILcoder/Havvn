@@ -1923,6 +1923,7 @@ export async function updateRSSFeed(id: string, updates: Partial<RSSFeed>): Prom
   const feeds = rssStore.get('rssFeeds') ?? [];
   const idx = feeds.findIndex(f => f.id === id);
   if (idx === -1) throw new Error(`RSS feed not found: ${id}`);
+  if (updates.url !== undefined && updates.url !== feeds[idx].url) clearRSSAutoGrab(id);
   feeds[idx] = { ...feeds[idx], ...updates };
   rssStore.set('rssFeeds', feeds);
   return feeds[idx];
@@ -1947,16 +1948,29 @@ const ITEM_RETENTION_DAYS = 30;
 
 /**
  * Merge fetched items into the store (deduped by guid).
- * Returns only the items that were actually new — callers use this to
- * auto-download just the fresh entries instead of the whole feed history.
+ * Queue fresh entries in the same write that records their GUIDs.
  */
-export async function saveRSSItems(items: RSSItem[]): Promise<RSSItem[]> {
+export async function saveRSSItems(items: RSSItem[], queueAutoGrab = false): Promise<RSSItem[]> {
   const existing: RSSItem[] = rssStore.get('rssItems') ?? [];
   // Merge: only add new items (by guid)
   const existingGuids = new Set(existing.map(i => i.guid));
-  const newItems = items.filter(i => !existingGuids.has(i.guid));
+  const newItems = items.filter(i => !existingGuids.has(i.guid))
+    .map(item => queueAutoGrab ? { ...item, pendingAutoGrab: true } : item);
   rssStore.set('rssItems', pruneItems([...existing, ...newItems]));
   return newItems;
+}
+
+export function clearRSSAutoGrab(feedId: string, guids?: Set<string>): void {
+  if (guids?.size === 0) return;
+  const items: RSSItem[] = rssStore.get('rssItems') ?? [];
+  let changed = false;
+  for (const item of items) {
+    if (item.feedId === feedId && item.pendingAutoGrab && (!guids || guids.has(item.guid))) {
+      delete item.pendingAutoGrab;
+      changed = true;
+    }
+  }
+  if (changed) rssStore.set('rssItems', items);
 }
 
 /**

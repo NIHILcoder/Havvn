@@ -1106,6 +1106,7 @@ export interface RSSItem {
   downloaded: boolean;
   read?: boolean;               // Seen by the user — drives the unread count
   ignored?: boolean;            // Dismissed: kept for dedupe, hidden from the list
+  pendingAutoGrab?: boolean;    // New since seeding, awaiting a rule decision or retry
   size?: number;
   seeds?: number;               // When the feed publishes one (torrent:seeds, nyaa:seeders)
   feedId: string;
