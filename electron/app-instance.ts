@@ -23,8 +23,8 @@
  *        window.
  */
 import { app } from 'electron';
-import fs from 'fs';
 import path from 'path';
+import { migrateLegacyProfile } from './legacy-profile-migration';
 
 /** Non-empty when this process was launched as an isolated test instance. */
 export const INSTANCE_ID = (process.env.TH_INSTANCE || '').trim();
@@ -40,20 +40,6 @@ export const isSecondaryInstance = INSTANCE_ID.length > 0;
  */
 export const isLanHelper = process.argv.includes('--lan-helper');
 
-/**
- * Marker written ONLY after a fully successful migration. It — not the presence
- * of config.json — is the "already migrated" anchor: config.json cannot serve
- * that role because electron-store (loaded moments later in store.ts) writes it
- * on the very same launch regardless of migration outcome, and a copy
- * interrupted after config.json but before downloads.json/rooms.json would
- * otherwise latch as "done" and silently strand the user's data.
- *
- * Declared BEFORE the top-level migrateLegacyProfile() call below: a `const`
- * placed after that call sits in the temporal dead zone when the function runs
- * at module evaluation, which made the migration throw on every launch.
- */
-const MIGRATION_SENTINEL = '.migrated-from-torrenthunt';
-
 if (isLanHelper) {
   // The elevated helper reads its handshake from the absolute argv path — it needs
   // no electron-store, and redirecting userData to the admin profile would be wrong
@@ -67,45 +53,13 @@ if (isLanHelper) {
   // distinguishable while testing.
   app.setName(`Havvn (${INSTANCE_ID})`);
 } else {
-  migrateLegacyProfile();
-}
-
-/**
- * One-time copy of the pre-rebrand `…/torrenthunt` profile into `…/havvn`.
- *
- * Robustness (a botched migration means a silent factory-reset — lost downloads
- * list and, worse, the room-identity keypair):
- *  - Anchor on MIGRATION_SENTINEL, written last. Any failure/interrupt leaves it
- *    absent, so the next launch retries instead of latching as done.
- *  - Stage into a sibling temp dir and only then merge into the real profile, so
- *    a half-written file never lands in the profile Havvn actually reads.
- *  - Merge with force:false: never clobber anything Electron/electron-store may
- *    already have written to the new dir since launch.
- */
-function migrateLegacyProfile(): void {
-  const newDir = app.getPath('userData'); // …/havvn
+  const newDir = app.getPath('userData');
   const legacyDir = path.join(path.dirname(newDir), 'torrenthunt');
-  const staging = `${newDir}.migrating`;
   try {
-    if (fs.existsSync(path.join(newDir, MIGRATION_SENTINEL))) return; // already migrated
-    if (!fs.existsSync(path.join(legacyDir, 'config.json'))) return;  // fresh install, nothing to migrate
-
-    // Fresh staging copy each attempt (a prior interrupt may have left a partial one).
-    fs.rmSync(staging, { recursive: true, force: true });
-    fs.cpSync(legacyDir, staging, { recursive: true });
-
-    fs.mkdirSync(newDir, { recursive: true });
-    fs.cpSync(staging, newDir, { recursive: true, force: false, errorOnExist: false });
-    fs.rmSync(staging, { recursive: true, force: true });
-
-    fs.writeFileSync(path.join(newDir, MIGRATION_SENTINEL), 'ok');
-    // Can't use the logger here (it would lock in the userData path mid-copy);
-    // stdout is picked up in dev and harmless when packaged.
-    console.log(`[app-instance] migrated legacy TorrentHunt profile: ${legacyDir} -> ${newDir}`);
+    if (migrateLegacyProfile(legacyDir, newDir)) {
+      console.log(`[app-instance] migrated legacy TorrentHunt profile: ${legacyDir} -> ${newDir}`);
+    }
   } catch (e) {
-    // Never brick startup: leave the sentinel absent (retry next launch) and the
-    // legacy dir intact. Drop the partial staging dir so the retry starts clean.
-    try { fs.rmSync(staging, { recursive: true, force: true }); } catch { /* ignore */ }
     console.error('[app-instance] legacy profile migration failed (will retry next launch):', e);
   }
 }

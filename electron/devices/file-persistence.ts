@@ -54,22 +54,7 @@ export function deviceFilePersistence(
     const guard = () => {
       if (closed) throw new DeviceError("state");
     };
-    const read = () => {
-      guard();
-      const markerValue = readFile(marker, 1024),
-        value = readFile(file, MAX_BYTES);
-      if (markerValue === null && value === null) return null;
-      if (
-        markerValue !== JSON.stringify({ version: 1, binding }) ||
-        value === null
-      )
-        throw new DeviceError(
-          markerValue && value === null ? "missing" : "clone",
-        );
-      return value;
-    };
-    // Reject moved/copied/partially initialized state before generating any key.
-    read();
+    const readyMarker = JSON.stringify({ version: 1, binding });
     const syncedWrite = (
       target: string,
       value: string,
@@ -84,6 +69,59 @@ export function deviceFilePersistence(
         fs.closeSync(fd);
       }
     };
+    const syncDirectory = () => {
+      if (process.platform === "win32") return;
+      const fd = fs.openSync(root, "r");
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    };
+    const removeTemporary = (temporary: string) => {
+      try { fs.unlinkSync(temporary); } catch { /* A leftover staging file is never opened as the vault. */ }
+    };
+    const publishMarker = (value: string, replace: boolean) => {
+      const temporary = path.join(root, `.device-marker-${randomUUID()}.tmp`);
+      let created = false;
+      try {
+        syncedWrite(temporary, value, () => { created = true; });
+        if (replace) fs.renameSync(temporary, marker);
+        else fs.linkSync(temporary, marker);
+      } finally {
+        if (created) removeTemporary(temporary);
+      }
+    };
+    const finishInitialization = (temporary: string, staged: string, current: string | null) => {
+      if (current === null) fs.linkSync(temporary, file);
+      else if (current !== staged) throw new DeviceError("clone");
+      syncDirectory();
+      publishMarker(readyMarker, true);
+      syncDirectory();
+      removeTemporary(temporary);
+      return staged;
+    };
+    const read = () => {
+      guard();
+      const markerValue = readFile(marker, 1024);
+      const value = readFile(file, MAX_BYTES);
+      if (markerValue === null && value === null) return null;
+      if (markerValue === readyMarker && value !== null) return value;
+      if (markerValue) {
+        let pending: unknown;
+        try { pending = JSON.parse(markerValue)?.pending; } catch { /* Invalid marker */ }
+        if (typeof pending === "string" && /^\.device-state-[a-f\d-]{36}\.tmp$/.test(pending) &&
+            markerValue === JSON.stringify({ version: 1, binding, pending })) {
+          const temporary = path.join(root, pending);
+          const staged = readFile(temporary, MAX_BYTES);
+          if (staged === null) throw new DeviceError("missing");
+          return finishInitialization(temporary, staged, value);
+        }
+      }
+      throw new DeviceError(markerValue && value === null ? "missing" : "clone");
+    };
+    // Recover an interrupted first write before generating any new key.
+    read();
     return {
       binding,
       ...crypto,
@@ -94,27 +132,24 @@ export function deviceFilePersistence(
         if (read() !== expected) throw new DeviceError("stale");
         const temporary = path.join(root, `.device-state-${randomUUID()}.tmp`);
         let created = false;
+        let pending = false;
         try {
           syncedWrite(temporary, next, () => {
             created = true;
           });
           if (read() !== expected) throw new DeviceError("stale");
           if (expected === null) {
-            syncedWrite(marker, JSON.stringify({ version: 1, binding }));
-            fs.linkSync(temporary, file);
-          } else fs.renameSync(temporary, file);
-          // File data is fsynced before atomic publication. Directory fsync is
-          // attempted where the platform supports it; this is not a power-cut test.
-          if (process.platform !== "win32") {
-            const fd = fs.openSync(root, "r");
-            try {
-              fs.fsyncSync(fd);
-            } finally {
-              fs.closeSync(fd);
-            }
+            // Persist the reference before publishing the first device identity.
+            publishMarker(JSON.stringify({ version: 1, binding, pending: path.basename(temporary) }), false);
+            pending = true;
+            syncDirectory();
+            finishInitialization(temporary, next, null);
+          } else {
+            fs.renameSync(temporary, file);
+            syncDirectory();
           }
         } finally {
-          if (created && fs.existsSync(temporary)) fs.unlinkSync(temporary);
+          if (created && !pending) removeTemporary(temporary);
         }
       },
       close: () => {

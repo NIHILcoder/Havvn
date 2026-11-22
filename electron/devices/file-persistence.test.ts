@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -62,6 +62,23 @@ it("rejects another in-process owner and closing an old lease twice cannot relea
   one.close?.();
   expect(() => io(directory)).toThrow("state");
   two.close?.();
+});
+it("finishes initialization with the original ciphertext after a failed publication", () => {
+  const directory = root(), interrupted = io(directory, true);
+  const linkSync = fs.linkSync;
+  const publish = vi.spyOn(fs, "linkSync").mockImplementation((source, target) => {
+    if (path.basename(target.toString()) === "device-state.json") throw Error("Interrupted");
+    linkSync(source, target);
+  });
+  try {
+    expect(() => interrupted.write(null, "original-ciphertext")).toThrow("Interrupted");
+    expect(fs.existsSync(path.join(directory, "device-state.json"))).toBe(false);
+  } finally {
+    publish.mockRestore();
+    interrupted.close?.();
+  }
+  expect(io(directory).read()).toBe("original-ciphertext");
+  expect(fs.readdirSync(directory).sort()).toEqual(["device-state.json", "device-state.marker"]);
 });
 it("detects profile copies from the directory binding before attempting decryption", async () => {
   const a = root(),
