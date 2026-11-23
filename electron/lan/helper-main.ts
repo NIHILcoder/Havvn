@@ -231,7 +231,7 @@ export async function applyNetConfig(w: WintunLib, req: LanSetupRequest): Promis
   const prefix = req.prefix >>> 0;
   const mtu = req.mtu >>> 0;
   const routes = req.forwardRoutes && req.forwardRoutes.length ? req.forwardRoutes : DEFAULT_FORWARD_ROUTES;
-  const remote = req.firewallRemote || '100.64.0.0/10';
+  const remote = `${vipToString(req.subnetBase >>> 0)}/${prefix}`;
 
   // 1. Driver: create the adapter + start the ring session (installs on demand).
   let adapter: unknown;
@@ -262,12 +262,10 @@ export async function applyNetConfig(w: WintunLib, req: LanSetupRequest): Promis
     throw new LanHelperError('ip-config', `IP/MTU/route config failed for ${ip}/${prefix}: ${ipRes.out}`);
   }
 
-  // 3. Firewall: Public adapter + scoped allow-rules (In+Out) for the session
-  //    range only, keeping the adapter out of the user's real zones (§5). The
-  //    DisplayName carries the 'Havvn LAN-' prefix so the orphan-sweep finds it.
+  // 3. Scope outbound traffic to this session. Inbound rules are granted per
+  //    executable by applyAppFirewallRule so Havvn does not expose other listeners.
   const fwScript = [
     "$ErrorActionPreference='Stop'",
-    `New-NetFirewallRule -DisplayName '${nameQ} In' -Direction Inbound -InterfaceAlias '${nameQ}' -RemoteAddress '${psq(remote)}' -Action Allow | Out-Null`,
     `New-NetFirewallRule -DisplayName '${nameQ} Out' -Direction Outbound -InterfaceAlias '${nameQ}' -RemoteAddress '${psq(remote)}' -Action Allow | Out-Null`,
   ].join('\n');
   const fwRes = psRun(fwScript);
@@ -361,8 +359,7 @@ function sessionRemoteCidr(): string {
  * inbound rule covers the real NICs but not our tunnel adapter).
  *
  * The rule is triple-scoped: `-Program` (this exe only), `-InterfaceAlias` (our
- * adapter only) and `-RemoteAddress` (the session /16 only) — never global, and
- * never wider than the interface rules applyNetConfig already installed. Its
+ * adapter only) and `-RemoteAddress` (the session /16 only). Its
  * DisplayName starts with the adapter name so BOTH revertNetConfig's
  * `'<adapterName>*'` and orphanSweep's `'Havvn LAN-*'` remove it on teardown.
  *

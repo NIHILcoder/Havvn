@@ -1169,7 +1169,7 @@ export class LanSession {
       return;
     }
     if (!this.core.allowPacket(from, frame.length)) return;   // per-peer rate limit
-    if (!acceptInbound(frame, from, this.core.view())) return; // src-spoof / self-origin drop
+    if (!acceptInbound(frame, from, this.core.view(), this.subnet.broadcast)) return;
     this.a.sendPacket(frame);
   }
 

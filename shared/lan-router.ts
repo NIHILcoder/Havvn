@@ -64,17 +64,12 @@ export function planRoute(frame: Buffer, ctx: RouteCtx): RoutePlan {
 }
 
 /**
- * Ingress guard: a frame received FROM `fromMemberId` over their data channel is
- * only injected into our TUN when its src equals that member's assigned vIP (the
- * routing table, already vIP-verified in the core). This rejects a peer spoofing
- * another member's source address and drops a self-origin echo. Returns
- * true = inject, false = drop. NEVER throws on hostile bytes.
+ * Admit frames addressed to this adapter or to session discovery. Bind the
+ * source to the authenticated LAN member before passing bytes to the OS.
  */
-export function acceptInbound(frame: Buffer, fromMemberId: string, view: LanCoreView): boolean {
+export function acceptInbound(frame: Buffer, fromMemberId: string, view: LanCoreView, subnetBroadcast: number): boolean {
   const h = parseIpv4(frame);
-  if (!h) return false;
-  if (h.totalLength > LAN_MTU) return false;
-  // The frame's source must be the vIP the routing table attributes to the peer
-  // that sent it — otherwise it is spoofing another member's address.
-  return view.vipOwners.get(h.src >>> 0) === fromMemberId;
+  if (!h || h.totalLength !== frame.length || h.totalLength > LAN_MTU) return false;
+  if (!view.admitted.has(fromMemberId) || h.src === view.selfVip || view.vipOwners.get(h.src) !== fromMemberId) return false;
+  return h.dst === view.selfVip || classifyDest(h.dst, subnetBroadcast) !== 'unicast';
 }

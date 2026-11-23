@@ -68,9 +68,6 @@ const LAN_MTU = 1280;
  *  way — a module plans an announce, the tunnel carries it). */
 const FORWARD_ROUTES = ['255.255.255.255/32', '224.0.0.251/32', '239.255.255.250/32', '224.0.2.60/32'];
 
-/** Firewall RemoteAddress scope — only virtual traffic is opened (plan §5). */
-const FIREWALL_REMOTE = '100.64.0.0/10';
-
 /** Per-session identity prefix; orphan-sweep + single-session scope key off it
  *  (plan §0.1 #5). */
 const ADAPTER_PREFIX = 'Havvn LAN-';
@@ -147,7 +144,6 @@ export interface LanSetupRequest {
   prefix: number;             // SESSION_PREFIX (16)
   mtu: number;                // LAN_MTU (1280)
   forwardRoutes: string[];
-  firewallRemote: string;
 }
 
 /** Written 0o600 at an absolute path under the INTERACTIVE user's userData; the
@@ -312,7 +308,6 @@ export class LanManager {
         prefix: SESSION_PREFIX,
         mtu: LAN_MTU,
         forwardRoutes: FORWARD_ROUTES.slice(),
-        firewallRemote: FIREWALL_REMOTE,
       },
     };
 

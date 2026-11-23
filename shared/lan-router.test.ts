@@ -80,18 +80,31 @@ describe('planRoute — broadcast / multicast replication', () => {
   });
 });
 
-describe('acceptInbound — ingress src-check', () => {
+describe('acceptInbound — ingress scope', () => {
   it('accepts a frame whose src is the sender peer\'s vIP', () => {
-    expect(acceptInbound(ip(A_VIP, SELF_VIP), 'A', view)).toBe(true);
+    expect(acceptInbound(ip(A_VIP, SELF_VIP), 'A', view, SUBNET_BCAST)).toBe(true);
   });
   it('rejects a peer spoofing ANOTHER member\'s src address', () => {
-    expect(acceptInbound(ip(B_VIP, SELF_VIP), 'A', view)).toBe(false); // A sends B's src
+    expect(acceptInbound(ip(B_VIP, SELF_VIP), 'A', view, SUBNET_BCAST)).toBe(false);
   });
   it('rejects an unknown / unrouted src', () => {
-    expect(acceptInbound(ip(0x6450dead, SELF_VIP), 'A', view)).toBe(false);
+    expect(acceptInbound(ip(0x6450dead, SELF_VIP), 'A', view, SUBNET_BCAST)).toBe(false);
+  });
+  it('accepts discovery while limiting unicast to the local virtual address', () => {
+    for (const address of [SUBNET_BCAST, 0xffffffff, MDNS, SSDP]) {
+      expect(acceptInbound(ip(A_VIP, address), 'A', view, SUBNET_BCAST)).toBe(true);
+    }
+    for (const address of [B_VIP, 0xc0000201]) {
+      expect(acceptInbound(ip(A_VIP, address), 'A', view, SUBNET_BCAST)).toBe(false);
+    }
+  });
+  it('requires current admission even when the routing view contains the address', () => {
+    const revoked = { ...view, admitted: new Set(['B']) };
+    expect(acceptInbound(ip(A_VIP, SELF_VIP), 'A', revoked, SUBNET_BCAST)).toBe(false);
   });
   it('rejects malformed and over-MTU frames without throwing', () => {
-    expect(acceptInbound(Buffer.alloc(4), 'A', view)).toBe(false);
-    expect(acceptInbound(ip(A_VIP, SELF_VIP, { payloadLen: 1380 }), 'A', view)).toBe(false);
+    expect(acceptInbound(Buffer.alloc(4), 'A', view, SUBNET_BCAST)).toBe(false);
+    expect(acceptInbound(ip(A_VIP, SELF_VIP, { payloadLen: 1380 }), 'A', view, SUBNET_BCAST)).toBe(false);
+    expect(acceptInbound(ip(A_VIP, SELF_VIP, { payloadLen: 8, totalLength: 20 }), 'A', view, SUBNET_BCAST)).toBe(false);
   });
 });

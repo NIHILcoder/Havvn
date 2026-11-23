@@ -8,11 +8,15 @@
  * shell out and are covered live; importing this module must NOT touch koffi, the
  * driver, or electron — that import-time purity is itself asserted below.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pruneHelperLogs, parseDiagSections, HELPER_LOG_KEEP, MAX_LAN_APP_RULES } from './helper-main';
+import { applyAppFirewallRule, applyNetConfig, pruneHelperLogs, parseDiagSections, revertNetConfig, HELPER_LOG_KEEP, MAX_LAN_APP_RULES } from './helper-main';
+import type { WintunLib } from './wintun';
+
+const spawn = vi.hoisted(() => vi.fn(() => ({ status: 0, stdout: '', stderr: '' })));
+vi.mock('node:child_process', async original => ({ ...await original<typeof import('node:child_process')>(), spawnSync: spawn }));
 
 let dir: string;
 
@@ -31,6 +35,24 @@ beforeEach(() => {
 
 afterEach(() => {
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+});
+
+it('scopes inbound firewall access to an allowed executable on the LAN adapter', async () => {
+  const request = { sessionId: 'test.session', adapterName: 'Havvn LAN-test.session', vip: 0x64500001,
+    subnetBase: 0x64500000, prefix: 16, mtu: 1280, forwardRoutes: [] };
+  const driver = { createAdapter: () => ({}), startSession: () => ({}), endSession: () => {}, closeAdapter: () => {} } as WintunLib;
+  const commands = () => (spawn.mock.calls as unknown as [string, string[]][]).flatMap(([, args]) => args.at(-1)?.split('\n') ?? []);
+  spawn.mockClear();
+  try {
+    await applyNetConfig(driver, request);
+    expect(commands().filter(command => command.startsWith('New-NetFirewallRule'))).toEqual([
+      expect.stringContaining("-Direction Outbound -InterfaceAlias 'Havvn LAN-test.session' -RemoteAddress '100.80.0.0/16'"),
+    ]);
+    expect(applyAppFirewallRule('C:\\Games\\Example\\game.exe').ok).toBe(true);
+    expect(commands().filter(command => command.startsWith('New-NetFirewallRule') && command.includes('-Direction Inbound'))).toEqual([
+      expect.stringContaining("-Program 'C:\\Games\\Example\\game.exe' -InterfaceAlias 'Havvn LAN-test.session' -RemoteAddress '100.80.0.0/16'"),
+    ]);
+  } finally { await revertNetConfig(request); }
 });
 
 describe('pruneHelperLogs', () => {

@@ -256,7 +256,6 @@ export interface LanSetupRequest {
   /** Per-destination on-link forward routes, e.g. broadcast + mDNS + SSDP /32s. */
   forwardRoutes: string[];
   /** RemoteAddress scope for the allow-rules, e.g. '100.64.0.0/10'. */
-  firewallRemote: string;
 }
 
 /** Written 0o600 by main at an ABSOLUTE path under the INTERACTIVE user's userData;
