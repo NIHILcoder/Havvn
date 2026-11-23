@@ -1300,7 +1300,7 @@ async function initializeApp(): Promise<void> {
   try {
     if (mainWindow) {
       const { initAutoUpdater } = await import('./utils/auto-updater.js');
-      await initAutoUpdater(mainWindow);
+      await initAutoUpdater(() => mainWindow);
     }
   } catch (e) {
     logger.error('App', 'Failed to init auto-updater', { error: e });

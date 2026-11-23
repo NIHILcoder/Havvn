@@ -69,7 +69,7 @@ export const SystemSection: React.FC = () => {
   const { t } = useTranslation();
   const {
     isDefaultClient, handleSetDefaultClient,
-    updateReady, handleCheckForUpdates,
+    updateStatus, handleCheckForUpdates, handleDownloadUpdate,
     handleClearCache, clearingCache,
     handleExportSettings, handleImportSettings,
     selectedTransferSections, setSelectedTransferSections, transferBusy, transferStatus, handleRestoreSettings, handleRecoverSettings, exportObservation,
@@ -77,6 +77,9 @@ export const SystemSection: React.FC = () => {
   } = useSettings();
 
   const updateChannel = settings?.updateChannel ?? 'stable';
+  const updateReady = updateStatus?.kind === 'downloaded';
+  const updateAvailable = updateStatus?.kind === 'available';
+  const updateBusy = updateStatus?.kind === 'checking' || updateStatus?.kind === 'downloading';
 
   // Instant-apply, optimistic — mirrors selectDohTemplate in SettingsContext.
   const selectUpdateChannel = async (next: 'stable' | 'beta') => {
@@ -169,8 +172,14 @@ export const SystemSection: React.FC = () => {
           label={updateReady ? t('settings.updateReady') : t('settings.checkUpdates')}
           description={
             updateReady
-              ? `${t('settings.versionWord')} ${updateReady} ${t('settings.downloadedRestart')}`
-              : t('settings.checkUpdatesDesc')
+              ? `${t('settings.versionWord')} ${updateStatus.version} ${t('settings.downloadedRestart')}`
+              : updateAvailable
+                ? t('settings.updateVersionAvailable').replace('{{version}}', updateStatus.version ?? '')
+                : updateStatus?.kind === 'downloading'
+                  ? `${t('settings.msg.downloading')} ${updateStatus.percent ?? 0}%`
+                  : updateStatus?.kind === 'not-available'
+                    ? t('settings.msg.latest')
+                    : t('settings.checkUpdatesDesc')
           }
           control={
             updateReady ? (
@@ -181,9 +190,15 @@ export const SystemSection: React.FC = () => {
               >
                 {t('settings.restartInstall')}
               </Button>
+            ) : updateAvailable ? (
+              <Button variant="primary" onClick={handleDownloadUpdate}>
+                {t('settings.downloadUpdate')}
+              </Button>
             ) : (
-              <Button variant="secondary" onClick={handleCheckForUpdates}>
-                {t('settings.checkNow')}
+              <Button variant="secondary" onClick={handleCheckForUpdates} loading={updateBusy} disabled={updateBusy}>
+                {updateStatus?.kind === 'checking'
+                  ? t('settings.msg.checking')
+                  : updateStatus?.kind === 'downloading' ? t('settings.downloadUpdate') : t('settings.checkNow')}
               </Button>
             )
           }

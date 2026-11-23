@@ -33,6 +33,7 @@ import {
   Download,
   DownloadStats,
   AppSettings,
+  AppUpdateStatus,
   Category,
   SchedulerConfig,
   IpcApi,
@@ -481,16 +482,18 @@ const api: IpcApi = {
   },
 
   // Auto-update
+  getUpdateStatus: () => ipcRenderer.invoke('app:getUpdateStatus'),
   checkForUpdates: (): Promise<{ ok: boolean; reason?: string }> => {
     return ipcRenderer.invoke('app:checkForUpdates');
   },
 
+  downloadUpdate: () => ipcRenderer.invoke('app:downloadUpdate'),
   quitAndInstallUpdate: (): Promise<{ ok: boolean }> => {
     return ipcRenderer.invoke('app:quitAndInstall');
   },
 
-  onUpdateStatus: (callback: (status: { kind: string; [k: string]: unknown }) => void): (() => void) => {
-    const handler = (_e: IpcRendererEvent, status: { kind: string }) => callback(status);
+  onUpdateStatus: (callback: (status: AppUpdateStatus) => void): (() => void) => {
+    const handler = (_e: IpcRendererEvent, status: AppUpdateStatus) => callback(status);
     ipcRenderer.on('app:updateStatus', handler);
     return () => { ipcRenderer.removeListener('app:updateStatus', handler); };
   },

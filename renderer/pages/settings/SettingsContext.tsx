@@ -8,7 +8,7 @@
  */
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
-  AppSettings, SchedulerConfig, ScheduleEntry, PortForwardStatus, NetworkHealth,
+  AppSettings, AppUpdateStatus, SchedulerConfig, ScheduleEntry, PortForwardStatus, NetworkHealth,
   DohTemplate, NetworkProfile, NetworkInfo, RunningTransport,
 } from '../../../shared/types';
 import { parseTrackers } from '../../../shared/trackers';
@@ -37,7 +37,7 @@ function useSettingsController() {
 
   // App version + update state
   const [appVersion, setAppVersion] = useState('');
-  const [updateReady, setUpdateReady] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
 
   // Settings load/save state
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -222,33 +222,30 @@ function useSettingsController() {
 
   // Live auto-update status from the main process
   useEffect(() => {
+    let useSnapshot = true;
     const off = window.api.onUpdateStatus((status) => {
+      useSnapshot = false;
+      setUpdateStatus(status);
+      if (status.message) {
+        setMessage({ type: 'error', text: `${t('settings.msg.updateError')} ${status.message}` });
+        return;
+      }
       switch (status.kind) {
-        case 'checking':
-          setMessage({ type: 'success', text: t('settings.msg.checking') });
-          break;
-        case 'available':
-          setMessage({ type: 'success', text: t('settings.msg.updateAvailable') });
-          break;
         case 'not-available':
           setMessage({ type: 'success', text: t('settings.msg.latest') });
           break;
-        case 'downloading':
-          setMessage({ type: 'success', text: `${t('settings.msg.downloading')} ${status.percent ?? 0}%` });
-          break;
         case 'downloaded':
-          setUpdateReady(String(status.version ?? ''));
           setMessage({ type: 'success', text: t('settings.msg.downloaded') });
-          break;
-        case 'error':
-          setMessage({ type: 'error', text: `${t('settings.msg.updateError')} ${status.message ?? t('privacy.conf.unknown')}` });
           break;
         case 'dev-disabled':
           setMessage({ type: 'error', text: t('settings.msg.devOnly') });
           break;
       }
     });
-    return () => off();
+    void window.api.getUpdateStatus?.().then(status => {
+      if (useSnapshot) setUpdateStatus(status);
+    }).catch(() => {});
+    return () => { useSnapshot = false; off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -888,14 +885,18 @@ function useSettingsController() {
   }, [hasChanges, themeEditorOpen]);
 
   const handleCheckForUpdates = async () => {
-    setMessage({ type: 'success', text: t('settings.msg.checking') });
     try {
-      const res = await window.api.checkForUpdates();
-      if (!res.ok && res.reason === 'dev') {
-        setMessage({ type: 'error', text: t('settings.msg.devOnly2') });
-      }
+      await window.api.checkForUpdates();
     } catch {
       setMessage({ type: 'error', text: t('settings.msg.checkFailed') });
+    }
+  };
+
+  const handleDownloadUpdate = async () => {
+    try {
+      await window.api.downloadUpdate();
+    } catch {
+      setMessage({ type: 'error', text: t('settings.msg.downloadUpdateFailed') });
     }
   };
 
@@ -907,7 +908,7 @@ function useSettingsController() {
     hasChanges, loadSettings, loadStats, handleSave, handleReset,
     applyToggle,
     // app/version/update
-    appVersion, updateReady, handleCheckForUpdates,
+    appVersion, updateStatus, handleCheckForUpdates, handleDownloadUpdate,
     // general
     defaultDownloadDir, setDefaultDownloadDir, handleSelectDirectory,
     theme, handleThemeChange,

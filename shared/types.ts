@@ -1218,6 +1218,13 @@ export interface IPBlocklist {
 }
 
 
+export interface AppUpdateStatus {
+  kind: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'dev-disabled';
+  version?: string;
+  percent?: number;
+  message?: string;
+}
+
 export interface IpcApi {
   devices: import('./device-ui').DevicesApi;
   automation: import('./automation-rules').AutomationApi;
@@ -1320,9 +1327,11 @@ export interface IpcApi {
   setCloseToTray: (enabled: boolean) => Promise<{ success: boolean }>;
   setMinimizeToTray: (enabled: boolean) => Promise<{ success: boolean }>;
   // Auto-update
+  getUpdateStatus: () => Promise<AppUpdateStatus | null>;
   checkForUpdates: () => Promise<{ ok: boolean; reason?: string }>;
+  downloadUpdate: () => Promise<{ ok: boolean }>;
   quitAndInstallUpdate: () => Promise<{ ok: boolean }>;
-  onUpdateStatus: (callback: (status: { kind: string; [k: string]: unknown }) => void) => () => void;
+  onUpdateStatus: (callback: (status: AppUpdateStatus) => void) => () => void;
   getAppVersion: () => Promise<string>;
   relaunchApp: () => Promise<{ ok: boolean }>;
   getRunningEngine: () => Promise<'native' | 'webtorrent'>;
