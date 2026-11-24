@@ -30,7 +30,7 @@ import { isHavvnUrl, parseHavvnInvite } from './utils/deep-link';
 import { t, initMainI18n, setMainLanguage } from './i18n';
 import { showOsNotification } from './utils/os-notify';
 import {
-  DOCK_WINDOW_FRAME_NAMES, LEGACY_CHAT_FRAME_NAME, isPopoutFrameName,
+  DOCK_WINDOW_FRAME_NAMES, LEGACY_CHAT_FRAME_NAME, THEME_EDITOR_FRAME, VOICE_SETTINGS_FRAME, ROOM_WORKSPACE_FRAME, isPopoutFrameName,
   wantsCursorPlacement, dockWindowBoundsAtCursor,
   type PopoutDenyReason,
 } from '../shared/dock-windows';
@@ -744,17 +744,17 @@ async function createWindow(): Promise<void> {
   };
   // Same platform treatment the dock pool gets: no frame on Windows/Linux, inset
   // traffic lights on macOS.
-  const PLAYER_CHROME: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin'
+  const POPOUT_CHROME: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin'
     ? { titleBarStyle: 'hiddenInset' as const }
     : { frame: false };
   const POPOUTS: Record<string, Electron.BrowserWindowConstructorOptions> = {
-    'havvn-theme-editor': { width: 480, height: 900, minWidth: 360, minHeight: 480 },
+    [THEME_EDITOR_FRAME]: { width: 480, height: 900, minWidth: 360, minHeight: 480, ...POPOUT_CHROME },
     // 'havvn-room-chat' is DELETED with RoomChat's bespoke pop-out: chat is an
     // ordinary dock panel now, so detaching it takes a pool slot like any other.
     // Removing the name here is what stops a stale renderer from reopening the old
     // window; its saved BOUNDS live on as the seed for dock slot 1 below.
-    'havvn-voice-settings': { width: 540, height: 760, minWidth: 420, minHeight: 520 },
-    'havvn-room-workspace': { width: 1200, height: 820, minWidth: 400, minHeight: 500 },
+    [VOICE_SETTINGS_FRAME]: { width: 540, height: 760, minWidth: 420, minHeight: 520, ...POPOUT_CHROME },
+    [ROOM_WORKSPACE_FRAME]: { width: 1200, height: 820, minWidth: 400, minHeight: 500, ...POPOUT_CHROME },
     // The player, detached. NOT a dock slot: it is about a file, not about a place
     // in the room's layout, and as a seventh dock panel it would trip the pool
     // invariant (`POOL_SIZE >= PANELS.length - 1`) for no benefit.
@@ -763,17 +763,17 @@ async function createWindow(): Promise<void> {
     // caption above it is a second, mismatched bar saying the same thing. The
     // header carries the app's own minimise/maximise/close cluster and the drag
     // region, so nothing the frame did is lost. macOS keeps its traffic lights.
-    [PLAYER_VIDEO_FRAME]: { width: 960, height: 560, minWidth: 480, minHeight: 300, ...PLAYER_CHROME },
+    [PLAYER_VIDEO_FRAME]: { width: 960, height: 560, minWidth: 480, minHeight: 300, ...POPOUT_CHROME },
     // Audio rides above other windows on purpose: music is what people play WHILE
     // doing something else, and a bar that keeps sinking behind the thing they are
     // doing is a bar they have to hunt for. Small enough that it costs no screen.
-    [PLAYER_AUDIO_FRAME]: { width: 420, height: 150, minWidth: 320, minHeight: 120, alwaysOnTop: true, ...PLAYER_CHROME },
+    [PLAYER_AUDIO_FRAME]: { width: 420, height: 150, minWidth: 320, minHeight: 120, alwaysOnTop: true, ...POPOUT_CHROME },
     // The room's stage, torn off: roomier than the downloads player because it
     // carries the watchers strip, the reaction bar and (for music) the queue —
     // and because watching together is the case where a second monitor earns its
     // keep. Never alwaysOnTop: this one is what the user is looking AT.
-    [PLAYER_ROOM_FRAME]: { width: 1040, height: 660, minWidth: 520, minHeight: 340, ...PLAYER_CHROME },
-    [SCREEN_VIEW_FRAME]: { width: 1040, height: 640, minWidth: 420, minHeight: 280, ...PLAYER_CHROME },
+    [PLAYER_ROOM_FRAME]: { width: 1040, height: 660, minWidth: 520, minHeight: 340, ...POPOUT_CHROME },
+    [SCREEN_VIEW_FRAME]: { width: 1040, height: 640, minWidth: 420, minHeight: 280, ...POPOUT_CHROME },
     ...Object.fromEntries(DOCK_WINDOW_FRAME_NAMES.map((n) => [n, DOCK_WINDOW_OPTS])),
   };
   // Saved pop-out bounds, clamped: reject undersized ones, keep the position

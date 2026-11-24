@@ -38,6 +38,10 @@ export const DOCK_WINDOW_POOL_SIZE = 5;
  */
 export const POPOUT_FRAME_PREFIX = 'havvn-';
 
+export const THEME_EDITOR_FRAME = `${POPOUT_FRAME_PREFIX}theme-editor`;
+export const VOICE_SETTINGS_FRAME = `${POPOUT_FRAME_PREFIX}voice-settings`;
+export const ROOM_WORKSPACE_FRAME = `${POPOUT_FRAME_PREFIX}room-workspace`;
+
 /** Prefix of a dock pool slot. Slots are numbered from 1, not 0, for the user-facing window title. */
 export const DOCK_WINDOW_PREFIX = `${POPOUT_FRAME_PREFIX}dock-`;
 

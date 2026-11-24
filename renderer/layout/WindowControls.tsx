@@ -61,6 +61,7 @@ export interface WindowControlsProps {
   onMinimize: () => void;
   onToggleMaximize: () => void;
   onClose: () => void;
+  closeDisabled?: boolean;
 }
 
 export const WindowControls: React.FC<WindowControlsProps> = ({
@@ -69,6 +70,7 @@ export const WindowControls: React.FC<WindowControlsProps> = ({
   onMinimize,
   onToggleMaximize,
   onClose,
+  closeDisabled,
 }) => {
   if (IS_MAC) return null;
   const maxLabel = maximized ? labels.restore : labels.maximize;
@@ -86,7 +88,7 @@ export const WindowControls: React.FC<WindowControlsProps> = ({
           <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="8" /></svg>
         )}
       </button>
-      <button type="button" className="tb-ctrl tb-close" onClick={onClose} aria-label={labels.close} title={labels.close}>
+      <button type="button" className="tb-ctrl tb-close" onClick={onClose} aria-label={labels.close} title={labels.close} disabled={closeDisabled}>
         <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M1.5 1.5l8 8M9.5 1.5l-8 8" /></svg>
       </button>
     </div>

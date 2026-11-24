@@ -4,6 +4,9 @@ import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { Icon } from '../../components/Icon';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { IS_MAC } from '../../layout/WindowControls';
+import { PopoutWindowControls } from '../../layout/PopoutWindowControls';
+import { ROOM_WORKSPACE_FRAME } from '../../../shared/dock-windows';
 import { useTranslation } from '../../utils/i18nContext';
 import { HostWindowRealm, useHostWindow } from '../../utils/hostWindow';
 import { usePopout } from '../../utils/popout';
@@ -28,7 +31,7 @@ export function RoomWorkArea({ roomId, initial, requestRevision = 0, requestedOb
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
   const guards = useRef(new Map<string, ToolCloseGuard>()), registrations = useRef(new Map<string, (guard: ToolCloseGuard | null) => void>());
   const closing = useRef(false), mounted = useRef(true);
-  const { popout, root, openPopout, closePopout } = usePopout('havvn-room-workspace', t('rooms.workArea.title'));
+  const { popout, root, openPopout, closePopout } = usePopout(ROOM_WORKSPACE_FRAME, t('rooms.workArea.title'));
   const detachedWindow = useRef(popout); detachedWindow.current = popout;
   useEffect(() => {
     setActive(initial); if (initial === 'folders' || initial === 'files') setBase(initial); else setDocuments(true);
@@ -37,7 +40,20 @@ export function RoomWorkArea({ roomId, initial, requestRevision = 0, requestedOb
   // React always targets this same node. Reparenting it does not remount buffers.
   const [container] = useState(() => { const el = host.document.createElement('div'); el.className = 'room-workarea-root'; return el; });
   const slot = useRef<HTMLDivElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { (root ?? slot.current)?.appendChild(container); }, [root, container]);
+  useLayoutEffect(() => {
+    const strip = tabList.current;
+    if (!strip) return;
+    const reveal = () => strip.querySelector('[aria-selected="true"]')?.closest('.room-workarea-tab')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    reveal();
+    const Observer = strip.ownerDocument.defaultView?.ResizeObserver;
+    if (!Observer) return;
+    const observer = new Observer(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [active, root]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const registration = (id: string) => {
     if (!registrations.current.has(id)) registrations.current.set(id, guard => { if (guard) guards.current.set(id, guard); else guards.current.delete(id); });
@@ -98,8 +114,14 @@ export function RoomWorkArea({ roomId, initial, requestRevision = 0, requestedOb
   const select = (id: string) => { setActive(id); if (id === 'folders' || id === 'files') setBase(id); if (id === 'documents') setDocuments(true); };
   const current = tabs.find(tab => tab.id === active);
   const view = <div className="room-workarea" data-active-kind={current?.kind ?? active}>
-    <div className="room-workarea-toolbar"><span><Icon name="folder-open" size={15} />{t('rooms.workArea.title')}</span><Button variant="ghost" size="sm" icon={<Icon name={popout ? 'minimize' : 'external-link'} size={14} />} onClick={() => popout ? closePopout() : openPopout()}>{t(popout ? 'rooms.voice.popIn' : 'rooms.voice.popOut')}</Button></div>
-    <div className="room-workarea-tabs" role="tablist" aria-label={t('rooms.workArea.tabs')} onKeyDown={e => {
+    <div className={`room-workarea-toolbar${popout ? ' popout-chrome' : ''}${popout && IS_MAC ? ' room-workarea-toolbar--mac' : ''}`}>
+      <span><Icon name="folder-open" size={15} />{t('rooms.workArea.title')}</span>
+      {popout ? <>
+        <Button variant="ghost" size="sm" icon={<Icon name="pip" size={14} />} aria-label={t('rooms.voice.popIn')} title={t('rooms.voice.popIn')} onClick={closePopout} />
+        <PopoutWindowControls frameName={ROOM_WORKSPACE_FRAME} onClose={() => { void close(); }} />
+      </> : <Button variant="ghost" size="sm" icon={<Icon name="external-link" size={14} />} onClick={() => openPopout()}>{t('rooms.voice.popOut')}</Button>}
+    </div>
+    <div ref={tabList} className="room-workarea-tabs" role="tablist" aria-label={t('rooms.workArea.tabs')} onKeyDown={e => {
       if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key) || (e.target as HTMLElement).getAttribute('role') !== 'tab') return;
       const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')), at = items.indexOf(e.target as HTMLButtonElement);
       const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
