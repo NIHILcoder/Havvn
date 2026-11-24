@@ -15,6 +15,7 @@ export interface DownloadRemovalSnapshot {
   metadata: string | null;
   files: Array<Pick<TorrentFile, 'path' | 'length' | 'downloaded' | 'priority'>>;
   existingFiles: Array<{ path: string; size: number }>;
+  requireComplete?: boolean;
 }
 export interface DownloadDeletionPreview {
   token: string; downloadId: string; name: string; expiresAt: number; metadataReady: boolean;
@@ -49,7 +50,7 @@ export interface DownloadUndoItem {
   warnings?: DownloadUndoWarning[];
 }
 export interface DownloadUndoState { revision: number; items: DownloadUndoItem[] }
-export interface DownloadRemovalResult { undo: DownloadUndoItem | null; unavailable?: DownloadUndoError }
+export interface DownloadRemovalResult { undo: DownloadUndoItem | null; unavailable?: DownloadUndoError; archiveUnavailable?: boolean }
 export type DownloadUndoResult = { success: true; downloadId: string; warnings: DownloadUndoWarning[] }
   | { success: false; error: DownloadUndoError };
 export class DownloadUndoFailure extends Error {

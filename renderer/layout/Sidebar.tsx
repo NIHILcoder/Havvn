@@ -56,6 +56,7 @@ interface SidebarProps {
   currentPage: PageId;
   onNavigate: (page: PageId) => void;
   filterMode: FilterMode;
+  archiveVisible?: boolean;
   onFilterChange: (filter: FilterMode) => void;
   downloadCounts: DownloadCounts;
   activeDownloads?: number;
@@ -73,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentPage,
   onNavigate,
   filterMode,
+  archiveVisible = false,
   onFilterChange,
   downloadCounts,
   activeDownloads = 0,
@@ -184,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {filterItems.map((filter) => (
               <button
                 key={filter.id}
-                className={`nav-subitem ${currentPage === 'downloads' && !savedViews.activeId && filterMode === filter.id ? 'active' : ''} ${filter.colorClass || ''}`}
+                className={`nav-subitem ${currentPage === 'downloads' && !archiveVisible && !savedViews.activeId && filterMode === filter.id ? 'active' : ''} ${filter.colorClass || ''}`}
                 onClick={() => { onNavigate('downloads'); onFilterChange(filter.id); }}
               >
                 <span className="nav-subitem-icon">
@@ -199,7 +201,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {pinnedViews.length > 0 && <>
               <div className="nav-section-title">{t('views.pinned')}</div>
               {pinnedViews.map(view => <button key={view.id} type="button"
-                className={`nav-subitem ${currentPage === 'downloads' && savedViews.activeId === view.id ? 'active' : ''}`}
+                className={`nav-subitem ${currentPage === 'downloads' && !archiveVisible && savedViews.activeId === view.id ? 'active' : ''}`}
                 title={view.name} onClick={() => onOpenView?.(view.id)}>
                 <span className="nav-subitem-icon"><Icon name="filter" size={14} /></span><span className="download-view-name">{view.name}</span>
               </button>)}

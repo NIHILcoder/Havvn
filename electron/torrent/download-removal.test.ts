@@ -14,6 +14,7 @@ import { NativeTorrentManager } from './native/native-manager';
 import { TorrentManager } from './manager';
 import { downloadPieceCache } from './piece-cache';
 import { DownloadDeletionPreviews } from '../services/download-deletion-preview';
+import { SeedingLibrary, type SeedingLibraryData } from '../services/seeding-library';
 
 const mocks = vi.hoisted(() => ({ records: {} as Record<string, Download>, env: { isPackaged: false } as HostEnv }));
 vi.mock('../utils', () => ({ logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } }));
@@ -45,7 +46,11 @@ const original = (source: string, destination: string): Download => ({
 });
 
 const cases = (['webtorrent', 'native'] as const).flatMap(engine => [
-  { engine, previous: 'paused' as const, seed: false }, { engine, previous: 'seeding' as const, seed: false }, { engine, previous: 'seeding' as const, seed: true },
+  { engine, previous: 'paused' as const, seed: false, archive: null },
+  { engine, previous: 'seeding' as const, seed: false, archive: null },
+  { engine, previous: 'seeding' as const, seed: true, archive: null },
+  { engine, previous: 'seeding' as const, seed: false, archive: 'moved' },
+  { engine, previous: 'seeding' as const, seed: false, archive: 'changed' },
 ]);
 
 it.skipIf(!fs.existsSync(binary))('native: deletes a dead magnet with no metadata without touching unrelated files', async () => {
@@ -86,8 +91,11 @@ it.skipIf(!fs.existsSync(binary))('native: deletes a dead magnet with no metadat
   }
 }, 30_000);
 
-for (const { engine, previous, seed } of cases) {
-  it.skipIf(engine === 'native' && !fs.existsSync(binary))(`${engine}: undo ${previous}${seed ? ' from a custom seed directory' : ''} reuses verified files, original ID/options and retained metadata without a network download`, async () => {
+for (const { engine, previous, seed, archive } of cases) {
+  const scenario = archive
+    ? `archive restore of ${archive} data verifies pieces before resuming`
+    : `undo ${previous}${seed ? ' from a custom seed directory' : ''} reuses files and torrent settings`;
+  it.skipIf(engine === 'native' && !fs.existsSync(binary))(`${engine}: ${scenario}`, async () => {
     const root = fs.mkdtempSync(path.join(tempParent, 'havvn-download-undo-'));
     let client: WebTorrent | undefined, sidecar: TransmissionSidecar | undefined, native: NativeTorrentManager | undefined;
     try {
@@ -136,9 +144,46 @@ for (const { engine, previous, seed } of cases) {
       const completed = vi.fn(); manager.onComplete(completed);
       const before = await manager.captureDownloadRemoval(d.id);
       expect(before.metadata).not.toBeNull(); expect(before.download.filePriorities).toEqual(['high', 'skip', 'low']);
+      const archivePath = path.join(root, 'library.json');
+      const storage = {
+        read: () => fs.existsSync(archivePath) ? JSON.parse(fs.readFileSync(archivePath, 'utf8')) : { hiddenIds: [], archived: [] },
+        write: (data: SeedingLibraryData) => fs.writeFileSync(archivePath, JSON.stringify(data)),
+        protect: (plain: string) => Buffer.from(plain).toString('base64'),
+        unprotect: (cipher: string) => Buffer.from(cipher, 'base64').toString(),
+      };
+      const library = () => new SeedingLibrary(storage, async () => Object.values(mocks.records), async (snapshot, keepPaused) => {
+        const result = await manager.restoreRemovedDownload(snapshot, keepPaused);
+        if (!keepPaused && result.warnings.length === 0) await manager.activateRestoredDownload(snapshot.download.id, 'seeding');
+        return result;
+      }, () => {});
+      if (archive) expect(library().stage(before)).toBeTypeOf('function');
       await manager.removeDownload(d.id, false, before.signature);
       if (fs.existsSync(source)) fs.unlinkSync(source);
       expect(fs.existsSync(source)).toBe(false);
+      if (archive) {
+        const reopened = library();
+        expect((await reopened.state()).archived.map(item => item.id)).toEqual([d.id]);
+        const originalPayload = path.join(destination, 'undo-fixture');
+        if (archive === 'moved') {
+          const next = path.join(root, 'moved');
+          fs.mkdirSync(next);
+          fs.renameSync(originalPayload, path.join(next, 'undo-fixture'));
+          expect(await reopened.restore(d.id, 'original', async () => null)).toMatchObject({ kind: 'missing', count: 3 });
+          expect(await reopened.restore(d.id, 'locate', async () => next)).toMatchObject({ kind: 'restored', paused: false, warnings: [] });
+          expect(mocks.records[d.id]).toMatchObject({ status: 'seeding', progress: 1, savePath: next });
+          expect(fs.existsSync(originalPayload)).toBe(false);
+        } else {
+          const changed = Buffer.from(contents[0]); changed[0] ^= 255;
+          fs.writeFileSync(path.join(originalPayload, names[0]), changed);
+          expect(await reopened.restore(d.id, 'original', async () => null)).toMatchObject({
+            kind: 'restored', paused: true, warnings: ['data-changed'],
+          });
+          expect(mocks.records[d.id].status).toBe('paused');
+          expect(fs.readFileSync(path.join(originalPayload, names[0]))).toEqual(changed);
+        }
+        expect((await reopened.state()).archived).toEqual([]);
+        return;
+      }
       const result = await manager.restoreRemovedDownload(before);
       expect(result.warnings).toEqual([]);
       if (previous === 'seeding') await manager.activateRestoredDownload(d.id, previous);

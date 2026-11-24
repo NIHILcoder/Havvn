@@ -1505,19 +1505,9 @@ async function cleanup(): Promise<void> {
   try {
     const privacyConfig = (store.get('privacyConfig') as any) || {};
     if (privacyConfig.clearDataOnExit) {
-      logger.info('App', 'clearDataOnExit enabled — removing logs and temp files');
+      logger.info('App', 'clearDataOnExit enabled — removing logs');
       const fs = await import('fs/promises');
       const pathMod = await import('path');
-
-      // Remove copied .torrent files (async with timeout)
-      const torrentsDir = pathMod.join(app.getPath('userData'), 'torrents');
-      try {
-        await Promise.race([
-          fs.rm(torrentsDir, { recursive: true, force: true }),
-          new Promise((resolve) => setTimeout(resolve, 2000))
-        ]);
-        logger.info('App', 'Deleted temp torrent files');
-      } catch { /* ignore errors */ }
 
       // Remove log files (async with timeout)
       const logsDir = pathMod.join(app.getPath('userData'), 'logs');

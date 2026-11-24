@@ -6,6 +6,7 @@ import {
   downloadUndoError, type DownloadRemovalSnapshot, type DownloadRemovalResult,
   type DownloadUndoItem, type DownloadUndoResult, type DownloadUndoState, type DownloadUndoWarning,
 } from '../../shared/download-removal';
+import type { SeedingLibrary } from './seeding-library';
 
 interface Adapter {
   capture(id: string): Promise<DownloadRemovalSnapshot>;
@@ -27,7 +28,8 @@ export class DownloadRemovalJournal {
   private removing = new Map<string, { promise: Promise<DownloadRemovalResult>; deleteFiles: boolean }>();
   private removalTail: Promise<unknown> = Promise.resolve();
   private revision = 0;
-  constructor(private adapter: Adapter, private changed: () => void = () => {}, private now = Date.now, private token = randomUUID) {}
+  constructor(private adapter: Adapter, private changed: () => void = () => {}, private now = Date.now, private token = randomUUID,
+    private archive?: Pick<SeedingLibrary, 'stage' | 'removed' | 'hashOf'>) {}
   private publish() { this.revision++; try { this.changed(); } catch { /* Closed observer. */ } }
   prune(): void {
     let changed = false;
@@ -58,8 +60,22 @@ export class DownloadRemovalJournal {
       try { snapshot = await this.adapter.capture(id); }
       catch (error) { unavailable = downloadUndoError(error); }
     }
-    if (plan) await this.adapter.remove(id, deleteFiles, plan.signature, plan);
-    else await this.adapter.remove(id, deleteFiles, snapshot?.signature);
+    let archiveUnavailable = false;
+    let rollbackArchive: (() => void) | undefined;
+    let removedHash: string | null = null;
+    try {
+      if (snapshot) rollbackArchive = this.archive?.stage(snapshot);
+      if (deleteFiles && this.archive) removedHash = await this.archive.hashOf(id);
+    }
+    catch { archiveUnavailable = true; }
+    try {
+      if (plan) await this.adapter.remove(id, deleteFiles, plan.signature, plan);
+      else await this.adapter.remove(id, deleteFiles, snapshot?.signature);
+    } catch (error) {
+      try { rollbackArchive?.(); } catch { /* Staged copies are hidden while the record is active. */ }
+      throw error;
+    }
+    try { this.archive?.removed(id, deleteFiles, removedHash); } catch { archiveUnavailable = true; }
     this.forgetDownload(id);
     if (snapshot) {
       const bytes = JSON.stringify(snapshot).length * 2;
@@ -77,12 +93,12 @@ export class DownloadRemovalJournal {
           const item: DownloadUndoItem = { token, downloadId: id, name: snapshot.download.name.slice(0, 240),
             expiresAt: this.now() + DOWNLOAD_UNDO_WINDOW_MS, status: 'available', operation: null };
           this.entries.set(token, { item, snapshot, bytes, owner }); this.publish();
-          return { undo: structuredClone(item) };
+          return { undo: structuredClone(item), ...(archiveUnavailable ? { archiveUnavailable } : {}) };
         }
       }
     }
     this.publish();
-    return { undo: null, ...(unavailable ? { unavailable } : {}) };
+    return { undo: null, ...(unavailable ? { unavailable } : {}), ...(archiveUnavailable ? { archiveUnavailable } : {}) };
   }
   undo(token: string): Promise<DownloadUndoResult> {
     this.prune();

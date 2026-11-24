@@ -49,6 +49,7 @@ import { offerFirstSteps } from './state/first-steps-state';
 import { dismissSplash, setSplashStage } from './utils/splash';
 import { receiveExternalWatch } from './utils/externalWatch';
 import { downloadsModel } from './state/downloads';
+import { useSeedingLibrary } from './state/seeding-library';
 import { DownloadSidebar, DownloadStatusBar } from './layout/DownloadIndicators';
 import { useWorkingProfiles } from './utils/working-profiles';
 import { STORAGE_OPEN_PAGE } from '../shared/storage-overview';
@@ -95,8 +96,12 @@ const AppContent: React.FC = () => {
     catch { return 'downloads'; }
   });
   const pageRef = useRef(currentPage); pageRef.current = currentPage;
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const seedingLibrary = useSeedingLibrary();
   const setCurrentPage = useCallback((page: PageId) => {
-    if (pageRef.current !== page) void pageLeave.run(() => setCurrentPageNow(page));
+    if (pageRef.current !== page) {
+      void pageLeave.run(() => { setLibraryOpen(false); setCurrentPageNow(page); });
+    } else if (page === 'downloads') setLibraryOpen(false);
   }, []);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   // Torrent/magnet handed to us by the OS — passed to DownloadsPage to open the add dialog
@@ -421,7 +426,7 @@ const AppContent: React.FC = () => {
     const requestId = ++navigationSequence.current;
     // Navigation belongs to the main shell, even when invoked from a detached panel.
     window.focus();
-    if (target.kind === 'page') setCurrentPageNow(target.page);
+    if (target.kind === 'page') { setLibraryOpen(false); setCurrentPageNow(target.page); }
     else if (target.kind === 'first-steps') { firstSteps.markSeen(); setFirstStepsView('routes'); }
     else if (target.kind === 'watch-download') { setStreamRequest({ id: target.id, requestId }); setCurrentPageNow('downloads'); }
     else if (target.kind === 'room-task') {
@@ -434,7 +439,7 @@ const AppContent: React.FC = () => {
       setSettingTarget({ entry: target.entry, requestId }); setCurrentPageNow('settings');
     } else if (target.kind === 'room') { setRoomFocusId(target.id); setCurrentPageNow('rooms'); }
     else if (target.kind === 'download-view') {
-      try { downloadViews.select(target.id); setCurrentPageNow('downloads'); }
+      try { downloadViews.select(target.id); setLibraryOpen(false); setCurrentPageNow('downloads'); }
       catch { toast.error(t('views.error.missing')); }
     }
     else { setAddTorrentRequest(requestId); setCurrentPageNow('downloads'); }
@@ -468,7 +473,7 @@ const AppContent: React.FC = () => {
       case 'create-torrent':
         return <CreateTorrentPage onNavigateBack={() => setCurrentPage('downloads')} />;
       case 'downloads':
-        return <DownloadsPage onOpenEvents={() => setNavigationTarget({ kind: 'page', page: 'events' })} onOpenSetting={entry => setNavigationTarget({ kind: 'setting', entry })} streamRequest={streamRequest} onStreamHandled={() => setStreamRequest(null)} focusRequest={downloadTarget} onFocusHandled={() => setDownloadTarget(null)} addTorrentRequest={addTorrentRequest} onAddTorrentHandled={() => setAddTorrentRequest(0)} filterMode={filterMode} onFilterChange={setFilterMode} openTorrentUri={openTorrentUri} onOpenHandled={() => setOpenTorrentUri(null)} />;
+        return renderDownloads();
       case 'watch-history':
         return <WatchHistoryPage />;
       case 'settings':
@@ -491,9 +496,20 @@ const AppContent: React.FC = () => {
       case 'swarm':
         return <SwarmPage />;
       default:
-        return <DownloadsPage onOpenEvents={() => setNavigationTarget({ kind: 'page', page: 'events' })} onOpenSetting={entry => setNavigationTarget({ kind: 'setting', entry })} streamRequest={streamRequest} onStreamHandled={() => setStreamRequest(null)} focusRequest={downloadTarget} onFocusHandled={() => setDownloadTarget(null)} addTorrentRequest={addTorrentRequest} onAddTorrentHandled={() => setAddTorrentRequest(0)} filterMode={filterMode} onFilterChange={setFilterMode} openTorrentUri={openTorrentUri} onOpenHandled={() => setOpenTorrentUri(null)} />;
+        return renderDownloads();
     }
   };
+
+  const renderDownloads = () => (
+    <DownloadsPage seedingLibrary={seedingLibrary} libraryOpen={libraryOpen} setLibraryOpen={setLibraryOpen}
+      onOpenEvents={() => setNavigationTarget({ kind: 'page', page: 'events' })}
+      onOpenSetting={entry => setNavigationTarget({ kind: 'setting', entry })}
+      streamRequest={streamRequest} onStreamHandled={() => setStreamRequest(null)}
+      focusRequest={downloadTarget} onFocusHandled={() => setDownloadTarget(null)}
+      addTorrentRequest={addTorrentRequest} onAddTorrentHandled={() => setAddTorrentRequest(0)}
+      filterMode={filterMode} onFilterChange={setFilterMode} openTorrentUri={openTorrentUri}
+      onOpenHandled={() => setOpenTorrentUri(null)} />
+  );
 
   const firstStepsControl = firstStepsView !== 'hidden' && <FirstStepsGuide view={firstStepsView}
     onView={setFirstStepsView} rooms={roomSummaries} navigate={setNavigationTarget} floating={!panels.statusBar} />;
@@ -510,6 +526,8 @@ const AppContent: React.FC = () => {
         <TitleBar onOpenCommands={() => setCommandHost(window)} onOpenEvents={() => setCurrentPage('events')} activeProblems={eventSummary.active} />
         <div className="app-container">
         {panels.sidebar && <DownloadSidebar
+          hiddenDownloadIds={seedingLibrary.state?.hiddenIds}
+          archiveVisible={libraryOpen}
           getCommands={getNavigationCommands}
           currentPage={currentPage}
           onNavigate={setCurrentPage}

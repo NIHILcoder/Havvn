@@ -5,6 +5,7 @@ import { validateEpisodePrefetch, type EpisodePrefetchRequest } from '../../shar
 import { getTorrentManager, TorrentError, getDefaultTrackers } from '../torrent';
 import * as db from '../db/store';
 import { registerDownloadRemovalIpc } from './download-removal';
+import { readSeedingLibrary, writeSeedingLibrary } from '../db/seeding-library-store';
 import { downloadRestoreWarnings } from '../services/download-restore-policy';
 import { TorrentCreationService } from '../services/torrent-creation';
 import { registerNotificationRulesIpc } from './notification-rules';
@@ -37,7 +38,7 @@ import { customTurnToIce, resolveTrackers } from '../sharing/ice-servers';
 import { getRoomManager } from '../sharing/room-manager';
 import { registerRoomFileSyncIpc } from './room-file-sync';
 import { registerStorageOverviewIpc } from './storage-overview';
-import { decryptSecretStrict } from '../db/secrets';
+import { decryptSecretStrict, encryptSecret } from '../db/secrets';
 import { registerRoomDocumentsIpc } from './room-documents';
 import { registerSettingsTransferIpc, notifyCategoriesChanged } from './settings-transfer';
 import { registerAppEventsIpc } from './app-events';
@@ -309,7 +310,14 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       const route = await (await import('../utils/vpn-network.js')).getRoutedVpnIPv4();
       return !!route && (!bind?.enabled || (!bind.fallback && bind.boundIp === route.address));
     },
-  }));
+  }), {
+    storage: { read: readSeedingLibrary, write: writeSeedingLibrary, protect: encryptSecret, unprotect: decryptSecretStrict },
+    downloads: db.getAllDownloads,
+    chooseDirectory: async original => {
+      const result = await dialog.showOpenDialog(mainWindow, { defaultPath: original, properties: ['openDirectory'] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
+  });
   eventSources = new AppEventSources(getAppEvents());
   registerAutomationIpc(() => mainWindow);
   registerAppEventsIpc(() => mainWindow, {

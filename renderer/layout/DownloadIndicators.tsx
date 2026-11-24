@@ -1,12 +1,34 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useDownloads } from '../state/downloads';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
 
-export const DownloadSidebar: React.FC<Omit<React.ComponentProps<typeof Sidebar>, 'downloadCounts' | 'activeDownloads'>> = props => {
+type DownloadSidebarProps = Omit<React.ComponentProps<typeof Sidebar>, 'downloadCounts' | 'activeDownloads'> & {
+  hiddenDownloadIds?: string[];
+};
+
+export const DownloadSidebar: React.FC<DownloadSidebarProps> = ({ hiddenDownloadIds, ...props }) => {
   const counts = useDownloads(s => s.counts);
+  const byId = useDownloads(s => s.byId);
   const active = useDownloads(s => s.totals.active);
-  return <Sidebar {...props} downloadCounts={counts} activeDownloads={active} />;
+  const visibleCounts = useMemo(() => {
+    if (!hiddenDownloadIds?.length) return counts;
+    const visible = { ...counts };
+    for (const id of hiddenDownloadIds) {
+      const download = byId.get(id);
+      if (!download) continue;
+      visible.all--;
+      switch (download.status) {
+        case 'downloading': case 'queued': visible.downloading--; break;
+        case 'seeding': visible.seeding--; visible.completed--; break;
+        case 'completed': visible.completed--; break;
+        case 'paused': visible.paused--; break;
+        case 'error': visible.error--; break;
+      }
+    }
+    return visible;
+  }, [counts, byId, hiddenDownloadIds]);
+  return <Sidebar {...props} downloadCounts={visibleCounts} activeDownloads={active} />;
 };
 
 export const DownloadStatusBar: React.FC<Omit<React.ComponentProps<typeof StatusBar>, 'totalDownSpeed' | 'totalUpSpeed' | 'activeDownloads' | 'connectedPeers' | 'availability'>> = props => {

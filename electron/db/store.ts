@@ -1894,6 +1894,7 @@ export async function clearAllData(): Promise<void> {
   clearSearchNetworkSettings();
   configStore.clear();
   downloadsStore.clear();
+  (await import('./seeding-library-store.js')).clearSeedingLibrary();
   rssStore.clear();
   blocklistStore.clear();
   searchStore.clear();

@@ -1254,6 +1254,13 @@ export interface IpcApi {
   onNotificationSound: (callback: () => void) => () => void;
   undoDownloadRemoval: (token: string) => Promise<import('./download-removal').DownloadUndoResult>;
   onDownloadUndoChanged: (callback: () => void) => () => void;
+  seedingLibrary: {
+    list: () => Promise<import('./seeding-library').SeedingLibraryState>;
+    hide: (id: string, hidden: boolean) => Promise<void>;
+    restore: (id: string, mode: import('./seeding-library').SeedRestoreMode) => Promise<import('./seeding-library').SeedRestoreResult>;
+    forget: (id: string) => Promise<void>;
+    onChanged: (callback: () => void) => () => void;
+  };
   stopSeeding: (id: string) => Promise<void>;
   retryDownload: (id: string) => Promise<void>;
   recheckDownload: (id: string) => Promise<void>;

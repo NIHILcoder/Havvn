@@ -112,6 +112,43 @@ export async function validateRemovalData(snapshot: DownloadRemovalSnapshot): Pr
     if (!stat?.isFile() || stat.size < file.size) throw new DownloadUndoFailure('files-missing');
   }
 }
+
+/** Inspect only the saved manifest. Recovery never scans an arbitrary directory. */
+export async function prepareArchivedSeed(original: DownloadRemovalSnapshot, directory: string) {
+  const snapshot = structuredClone(original);
+  const download = snapshot.download;
+  const useOriginalSeedPaths = directory === download.savePath && !!download.seedPaths?.length;
+  if (directory !== download.savePath) {
+    const metadata = await parsedMetadata(Buffer.from(snapshot.metadata ?? '', 'base64'));
+    snapshot.files.forEach((file, index) => { file.path = metadata.files![index].path; });
+  }
+  download.savePath = directory;
+  if (!useOriginalSeedPaths) delete download.seedPaths;
+  const paths = useOriginalSeedPaths
+    ? original.existingFiles.map(file => file.path)
+    : snapshot.files.map(file => contained(directory, file.path));
+  const root = await fs.stat(directory).catch(() => null);
+  const canPause = !!root?.isDirectory();
+  const files: string[] = [];
+  let count = 0;
+  snapshot.existingFiles = [];
+  for (const [index, file] of snapshot.files.entries()) {
+    const target = paths[index];
+    const stat = target && canPause ? await fs.stat(target).catch(() => null) : null;
+    if (!stat?.isFile() || stat.size !== file.length) {
+      count++;
+      if (files.length < 8) files.push(file.path);
+    } else snapshot.existingFiles.push({ path: target, size: stat.size });
+    if (file.priority === 'skip') file.priority = 'normal';
+    file.downloaded = file.length;
+  }
+  snapshot.requireComplete = true;
+  download.status = 'seeding';
+  download.progress = count ? 0 : download.progress;
+  download.selectedFiles = undefined;
+  download.filePriorities = snapshot.files.map(file => file.priority ?? 'normal');
+  return { snapshot, missing: { files, count, canPause } };
+}
 /** Writes a new, app-owned metadata file before the atomic record insert. Never overwrites a source. */
 export async function persistRemovalSnapshot(snapshot: DownloadRemovalSnapshot, userDataDir: string,
   insert: (download: Download) => Promise<Download>): Promise<Download> {
@@ -141,6 +178,7 @@ export async function persistRemovalSnapshot(snapshot: DownloadRemovalSnapshot, 
   }
 }
 export function removalDataChanged(snapshot: DownloadRemovalSnapshot, files: TorrentFile[]): boolean {
+  if (snapshot.requireComplete) return snapshot.files.some((before, index) => !files[index] || files[index].downloaded < before.length);
   return snapshot.files.some((before, index) => before.priority !== 'skip' && before.downloaded > 0
     && (!files[index] || files[index].downloaded + 1 < before.downloaded));
 }

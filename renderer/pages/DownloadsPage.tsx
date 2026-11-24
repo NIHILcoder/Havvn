@@ -53,9 +53,15 @@ import { activeDownloadConditions, clearDownloadCondition } from '../../shared/d
 import { DownloadHelpModal } from '../components/DownloadHelpModal';
 import type { ErrorRecoveryContext } from '../components/RecoveryError';
 import type { SettingSearchEntry } from './settings/settingsSearch';
+import { SeedingLibraryPanel } from './SeedingLibraryPanel';
+import type { useSeedingLibrary } from '../state/seeding-library';
+import type { SeedRestoreResult } from '../../shared/seeding-library';
 
 
 interface DownloadsPageProps {
+  seedingLibrary?: ReturnType<typeof useSeedingLibrary>;
+  libraryOpen?: boolean;
+  setLibraryOpen?: (open: boolean) => void;
   onOpenEvents?(): void;
   onOpenSetting?(entry: SettingSearchEntry): void;
   filterMode?: FilterMode;
@@ -72,6 +78,7 @@ interface DownloadsPageProps {
 }
 
 const DownloadsPage: React.FC<DownloadsPageProps> = ({
+  seedingLibrary, libraryOpen = false, setLibraryOpen = () => {},
   filterMode: externalFilterMode = 'all',
   onFilterChange,
   openTorrentUri,
@@ -92,6 +99,13 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
   const downloadsLoaded = useDownloads(s => s.loaded);
   const setDownloads = downloadsModel.updateDownloads;
   const [loading, setLoading] = useState(true);
+  const pageHeading = useRef<HTMLHeadingElement>(null);
+  const previousLibraryOpen = useRef(false);
+  useEffect(() => {
+    if (previousLibraryOpen.current !== libraryOpen) pageHeading.current?.focus({ preventScroll: true });
+    previousLibraryOpen.current = libraryOpen;
+  }, [libraryOpen]);
+  const hiddenIds = useMemo(() => new Set(seedingLibrary?.state?.hiddenIds), [seedingLibrary?.state?.hiddenIds]);
 
   // Toast notifications
   const [toasts, setToasts] = useState<Array<{
@@ -261,6 +275,9 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     const unavailable = results.filter(result => result.status === 'fulfilled' && result.value?.unavailable).length;
     if (failures) addToast(t('undo.batchFailed').replace('{count}', String(failures)), 'error');
     if (unavailable) addToast(t('undo.batchUnavailable').replace('{count}', String(unavailable)), 'warning');
+    if (results.some(result => result.status === 'fulfilled' && result.value?.archiveUnavailable)) {
+      addToast(t('seedArchive.saveFailed'), 'warning');
+    }
     await downloadsModel.refresh().catch(() => {});
   }, [addToast, setDownloads, t]);
 
@@ -388,7 +405,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = async (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isModalOpen()) return;
+      if (e.defaultPrevented || isModalOpen() || libraryOpen) return;
       // A modal owns the keyboard while open — page-level shortcuts (Delete,
       // Space, Ctrl+A) acting on the list underneath would be destructive.
       if (shareRoomId || shareModalId || streamModalId || controlModalId || previewId || showFileSelector) return;
@@ -437,7 +454,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIds, downloads, addToast, shareRoomId, shareModalId, streamModalId, controlModalId, previewId, showFileSelector, handleChangeViewMode, handleRemoveMany, runBatch]);
+  }, [selectedIds, downloads, addToast, shareRoomId, shareModalId, streamModalId, controlModalId, previewId, showFileSelector, handleChangeViewMode, handleRemoveMany, runBatch, libraryOpen]);
 
   // Clipboard magnet detection — on window focus, check for magnet: URIs.
   // Legacy hint for users WITHOUT the main-process clipboard watcher: when the
@@ -696,6 +713,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
         'success'
       );
       if (result?.unavailable) addToast(t(`undo.error.${result.unavailable}`), 'warning');
+      if (result?.archiveUnavailable) addToast(t('seedArchive.saveFailed'), 'warning');
     } catch (error) {
       addToast(
         `${t('downloads.failRemove')}: ${error instanceof Error ? error.message : String(error)}`,
@@ -703,6 +721,24 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       );
     } finally { removingIds.current.delete(id); }
   }, [addToast]);
+
+  const changeSeedingVisibility = async (id: string, hidden: boolean) => {
+    try {
+      await window.api.seedingLibrary.hide(id, hidden);
+      addToast(t(hidden ? 'seedArchive.hiddenNotice' : 'seedArchive.shownNotice'), 'success');
+    } catch { addToast(t('seedArchive.visibilityFailed'), 'error'); }
+  };
+
+  const handleSeedRestored = async (result: Extract<SeedRestoreResult, { kind: 'restored' }>) => {
+    await downloadsModel.refresh().catch(() => {});
+    setLibraryOpen(false);
+    setFilterMode('all');
+    setSearchQuery('');
+    setAdvancedFilters({ path: '' });
+    addToast(t(result.paused ? 'seedArchive.restoredPaused' : 'seedArchive.restored'), result.paused ? 'warning' : 'success');
+    const reason = result.warnings.find(warning => warning !== 'category-missing');
+    if (reason) addToast(t(`undo.warning.${reason}`), 'warning');
+  };
 
   const handleRecheck = useCallback(async (id: string) => {
     try {
@@ -777,7 +813,8 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
   }, []);
 
   // Filter downloads based on filter mode
-  const filteredDownloads = useMemo(() => downloads.filter(compileDownloadView(conditions)), [downloads, conditions]);
+  const visibleDownloads = useMemo(() => downloads.filter(download => !hiddenIds.has(download.id)), [downloads, hiddenIds]);
+  const filteredDownloads = useMemo(() => visibleDownloads.filter(compileDownloadView(conditions)), [visibleDownloads, conditions]);
   visibleIds.current = filteredDownloads.map(download => download.id);
   useEffect(() => {
     if (focusRequest) return;
@@ -835,11 +872,15 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     if (!downloadsById.has(focusRequest.id)) {
       addToast(t('commands.missing'), 'warning'); onFocusHandled?.(); return;
     }
+    if (hiddenIds.has(focusRequest.id)) {
+      setLibraryOpen(true); onFocusHandled?.(); return;
+    }
+    setLibraryOpen(false);
     setSearchQuery(''); setAdvancedFilters({ path: '' }); setFilterMode('all');
     setSelectedIds(new Set([focusRequest.id]));
-  }, [focusRequest, loading]);
+  }, [focusRequest, loading, hiddenIds]);
   useLayoutEffect(() => {
-    if (!focusRequest || loading || searchQuery || filterMode !== 'all') return;
+    if (!focusRequest || loading || libraryOpen || searchQuery || filterMode !== 'all') return;
     const index = sortedDownloads.findIndex(d => d.id === focusRequest.id);
     if (index < 0) return;
     rowVirtualizer.scrollToIndex(index, { align: 'center' });
@@ -855,7 +896,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     };
     frame = win.requestAnimationFrame(focus);
     return () => win.cancelAnimationFrame(frame);
-  }, [focusRequest, loading, searchQuery, filterMode, sortedDownloads, rowVirtualizer]);
+  }, [focusRequest, loading, libraryOpen, searchQuery, filterMode, sortedDownloads, rowVirtualizer]);
 
   // Invalidate offscreen heights, then measure mounted rows before paint. Some
   // rows were already expanded and keep the same height, so ResizeObserver
@@ -869,7 +910,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       .forEach(rowVirtualizer.measureElement);
   }, [viewMode, rowVirtualizer]);
 
-  if (loading) {
+  if (loading || (seedingLibrary?.available && !seedingLibrary.failed && !seedingLibrary.state)) {
     return (
       <div className="page-loading">
         <span className="spinner spinner-lg" />
@@ -888,14 +929,22 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     >
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">{t('downloads.title')}</h1>
-          {downloads.length > 0 && (
+          <h1 className="page-title" ref={pageHeading} tabIndex={-1}>{t(libraryOpen ? 'seedArchive.title' : 'downloads.title')}</h1>
+          {!libraryOpen && downloads.length > 0 && (
             <DownloadSubtitle />
           )}
         </div>
         <div className="page-actions">
+          {libraryOpen ? (
+            <Button variant="secondary" size="sm" icon={<Icon name="arrow-left" size={16} />} onClick={() => setLibraryOpen(false)}>
+              {t('seedArchive.back')}
+            </Button>
+          ) : <>
           <Button variant="primary" size="sm" icon={<Icon name="plus" size={16} />} disabled={isAddingTorrent || showFileSelector || showAddLink} onClick={() => { setInitialSources([]); setShowAddLink(true); }} className="add-download-link-btn">{t('downloads.add')}</Button>
           <Button variant="secondary" size="sm" icon={<Icon name="search" size={16} />} onClick={() => setShowSearch(true)}>{t('downloads.searchTorrents')}</Button>
+          {seedingLibrary?.available && <Button variant="secondary" size="sm" icon={<Icon name="archive" size={16} />} onClick={() => setLibraryOpen(true)}>
+            {t('seedArchive.open')}
+          </Button>}
           <DropdownMenu portal renderTrigger={({ open, toggle }) => <Button variant="secondary" size="sm" icon={<Icon name="more-horizontal" size={16} />} onClick={toggle} aria-haspopup="menu" aria-expanded={open}>{t('downloads.tools')}</Button>} items={[
             { key: 'file', label: t('downloads.addTorrent'), onSelect: handleAddTorrentFile, disabled: isAddingTorrent || showFileSelector || showAddLink },
             { key: 'compact', label: t('downloads.compactView'), onSelect: () => handleChangeViewMode('compact') },
@@ -908,6 +957,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
             { key: 'json', label: t('downloads.exportJson'), onSelect: () => { void handleExport('json'); } },
             { key: 'csv', label: t('downloads.exportCsv'), onSelect: () => { void handleExport('csv'); } },
           ]} />
+          </>}
         </div>
       </div>
       {showCompletionActions && <Modal title={t('downloads.onDone')} icon="power" onClose={() => setShowCompletionActions(false)}><div className="downloads-completion-actions">{onDoneAvailable.map(action => <Button key={action} variant={action === onDoneAction ? 'primary' : 'secondary'} onClick={() => { setShowCompletionActions(false); void handleSelectOnDone(action); }}>{onDoneLabel(action)}</Button>)}</div></Modal>}
@@ -927,9 +977,11 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       }} />}
       {showSpeedLimits && <Modal title={t('effective.title')} icon="gauge" size="lg" onClose={() => setShowSpeedLimits(false)}><EffectiveLimits compact /></Modal>}
       <div className="page-content">
+        {libraryOpen && seedingLibrary ? <SeedingLibraryPanel library={seedingLibrary} hidden={downloads.filter(download => hiddenIds.has(download.id))}
+          onShow={id => changeSeedingVisibility(id, false)} onPause={handlePause} onResume={handleResume} onRestored={handleSeedRestored} /> : <>
         <DownloadViewsBar config={viewConfig} onApply={applyViewConfig} />
         {/* Modern Search, Filter & Sort Controls */}
-        {downloads.length > 0 && (
+        {visibleDownloads.length > 0 && (
           <div className="modern-controls">
             {/* Search Bar with Results Count */}
             <div className="modern-search-wrapper">
@@ -1125,6 +1177,9 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
             title={t('downloads.emptyTitle')}
             description={t('downloads.emptyDesc')}
           />
+        ) : visibleDownloads.length === 0 ? (
+          <EmptyState icon="archive" title={t('seedArchive.onlyHidden')} description={t('seedArchive.onlyHiddenHint')}
+            action={{ label: t('seedArchive.open'), onClick: () => setLibraryOpen(true) }} />
         ) : sortedDownloads.length === 0 ? (
           <EmptyState
             icon="search"
@@ -1181,6 +1236,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
             </div>
           </div>
         )}
+        </>}
 
         {previewId && (
           <FilePreview
@@ -1209,6 +1265,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
           setDownloads(prev => prev.filter(download => download.id !== deletionId)); setDeletionId(null);
           addToast(t(deleted ? 'downloads.removedWithFiles' : 'downloads.removedKeepFiles'), 'success');
           if (result.unavailable) addToast(t(`undo.error.${result.unavailable}`), 'warning');
+          if (result.archiveUnavailable) addToast(t('seedArchive.saveFailed'), 'warning');
         }} />}
         {showAddLink && <AddDownloadsModal initialFiles={initialSources} onClose={() => setShowAddLink(false)} onConfirm={startSources} />}
         {showFileSelector && pendingTorrent && (
@@ -1340,6 +1397,11 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
                 setContextMenu(null);
               }
             },
+            ...(seedingLibrary?.available && downloadsById.get(contextMenu.downloadId)?.status === 'seeding' ? [{
+              label: t('seedArchive.hide'),
+              icon: 'eye-off' as const,
+              onClick: () => { void changeSeedingVisibility(contextMenu.downloadId, true); setContextMenu(null); },
+            }] : []),
             {
               label: '',
               onClick: () => {},

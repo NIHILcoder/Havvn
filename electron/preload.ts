@@ -164,6 +164,17 @@ const api: IpcApi = {
     ipcRenderer.on('downloads:undo:changed', handler);
     return () => ipcRenderer.removeListener('downloads:undo:changed', handler);
   },
+  seedingLibrary: {
+    list: () => ipcRenderer.invoke('downloads:seeding:list'),
+    hide: (id, hidden) => ipcRenderer.invoke('downloads:seeding:hide', id, hidden),
+    restore: (id, mode) => ipcRenderer.invoke('downloads:seeding:restore', id, mode),
+    forget: id => ipcRenderer.invoke('downloads:seeding:forget', id),
+    onChanged: callback => {
+      const handler = () => callback();
+      ipcRenderer.on('downloads:seeding:changed', handler);
+      return () => ipcRenderer.removeListener('downloads:seeding:changed', handler);
+    },
+  },
 
   stopSeeding: (id: string): Promise<void> => {
     return ipcRenderer.invoke('downloads:stopSeeding', id);
