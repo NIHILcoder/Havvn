@@ -1,6 +1,7 @@
 import { ErrorMessage } from '../components/ErrorMessage';
 import { RoomServerLeaveOptions } from './rooms/RoomServerLeaveOptions';
 import { RoomPublicNameField } from '../components/RoomPublicNameField';
+import { ColorPicker } from '../components/ColorPicker';
 import { useRoomPlaybackSender } from '../utils/useRoomPlaybackSender';
 import { writeClipboardText } from '../utils/clipboard';
 import { useResourceEconomy } from '../utils/resource-mode';
@@ -903,12 +904,12 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
                 aria-label={c}
               />
             ))}
-            <input
-              type="color" disabled={busy}
+            <ColorPicker
+              disabled={busy}
               className="rooms-color-custom"
               value={PROFILE_COLOR_RE.test(profileColor) ? profileColor : '#e8590c'}
-              onChange={(e) => setProfileColor(e.target.value)}
-              title={t('rooms.profileColorCustom')}
+              onChange={setProfileColor}
+              label={t('rooms.profileColorCustom')}
             />
           </div>
           <div className="rooms-avatar-pick-head">

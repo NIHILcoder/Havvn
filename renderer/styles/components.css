@@ -409,10 +409,18 @@ input[type="range"]::-moz-range-thumb {
   opacity: .4;
   background: repeating-linear-gradient(110deg, var(--color-accent-primary) 0 8px, transparent 8px 16px);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .progress-bar-indeterminate .progress-bar-fill {
+    background-size: 34px 100%;
+    animation: indeterminate-progress 1.5s linear infinite;
+  }
+  @keyframes indeterminate-progress { to { background-position-x: 34px; } }
+}
 .operation-status { display: grid; gap: 8px; min-width: 0; padding: 12px 0; }
+.operation-progress { display: grid; gap: var(--space-2); min-width: 0; }
 .operation-status-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: var(--font-size-sm); }
 .operation-status-heading > :first-child { font-weight: 600; }
-.operation-status-heading > :last-child, .operation-status-reason, .operation-status-result { color: var(--color-text-secondary); }
+.operation-status-heading > span, .operation-status-reason, .operation-status-result { color: var(--color-text-secondary); }
 .operation-status-reason, .operation-status-result { margin: 0; font-size: var(--font-size-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
 /* Active download animation */

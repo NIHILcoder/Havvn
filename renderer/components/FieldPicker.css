@@ -1,0 +1,98 @@
+.field-picker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-lg);
+  font: 12px var(--font-family);
+  visibility: hidden;
+}
+.field-picker[data-positioned] { visibility: visible; }
+.field-picker:popover-open { display: grid; gap: 8px; }
+.field-picker--color, .field-picker--date { width: 256px; }
+
+.color-picker-trigger { display: inline-flex; align-items: stretch; justify-content: stretch; vertical-align: middle; }
+.color-picker-trigger > span { flex: 1; min-width: 0; border-radius: var(--radius-sm); }
+.color-picker-trigger:hover:not(:disabled) { border-color: var(--color-border-focus); }
+.field-picker-color-head, .field-picker-color-channel { display: grid; align-items: center; gap: 8px; }
+.field-picker-color-head { grid-template-columns: 24px auto minmax(0, 1fr); margin-bottom: 2px; }
+.field-picker-color-sample { width: 24px; height: 24px; border: 1px solid var(--color-border-default); border-radius: var(--radius-sm); }
+.field-picker-color-channel { grid-template-columns: minmax(94px, auto) minmax(0, 1fr); }
+.field-picker-color-channel input { width: 100%; min-width: 0; accent-color: var(--color-accent-primary); }
+
+.time-field, .date-field-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.time-field:focus-within { border-color: var(--color-border-focus); }
+.time-field > input { width: 5.5ch; min-width: 0; flex: 1; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
+.time-field:has(> input[aria-invalid='true']) { border-color: var(--color-warning); }
+.time-field:has(> input:disabled), .color-picker-trigger:disabled { opacity: 0.6; cursor: default; }
+
+.field-picker-text {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.field-picker-text[aria-invalid='true'] { border-color: var(--color-warning); }
+.field-picker-icon, .field-picker-day, .field-picker-action {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.field-picker-icon { width: 28px; height: 28px; flex: none; }
+.field-picker-icon:hover:not(:disabled), .field-picker-day:hover:not(:disabled), .field-picker-action:hover:not(:disabled), .date-field-trigger:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.field-picker-icon:disabled, .field-picker-day:disabled, .field-picker-action:disabled { opacity: 0.45; cursor: default; }
+.field-picker-action { min-height: 28px; width: 100%; background: var(--color-accent-bg); color: var(--color-accent-primary); font-weight: 600; }
+.field-picker--time { width: 146px; }
+.field-picker-time-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.field-picker-time-part { display: grid; justify-items: center; gap: 2px; }
+.field-picker-time-caption { color: var(--color-text-secondary); }
+.field-picker-time-part input { text-align: center; }
+
+.date-field-trigger { width: 100%; justify-content: flex-start; gap: 5px; padding-inline: 6px; cursor: pointer; }
+.date-field-trigger svg { flex: none; color: var(--color-text-secondary); }
+.date-field-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-picker-date-head { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 4px; align-items: center; }
+.field-picker-date-head strong { text-align: center; }
+.field-picker-date-head strong::first-letter { text-transform: uppercase; }
+.field-picker-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.field-picker-weekday { text-align: center; color: var(--color-text-secondary); padding-block: 4px; }
+.field-picker-day { min-height: 27px; font-variant-numeric: tabular-nums; }
+.field-picker-day[aria-current] { box-shadow: inset 0 0 0 1px var(--color-border-focus); }
+.field-picker-day[aria-pressed='true'], .field-picker-day[aria-pressed='true']:hover { background: var(--color-accent-primary); color: var(--color-text-on-accent); }

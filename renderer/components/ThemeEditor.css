@@ -84,6 +84,8 @@ body.te-resizing { cursor: ew-resize; user-select: none; }
   color: var(--color-text-primary);
 }
 .ted-head-actions { display: flex; gap: 2px; }
+.ted[data-popout] .ted-head { padding-inline-end: 0; }
+.ted[data-popout] .ted-head--mac { padding-inline: 80px var(--space-2); }
 .ted-head-actions button {
   display: flex;
   padding: 6px;

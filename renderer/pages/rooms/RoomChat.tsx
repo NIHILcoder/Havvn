@@ -531,6 +531,11 @@ export const RoomChat: React.FC<{
                 <Icon name={filtersExpanded ? 'chevron-up' : 'chevron-down'} size={12} />
               </button>
               {search.active && <button type="button" className="room-chat-search-reset" onClick={() => { setChatQuery(''); setFilters(EMPTY_CHAT_FILTER); searchInputRef.current?.focus(); }}>{t('rooms.chatFilterClear')}</button>}
+              <div className={`room-chat-search-meta${search.error ? ' error' : ''}`} role="status" title={search.error ? readableError(search.error) : t('rooms.chatSearchLocal')}>
+                {search.busy ? t('common.loading') : search.error ? <ErrorMessage error={search.error} /> : (search.active
+                  ? t('rooms.chatSearchResults').replace('{n}', `${search.page.messages.length}${search.page.next ? '+' : ''}`)
+                  : t('rooms.chatSearchScope'))}
+              </div>
             </div>
             {filtersExpanded && <div className="room-chat-search-filters" id={`${searchId}-filters`}>
               <div className="room-chat-search-field">
@@ -547,17 +552,12 @@ export const RoomChat: React.FC<{
                 <legend>{t('rooms.chatPeriodLabel')}</legend>
                 <div className="room-chat-search-dates">
                   <div className="room-chat-search-field"><label htmlFor={`${searchId}-from`}>{t('rooms.chatDateFrom')}</label>
-                    <input id={`${searchId}-from`} type="date" value={filters.after} max={filters.before || undefined} onChange={e => setFilters(f => ({ ...f, after: e.target.value }))} /></div>
+                    <DateField id={`${searchId}-from`} label={t('rooms.chatDateFrom')} value={filters.after} max={filters.before || undefined} onChange={after => setFilters(f => ({ ...f, after }))} /></div>
                   <div className="room-chat-search-field"><label htmlFor={`${searchId}-to`}>{t('rooms.chatDateTo')}</label>
-                    <input id={`${searchId}-to`} type="date" value={filters.before} min={filters.after || undefined} onChange={e => setFilters(f => ({ ...f, before: e.target.value }))} /></div>
+                    <DateField id={`${searchId}-to`} label={t('rooms.chatDateTo')} value={filters.before} min={filters.after || undefined} onChange={before => setFilters(f => ({ ...f, before }))} /></div>
                 </div>
               </fieldset>
             </div>}
-            <div className={`room-chat-search-meta${search.error ? ' error' : ''}`} role="status" title={search.error ? readableError(search.error) : t('rooms.chatSearchLocal')}>
-              {search.busy ? t('common.loading') : search.error ? <ErrorMessage error={search.error} /> : (search.active
-                ? t('rooms.chatSearchResults').replace('{n}', `${search.page.messages.length}${search.page.next ? '+' : ''}`)
-                : t('rooms.chatSearchScope'))}
-            </div>
           </div>
         )}
         {firstUnreadMessage(messages, room.chatLastReadAt ?? 0, selfId) && <div className="room-chat-unread-nav">
@@ -581,9 +581,8 @@ export const RoomChat: React.FC<{
             if (q && shown.length === 0) return <div className="room-files-empty">{t('rooms.chatSearchEmpty')}</div>;
             return shown.map((m, i) => {
               const mine = m.memberId === selfId;
-              // Live member (if still around) carries the rich profile: custom
-              // avatar, name color, and the click-through card. The message's
-              // own name/seed snapshot is the fallback for departed members.
+              // Use live names and avatars only after verifying their profile.
+              // Otherwise the signed message supplies the sender's display identity.
               const live = room.members.find((mm) => mm.memberId === m.memberId);
               const prev = i > 0 ? shown[i - 1] : null;
               const newDay = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString();
@@ -822,3 +821,4 @@ export const RoomChat: React.FC<{
   // to the CHILD window without this component knowing which realm it is in.
   return <>{zone}{objectTarget && <RoomObjectOpener room={room} target={objectTarget} onClose={() => setObjectTarget(null)} onWatch={onWatchFile} />}</>;
 };
+import { DateField } from '../../components/DateField';

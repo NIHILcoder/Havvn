@@ -1,7 +1,7 @@
 /**
  * ColorField — the theme editor's smart color control.
  *
- * A swatch (quick native picker) + the raw value text box (with the red-outline
+ * A swatch with a palette + the raw value text box (with the red-outline
  * validity hint) + an optional screen eyedropper + an optional "apply to both
  * variants" link + expandable H/S/L/A sliders. It never bypasses the sanitizer:
  * every value it emits is a plain string the editor still runs through
@@ -14,6 +14,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import { ColorPicker } from './ColorPicker';
 import { parseColor, rgbToHsl, hslToRgb, toHex, toRgbString, toTriplet, Hsla, Rgba } from '../../shared/color';
 
 interface EyeDropperResult { sRGBHex: string; }
@@ -95,8 +96,7 @@ export const ColorField: React.FC<ColorFieldProps> = ({
   return (
     <div className="cf">
       <div className="cf-row">
-        <input type="color" className="accent-swatch cf-swatch" value={swatchHex}
-          onChange={(e) => fromHex(e.target.value)} aria-label={ariaLabel} />
+        <ColorPicker className="accent-swatch cf-swatch" value={swatchHex} onChange={fromHex} label={ariaLabel ?? 'HEX'} />
         <span className="cf-label">{label}</span>
         <input type="text" className={`te-token-text cf-text ${valid ? '' : 'te-invalid'}`}
           value={value} spellCheck={false} onChange={(e) => onChange(e.target.value)} />

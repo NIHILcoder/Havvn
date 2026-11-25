@@ -337,21 +337,6 @@
 }
 .sched-timepair { display: inline-flex; align-items: center; gap: 6px; }
 .sched-time-sep { color: var(--color-text-tertiary); font-size: 12px; }
-/* Native time input, themed: dark field + color-scheme so the picker glyph and
-   popup aren't white-on-white. */
-.sched-time {
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  color: var(--color-text-primary);
-  font-family: var(--font-family);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  padding: 7px 9px;
-  outline: none;
-  color-scheme: dark;
-}
-.sched-time:focus { border-color: var(--color-border-focus); }
 .sched-hint {
   margin: 8px 0 0;
   font-size: 11px;

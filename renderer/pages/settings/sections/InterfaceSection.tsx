@@ -9,6 +9,7 @@ import { useSettings } from '../SettingsContext';
 import { SettingsCard, SettingRow } from '../controls';
 import { Select, ThemeSelector, Toggle, Button, Icon } from '../../../components';
 import { useThemeEditor } from '../../../components/ThemeEditorContext';
+import { ColorPicker } from '../../../components/ColorPicker';
 import { useTranslation } from '../../../utils/i18nContext';
 import { setSpeedUnits, getSpeedUnits, SpeedUnits } from '../../../utils/format-helpers';
 import {
@@ -144,12 +145,10 @@ export const InterfaceSection: React.FC<{ getCommands?: () => readonly Command[]
           description={t('settings.iface.accent.desc')}
           control={
             <div className="accent-picker">
-              <input
-                type="color"
-                className="accent-swatch"
+              <ColorPicker
                 value={accent}
-                onChange={(e) => handleAccent(e.target.value)}
-                aria-label={t('settings.iface.accent')}
+                onChange={handleAccent}
+                label={t('settings.iface.accent')}
               />
               {accentOn && (
                 <button type="button" className="accent-reset" onClick={handleAccentReset}>

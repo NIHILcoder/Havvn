@@ -49,7 +49,7 @@ export const CategoriesPanel: React.FC = () => {
         <SettingRow label={t('category.defaults.icon')} control={<Select value={draft.icon} onChange={icon => edit({ icon })} ariaLabel={t('category.defaults.icon')}
           options={[...(['folder', 'film', 'music', 'gamepad-2', 'book-open', 'file'] as const).map(icon => ({ value: icon, label: t(`category.defaults.icons.${icon}`), icon })),
             ...(!['folder', 'film', 'music', 'gamepad-2', 'book-open', 'file'].includes(draft.icon) ? [{ value: draft.icon, label: t('category.defaults.icons.current'), icon: draft.icon }] : [])]} />} />
-        <SettingRow label={t('category.defaults.color')} control={<input className="category-color-input" type="color" aria-label={t('category.defaults.color')} value={draft.color.length === 4 ? '#' + [...draft.color.slice(1)].map(value => value + value).join('') : draft.color.slice(0, 7)} onChange={e => edit({ color: e.target.value })} />} />
+        <SettingRow label={t('category.defaults.color')} control={<ColorPicker className="category-color-input" label={t('category.defaults.color')} value={draft.color} onChange={color => edit({ color })} />} />
         <SettingRow label={t('category.defaults.savePath')} description={t('category.defaults.pathHint')} wide control={<div className="stg-path">
           <TextField value={defaults.savePath ?? ''} onChange={value => setDefault('savePath', value || undefined)} placeholder={t('category.defaults.inherit')} ariaLabel={t('category.defaults.savePath')} />
           <Button variant="secondary" size="sm" icon={<Icon name="folder-open" size={14} />} onClick={async () => {
@@ -75,3 +75,4 @@ export const CategoriesPanel: React.FC = () => {
     </details>
   </SettingsCard>;
 };
+import { ColorPicker } from '../../../components/ColorPicker';

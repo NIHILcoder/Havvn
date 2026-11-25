@@ -43,7 +43,7 @@ export const AudioSettings: React.FC<AudioSettingsProps> = ({ prefs, onChange, d
   };
 
   return (
-    <div className="room-audio-settings" role="dialog" aria-label={t('audio.title')}>
+    <div className="room-audio-settings">
       {/* No ✕ of its own: the toolbar button that opened the panel closes it, and a
           second way to do the same thing is one more control to read past. */}
       <div className="ras-head">

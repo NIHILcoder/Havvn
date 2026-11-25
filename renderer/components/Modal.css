@@ -4,13 +4,15 @@
  */
 
 .um-backdrop {
+  --dialog-margin: var(--space-6);
+  --dialog-inset: var(--space-5);
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-6);
+  padding: var(--dialog-margin);
   background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -35,7 +37,7 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: calc(100vh - 2 * var(--space-6));
+  max-height: calc(100dvh - 2 * var(--dialog-margin));
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg); /* squared HUD dialog */
@@ -65,7 +67,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--dialog-inset);
   border-bottom: 1px solid var(--color-border-subtle);
   flex-shrink: 0;
 }
@@ -109,7 +111,7 @@
 
 /* Body — the scrolling content region */
 .um-body {
-  padding: var(--space-5);
+  padding: var(--space-5) var(--dialog-inset);
   overflow-y: auto;
   flex: 1 1 auto;
   min-height: 0;
@@ -125,15 +127,14 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--dialog-inset);
   border-top: 1px solid var(--color-border-subtle);
   flex-shrink: 0;
 }
-.um-foot > .btn { flex: 0 1 auto; }
+.um-foot > .btn { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 480px), (max-height: 480px) {
-  .um-backdrop { padding: 8px; }
-  .um-card { max-height: calc(100dvh - 16px); }
-  .um-head, .um-body, .um-foot { padding: 12px; }
+  .um-backdrop { --dialog-margin: var(--space-3); --dialog-inset: var(--space-4); }
+  .um-head, .um-body, .um-foot { padding-block: var(--space-3); }
   .um-title { font-size: max(13px, var(--font-size-base)); }
 }
 

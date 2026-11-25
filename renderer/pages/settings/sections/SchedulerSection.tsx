@@ -180,23 +180,19 @@ export const SchedulerSection: React.FC = () => {
                     </div>
 
                     <div className="sched-entry-fields">
-                      <span className="sched-timepair">
-                        <input
-                          type="time"
-                          className="sched-time"
+                      <div className="sched-timepair">
+                        <TimeField
                           value={schedule.startTime}
-                          aria-label={t('settings.sched.start')}
-                          onChange={(e) => handleUpdateSchedule(schedule.id, { startTime: e.target.value })}
+                          label={t('settings.sched.start')}
+                          onChange={startTime => handleUpdateSchedule(schedule.id, { startTime })}
                         />
                         <span className="sched-time-sep">—</span>
-                        <input
-                          type="time"
-                          className="sched-time"
+                        <TimeField
                           value={schedule.endTime}
-                          aria-label={t('settings.sched.end')}
-                          onChange={(e) => handleUpdateSchedule(schedule.id, { endTime: e.target.value })}
+                          label={t('settings.sched.end')}
+                          onChange={endTime => handleUpdateSchedule(schedule.id, { endTime })}
                         />
-                      </span>
+                      </div>
                       <NumberField
                         value={schedule.speedLimit ?? 0}
                         onChange={(v) => handleUpdateSchedule(schedule.id, { speedLimit: Math.max(0, Math.round(v)) })}
@@ -233,3 +229,4 @@ export const SchedulerSection: React.FC = () => {
     </>
   );
 };
+import { TimeField } from '../../../components/TimeField';

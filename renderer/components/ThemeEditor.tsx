@@ -27,6 +27,9 @@ import { installAppearanceMotion, readAppearance, readEffectiveAppearance } from
 import { GlassControls } from './GlassControls';
 import { Button } from './Button';
 import Icon from './Icon';
+import { IS_MAC } from '../layout/WindowControls';
+import { PopoutWindowControls } from '../layout/PopoutWindowControls';
+import { THEME_EDITOR_FRAME } from '../../shared/dock-windows';
 import { registerCommandWindow } from '../commands/windows';
 import { useTranslation } from '../utils/i18nContext';
 import {
@@ -44,6 +47,7 @@ import {
   registerThemeFontInto,
 } from '../utils/theme-library';
 import { ColorField } from './ColorField';
+import { ColorPicker } from './ColorPicker';
 import { DownloadsSample, RoomsSample, ChatSample, FormsSample } from './theme-preview/GallerySamples';
 import './ThemeEditor.css';
 
@@ -493,7 +497,7 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
   const openPopout = () => {
     const existing = popoutRef.current;
     if (existing && !existing.closed) { existing.focus(); return; }
-    const w = window.open('about:blank', 'havvn-theme-editor');
+    const w = window.open('about:blank', THEME_EDITOR_FRAME);
     if (!w) { note('err', t('settings.theme.popoutFailed')); return; }
     w.document.title = t('settings.theme.editorTitle');
     // Clone every stylesheet (dev: style-loader <style> tags; prod: <link>s) so
@@ -951,7 +955,7 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
     <aside ref={editorRef} className="ted" data-side={side} data-popout={popout ? 'true' : undefined} style={popout ? undefined : { width }} role="region" aria-label={t('settings.theme.editorTitle')} onKeyDown={onDockKeyDown}>
       {!popout && <div className="ted-resize" onPointerDown={onResizeDown} role="separator" aria-orientation="vertical" />}
 
-      <header className="ted-head">
+      <header className={`ted-head${popout ? ' popout-chrome' : ''}${popout && IS_MAC ? ' ted-head--mac' : ''}`}>
         <h3 className="ted-title"><Icon name="sun" size={16} /> {t('settings.theme.editorTitle')}</h3>
         <div className="ted-head-actions">
           {!popout && (
@@ -973,10 +977,11 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
               <Icon name="minimize" size={16} />
             </button>
           )}
-          <button type="button" title={t('common.close')} aria-label={t('common.close')} onClick={handleClose} disabled={busy}>
+          {(!popout || IS_MAC) && <button type="button" title={t('common.close')} aria-label={t('common.close')} onClick={handleClose} disabled={busy}>
             <Icon name="x" size={16} />
-          </button>
+          </button>}
         </div>
+        {popout && <PopoutWindowControls frameName={THEME_EDITOR_FRAME} onClose={handleClose} closeDisabled={busy} />}
       </header>
 
       <div className="ted-tabs" role="tablist" aria-label={t('settings.theme.editorTitle')} onKeyDown={moveTabFocus}>
@@ -1079,11 +1084,10 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
                     <h4 className="te-group-title">{label(group.labelKey)}</h4>
                     <div className="te-group-body">
                       {group.kind === 'accent' && (
-                        <label className="te-token te-token--accent">
-                          <input type="color" className="accent-swatch" value={hexOf(valueOf('--color-accent-primary'))}
-                            onChange={(e) => setAccent(e.target.value)} aria-label={label(group.labelKey)} />
+                        <div className="te-token te-token--accent">
+                          <ColorPicker value={hexOf(valueOf('--color-accent-primary'))} onChange={setAccent} label={label(group.labelKey)} />
                           <span className="te-token-label">{t('settings.theme.accentHint')}</span>
-                        </label>
+                        </div>
                       )}
                       {group.kind === 'font' && (
                         // A segmented control (not a Select) so there is no popup to

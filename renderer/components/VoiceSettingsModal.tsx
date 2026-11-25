@@ -15,6 +15,9 @@ import { Icon } from './Icon';
 import { useTranslation } from '../utils/i18nContext';
 import { VoicePrefs, loadVoicePrefs, saveVoicePrefs, keyLabel, toVoiceSettings } from '../utils/voicePrefs';
 import { usePopout } from '../utils/popout';
+import { IS_MAC } from '../layout/WindowControls';
+import { PopoutWindowControls } from '../layout/PopoutWindowControls';
+import { VOICE_SETTINGS_FRAME } from '../../shared/dock-windows';
 import { usePortalTarget } from '../utils/hostWindow';
 import { useHostToast } from '../utils/hostToast';
 import type { VoiceDeviceInfo, VoiceInputMode, NoiseSuppressionMode } from '../../shared/types';
@@ -115,7 +118,7 @@ export const VoiceSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose 
   }, [testing, monitor, prefs.inputDeviceId, prefs.echoCancellation, prefs.noiseSuppressionMode, prefs.autoGainControl]);
 
   // Detach into an OS window (the content portals there; state stays here).
-  const { popout, portal: popoutPortal, openPopout, closePopout } = usePopout('havvn-voice-settings', t('rooms.voice.settings'));
+  const { popout, portal: popoutPortal, openPopout, closePopout } = usePopout(VOICE_SETTINGS_FRAME, t('rooms.voice.settings'));
   const portalTarget = usePortalTarget();
 
   // Escape in the pop-out steps back to the docked modal (parity with the Modal's
@@ -347,16 +350,17 @@ export const VoiceSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose 
   // when detached so the subtree resolves to the CHILD window.
   const detached = popoutPortal(
     <div className="vsm-popout">
-      <div className="vsm-popout-head">
+      <div className={`vsm-popout-head popout-chrome${IS_MAC ? ' vsm-popout-head--mac' : ''}`}>
         <span className="vsm-popout-title"><Icon name="headphones" size={14} /> {t('rooms.voice.settings')}</span>
         <span className="vsm-popout-acts">
           <Button size="sm" className="vsm-popout-btn" onClick={closePopout} title={t('rooms.voice.popIn')} aria-label={t('rooms.voice.popIn')}>
-            <Icon name="minimize" size={13} />
+            <Icon name="pip" size={13} />
           </Button>
-          <Button size="sm" className="vsm-popout-btn" onClick={() => { closePopout(); onClose(); }} title={t('common.close')} aria-label={t('common.close')}>
+          {IS_MAC && <Button size="sm" className="vsm-popout-btn" onClick={() => { closePopout(); onClose(); }} title={t('common.close')} aria-label={t('common.close')}>
             <Icon name="x" size={13} />
-          </Button>
+          </Button>}
         </span>
+        <PopoutWindowControls frameName={VOICE_SETTINGS_FRAME} onClose={() => { closePopout(); onClose(); }} />
       </div>
       <div className="vsm-body vsm-popout-body">{content}</div>
     </div>,

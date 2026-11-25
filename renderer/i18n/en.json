@@ -4037,7 +4037,7 @@
   "rooms.chatPeriodLabel": "Date range",
   "rooms.chatSearchClearQuery": "Clear search query",
   "rooms.chatSearchScope": "History on this device",
-  "rooms.chatSearchResults": "Messages found: {n}",
+  "rooms.chatSearchResults": "Found: {n}",
   "rooms.sync.editor": "File editor",
   "rooms.sync.checkpointLocal": "This local version is outside the owner's checkpoint. The file and history are preserved; text can be viewed and copied. Publishing requires an explicit import at a new path.",
   "rooms.sync.checkpoint": "Signed checkpoint",
@@ -4712,5 +4712,16 @@
   "downloads.deletion.note": "Only listed files are deleted, without using the system recycle bin. Active downloads may change file sizes. If the list or file identities change, review it again.",
   "downloads.deletion.files": "Files scheduled for deletion",
   "downloads.deletion.ack": "I understand that the listed files will be permanently deleted.",
-  "downloads.deletion.retryHint": "If deletion failed, refresh this preview before retrying. You can also remove only the entry and keep the remaining files."
+  "downloads.deletion.retryHint": "If deletion failed, refresh this preview before retrying. You can also remove only the entry and keep the remaining files.",
+  "picker.apply": "Apply",
+  "picker.color.h": "Hue",
+  "picker.color.s": "Saturation",
+  "picker.color.l": "Lightness",
+  "picker.time.choose": "Choose time",
+  "picker.time.hour": "Hours",
+  "picker.time.minute": "Minutes",
+  "picker.date.placeholder": "Any date",
+  "picker.date.previous": "Previous month",
+  "picker.date.next": "Next month",
+  "picker.date.clear": "Clear date"
 }

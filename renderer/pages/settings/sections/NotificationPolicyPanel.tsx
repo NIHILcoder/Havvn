@@ -3,6 +3,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import type { AppSettings, RoomSummary } from '../../../../shared/types';
 import { DEFAULT_NOTIFICATION_POLICY, resolveNotificationPolicy, validateNotificationPolicy, type NotificationKind, type NotificationRule } from '../../../../shared/notification-policy';
 import { Button, Select, Toggle } from '../../../components';
+import { TimeField } from '../../../components/TimeField';
 import { InheritedBooleanSelect } from '../../../components/DownloadDefaultsPreview';
 import { useCategories, invalidateCategories } from '../../../utils/useCategories';
 import { useTranslation } from '../../../utils/i18nContext';
@@ -78,8 +79,8 @@ export const NotificationPolicyPanel: React.FC<{ settings: AppSettings; onSaved(
         <SettingRow label={t('notifications.quiet')} description={t('notifications.quietHint')} control={<Toggle ariaLabel={t('notifications.quiet')} checked={policy.quietHours.enabled}
           onChange={enabled => { setPolicy({ ...policy, quietHours: { ...policy.quietHours, enabled } }); dirty(); }} />} />
         <SettingRow label={t('notifications.quietTimes')} wide control={<div className="notification-times">
-          <label>{t('notifications.from')}<input className="stg-text" type="time" aria-label={t('notifications.from')} value={policy.quietHours.start} onChange={event => { setPolicy({ ...policy, quietHours: { ...policy.quietHours, start: event.target.value } }); dirty(); }} /></label>
-          <label>{t('notifications.to')}<input className="stg-text" type="time" aria-label={t('notifications.to')} value={policy.quietHours.end} onChange={event => { setPolicy({ ...policy, quietHours: { ...policy.quietHours, end: event.target.value } }); dirty(); }} /></label>
+          <div className="notification-time"><span>{t('notifications.from')}</span><TimeField label={t('notifications.from')} value={policy.quietHours.start} onChange={start => { setPolicy({ ...policy, quietHours: { ...policy.quietHours, start } }); dirty(); }} /></div>
+          <div className="notification-time"><span>{t('notifications.to')}</span><TimeField label={t('notifications.to')} value={policy.quietHours.end} onChange={end => { setPolicy({ ...policy, quietHours: { ...policy.quietHours, end } }); dirty(); }} /></div>
         </div>} />
         <SettingRow label={t('notifications.summaries')} description={t('notifications.summariesHint')} control={<Toggle ariaLabel={t('notifications.summaries')} checked={policy.summaries.enabled}
           onChange={enabled => { setPolicy({ ...policy, summaries: { ...policy.summaries, enabled } }); dirty(); }} />} />
