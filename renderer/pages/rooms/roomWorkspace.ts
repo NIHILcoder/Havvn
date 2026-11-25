@@ -1,4 +1,5 @@
-import { DEFAULT_ROOM_LAYOUT, RAIL_MIN, RAIL_MAX, CHAT_MIN, CHAT_MAX, type RoomLayout } from '../../utils/roomLayout';
+import { isRoomSide, ROOM_LEFT_MIN, ROOM_RIGHT_MIN, ROOM_WIDTH_LIMIT } from '../../../shared/room-layout';
+import { DEFAULT_ROOM_LAYOUT, type RoomLayout } from '../../utils/roomLayout';
 import { defaultDockLayout, parseDockLayout, type DockLayout, type DockPanelId } from './dock/dockModel';
 
 export const WORKSPACE_KEY = 'roomWorkspaces.v1';
@@ -22,7 +23,11 @@ const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'o
 const width = (v: unknown, min: number, max: number, fallback: number) => typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fallback;
 export function workspaceWidths(raw: unknown): RoomLayout {
   const p = obj(raw) ? raw : {};
-  return { railW: width(p.railW, RAIL_MIN, RAIL_MAX, DEFAULT_ROOM_LAYOUT.railW), chatW: width(p.chatW, CHAT_MIN, CHAT_MAX, DEFAULT_ROOM_LAYOUT.chatW) };
+  return {
+    railW: width(p.railW, ROOM_LEFT_MIN, ROOM_WIDTH_LIMIT, DEFAULT_ROOM_LAYOUT.railW),
+    chatW: width(p.chatW, ROOM_RIGHT_MIN, ROOM_WIDTH_LIMIT, DEFAULT_ROOM_LAYOUT.chatW),
+    ...(isRoomSide(p.preferredSide) ? { preferredSide: p.preferredSide } : {}),
+  };
 }
 export function parseServerView(raw: unknown): ServerView {
   const p = obj(raw) ? raw : {};

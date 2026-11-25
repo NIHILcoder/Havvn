@@ -1,14 +1,4 @@
-/**
- * DockZone — layout plumbing only. See DockZone.tsx for the mount policy and the
- * query-container rationale.
- *
- * Deliberately NO colours, borders, radii or padding here: the zone root also
- * carries its host's framing class (`.room-col-rail` today, which owns the border,
- * background, padding, corner brackets, and the `overflow:hidden` that the
- * full-width voice popover leans on). Anything visual added here would duplicate
- * chrome that already exists and would have to hardcode a radius, breaking the
- * theme's --radius-scale contract.
- */
+/* The root provides layout. Expanded panel slots and the compact strip own their frames. */
 .dock-zone {
   position: relative;
   display: flex;
@@ -37,6 +27,60 @@
    would only double it. Both selectors are (0,1,0), so an unqualified `.dock-zone`
    would be decided by bundler stylesheet order; the doubled class settles it. */
 .dock-zone.dock-zone { gap: 0; }
+
+.dock-compact-strip {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  overflow-y: auto;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+}
+
+.dock-compact-tab {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.dock-compact-tab[data-active], .dock-compact-tab:hover {
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-primary) 30%, transparent);
+}
+
+.dock-compact-tab:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: -2px;
+}
+
+.dock-compact-icon { display: flex; }
+.dock-compact-icon > svg { width: 17px; height: 17px; }
+
+.dock-compact-badge {
+  padding: 0 3px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-accent-primary);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
 
 /* The active panel takes the rest of the zone. Flex column so a panel whose own
    root asks for `flex: 1 1 auto` (the People block) can fill and let its inner

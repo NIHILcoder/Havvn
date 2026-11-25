@@ -12,11 +12,7 @@
  * DOUBLE rings, so nothing is added here (and the strip sets no overflow, which
  * would clip that ring).
  *
- * NARROW RAIL: the rail clamps to 180px (RAIL_MIN) → ~148px of content box, less
- * than three natural-width tabs need. The strip COMPRESSES instead of scrolling:
- * tabs share the width (`flex: 1 1 0`), icon and badge hold their size, the label
- * ellipsizes and `title` carries the full text. Because every tab shrinks, total
- * width can never exceed the strip and nothing has to be clipped.
+ * The rail can be 180px wide. Auxiliary chrome yields before the tab names do.
  *
  * Container queries only (@container room, from .room-detail-inner) — never
  * @media: the dock moves with its column, not with the window.
@@ -180,6 +176,12 @@
 @container dock (max-width: 260px) {
   .dock-tab-badge,
   .dock-tab-menu-hint { display: none; }
+}
+
+@container dock (max-width: 195px) {
+  .dock-tab { gap: 2px; padding-inline: 3px; letter-spacing: 0.03em; }
+  .dock-tab-icon { display: none; }
+  .dock-tab[data-dock-tab='lan'] .dock-tab-badge { display: inline; }
 }
 
 /* Single-column mode: the zone spans the full page width, so stretching three

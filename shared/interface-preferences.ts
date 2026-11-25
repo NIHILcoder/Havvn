@@ -8,6 +8,7 @@ import { FONT_OPTIONS, validateTheme } from "./theme";
 import { DOWNLOAD_VIEWS_KEY, validateDownloadViews } from "./download-views";
 import { NAVIGATION_KEY, NAVIGATION_MAX_CHARS, validateNavigation } from './navigation';
 import { PANELS_KEY, WORKING_PROFILES_KEY, WORKING_PROFILES_MAX_CHARS, validatePanels, validateWorkingProfiles } from './working-profile-schema';
+import { isRoomSide, ROOM_LEFT_MIN, ROOM_RIGHT_MIN, ROOM_WIDTH_LIMIT } from './room-layout';
 
 export const INTERFACE_KEYS = [
   "theme",
@@ -240,15 +241,16 @@ export function validateInterfacePreferences(
   if (
     layout !== null &&
     (!object(layout) ||
-      Object.keys(layout).some((key) => key !== "railW" && key !== "chatW") ||
+      Object.keys(layout).some((key) => key !== "railW" && key !== "chatW" && key !== "preferredSide") ||
+      (layout.preferredSide !== undefined && !isRoomSide(layout.preferredSide)) ||
       typeof layout.railW !== "number" ||
       !Number.isFinite(layout.railW) ||
-      (layout.railW as number) < 180 ||
-      (layout.railW as number) > 360 ||
+      layout.railW < ROOM_LEFT_MIN ||
+      layout.railW > ROOM_WIDTH_LIMIT ||
       typeof layout.chatW !== "number" ||
       !Number.isFinite(layout.chatW) ||
-      (layout.chatW as number) < 260 ||
-      (layout.chatW as number) > 460)
+      layout.chatW < ROOM_RIGHT_MIN ||
+      layout.chatW > ROOM_WIDTH_LIMIT)
   )
     fail("roomLayout");
   return result;

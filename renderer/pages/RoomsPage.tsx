@@ -41,7 +41,7 @@ import { RoomDiagnostics } from '../components/RoomDiagnostics';
 import { RoomState, RoomSummary, RoomProfile, RoomFile, RoomFolder, RoomMember, LanDiagReport, RoomEngineStatus } from '../../shared/types';
 import { Button, Icon, IconName, EmptyState, Identicon, Avatar, ProfileCard, TransferPickerModal, Toggle, PlayerControls, Modal, isModalOpen, useConfirm, VoiceSettingsModal, ScreenSourcePicker, ScreenView, Select, Tabs, DropdownMenu } from '../components';
 import { VoicePrefs, VOICE_PREFS_EVENT, loadVoicePrefs, saveVoicePrefs, toVoiceSettings, PeerVoicePref, loadPeerVoicePrefs, savePeerVoicePref, effectivePeerGain } from '../utils/voicePrefs';
-import { loadRoomLayout, saveRoomLayout, DEFAULT_ROOM_LAYOUT, RAIL_MIN, RAIL_MAX, CHAT_MIN, CHAT_MAX } from '../utils/roomLayout';
+import { useRoomColumns } from './rooms/useRoomColumns';
 import { useHostWindow, resolveHostWindow, portalTargetFor } from '../utils/hostWindow';
 // Per-window toast routing. `useHostToast()` deliberately SHADOWS the module import
 // above inside a component, so no call site changes: a panel torn onto the second
@@ -444,18 +444,6 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog]);
-
-  useEffect(() => {
-    if (dialog !== 'invite' || !room) { setGuestUrl(''); return; }
-    const invite = room.invite || room.code;
-    let alive = true;
-    window.api.getSettings().then((s) => {
-      if (!alive) return;
-      const custom = parseTrackers(s.customTrackers);
-      setGuestUrl(buildGuestUrl(invite, custom.length ? custom : undefined));
-    }).catch(() => { if (alive) setGuestUrl(buildGuestUrl(invite)); });
-    return () => { alive = false; };
-  }, [dialog, room?.invite, room?.code]);
 
   // A havvn://join/<invite> deep link (routed here from main) opens the Join
   // dialog PREFILLED — the user still confirms (a deep link is untrusted input,
@@ -1898,10 +1886,6 @@ function dockPanelBadge(room: RoomState, id: DockPanelId): { badge?: React.React
     if (room.lan?.selfAdmitted && !room.lan?.active) return { badge: '!', titleKey: 'rooms.lan.accept' };
     if (room.lan?.active) return { badge: '•' };
   }
-  if (id === 'chat') {
-    // Unread is not modelled; the log length is not a notification. Nothing here.
-    return {};
-  }
   return {};
 }
 
@@ -2155,15 +2139,13 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     setStageView({ kind: 'files' });
     setStageBg(false);
     // Theater goes with it. RoomDetail is rendered UNKEYED, so this instance and
-    // its state survive a room switch — without this, a theater toggled in room A
+  // its state survive a room switch — without this, a theater toggled in room A
     // silently collapsed both columns the instant a watch started in room B. The
     // derived value below cannot catch that: by then the stage IS a watch view.
     setTheaterOn(false);
   }
   // DERIVED, never a raw read of the flag — the last line of defence behind the two
-  // resets: a stale `true` would collapse both side columns with no player on the
-  // stage, a room entirely present and entirely invisible, which is the failure the
-  // rail-collapsed guard in the stylesheet already exists to prevent.
+  // resets: a stale `true` would collapse both side columns with no player on the stage.
   // Both viewers provide an exit from theater; backgrounded sessions release
   // the room columns so files and chat remain usable.
   const theater = theaterOn && stageView.kind !== 'files' && !stageBg;
@@ -2269,38 +2251,6 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
   };
   commitLimitsRef.current = commitLimits;
 
-  // Draggable three-region widths (persisted). The Stage (center) flexes; the rail
-  // and chat are set via CSS vars so the narrow-mode @container rule (which sets the
-  // grid-template-columns PROPERTY) still wins and stacks the columns.
-  const [layout, setLayout] = useState(loadRoomLayout);
-  const [railCollapsed, setRailCollapsed] = useState(false);
-  // (`chatPopped` is gone with RoomChat's bespoke pop-out: a detached chat is now
-  // an ordinary empty right-hand zone, collapsed by the same rule as any other.)
-  const dragRef = useRef<null | { edge: 'rail' | 'chat'; startX: number; startW: number }>(null);
-  const onSplitDown = (edge: 'rail' | 'chat') => (e: React.PointerEvent) => {
-    e.preventDefault();
-    try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    dragRef.current = { edge, startX: e.clientX, startW: edge === 'rail' ? layout.railW : layout.chatW };
-  };
-  const onSplitMove = (e: React.PointerEvent) => {
-    const d = dragRef.current;
-    if (!d) return;
-    const dx = e.clientX - d.startX;
-    if (d.edge === 'rail') {
-      const w = Math.max(RAIL_MIN, Math.min(RAIL_MAX, d.startW + dx));
-      setLayout((l) => ({ ...l, railW: w }));
-    } else {
-      const w = Math.max(CHAT_MIN, Math.min(CHAT_MAX, d.startW - dx)); // chat grows dragging left
-      setLayout((l) => ({ ...l, chatW: w }));
-    }
-  };
-  const onSplitUp = (e: React.PointerEvent) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-    setLayout((l) => { saveRoomLayout(l); return l; });
-  };
-
   // Dock model: which panels live in which zone and which one each zone shows.
   // Its own localStorage key, versioned + self-repaired on load, so a corrupt dock
   // blob can never take the splitter widths above down with it. Persisted on
@@ -2311,6 +2261,12 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
   // and back would silently flatten "Voice and Chat on the second monitor" into a
   // fully docked room with nothing to click to get it back.
   const [dock, setDock] = useState<DockLayout>(() => sessionDock ?? loadDockLayout());
+  const leftEmpty = zonePanels(dock, 'left').length === 0;
+  const rightEmpty = zonePanels(dock, 'right').length === 0;
+  const centreEmpty = zonePanels(dock, 'centre').length === 0 && stageView.kind === 'files';
+  const { gridRef, layout, columns, splitter, expand: expandSide, reset: resetColumns, sideHidden } = useRoomColumns({
+    left: !leftEmpty, centre: !centreEmpty, right: !rightEmpty,
+  }, theater);
   /**
    * The OS window each torn-off group actually lives in, published upward by its
    * DockWindowHost. It is what makes the HOISTED mounts resolve the right realm:
@@ -2488,8 +2444,9 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     // undefined and the chip would be a DEAD control — the user clicks "LAN" and
     // nothing whatsoever happens, which is the silent no-op this dock forbids
     // everywhere else. `restorePanel` also activates, so nothing more is needed.
-    if (isPanelHidden(dock, panel)) { runDockOp((l) => restorePanel(l, panel), panel); return; }
+    if (isPanelHidden(dock, panel)) { showDockPanel(panel); return; }
     const zone = zoneOfPanel(dock, panel);
+    if (zone === 'left' || zone === 'right') expandSide(zone);
     if (zone) selectDockPanel(zone, panel);
   };
   useEffect(() => {
@@ -2497,7 +2454,8 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
       const detail = (event as CustomEvent<{ roomId: string; panel: string }>).detail;
       if (detail?.roomId !== room.roomId || !['files', 'server', 'lan'].includes(detail.panel)) return;
       const panel = detail.panel as DockPanelId;
-      setRailCollapsed(false);
+      const target = zoneOfPanel(dock, panel) ?? restoreTargets(dock).find((item) => item.panel === panel)?.zone;
+      if (target === 'left' || target === 'right') expandSide(target);
       setDock(current => {
         if (isPanelHidden(current, panel)) return restorePanel(current, panel).layout;
         const zone = zoneOfPanel(current, panel);
@@ -2506,7 +2464,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     };
     window.addEventListener('room-reveal-panel', reveal);
     return () => window.removeEventListener('room-reveal-panel', reveal);
-  }, [room.roomId]);
+  }, [room.roomId, dock, expandSide]);
   /**
    * A dock window is gone, for ANY reason: the user's ✕, close-to-tray (main.ts
    * closes every child on the owner's `hide`), owner close, quit — or it never
@@ -2567,23 +2525,17 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
   // Dropping the stored arrangement also folds every torn-off group home, which
   // unmounts its DockWindowHost and closes the OS window with it.
   const resetLayout = () => {
-    const dflt = { ...DEFAULT_ROOM_LAYOUT };
-    setLayout(dflt);
-    saveRoomLayout(dflt);
-    setRailCollapsed(false);
+    resetColumns();
     setDock(resetDockLayout());
   };
 
   const applyWorkspace = (workspace: RoomWorkspace) => {
-    dragRef.current = null;
-    setRailCollapsed(false);
+    resetColumns(workspace.widths);
     setTheaterOn(false);
     if (workspace.id !== 'cinema') {
       if (stageView.kind === 'watch') setStageBg(true);
       else if (stageView.kind === 'screen') setStageView({ kind: 'files' });
     } else if (stageView.kind === 'watch') setStageBg(false);
-    setLayout({ ...workspace.widths });
-    saveRoomLayout(workspace.widths);
     setDock(workspace.dock);
     if (workspace.server) {
       applyServerView(room.roomId, { ...workspace.server, instanceId: workspace.server.instanceId ?? loadServerView(room.roomId).instanceId });
@@ -2741,6 +2693,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     const target = restoreTargets(dock).find((r) => r.panel === panel);
     if (!runDockOp((l) => restorePanel(l, panel), panel)) return;
     if (!target) return;
+    if (target.zone === 'left' || target.zone === 'right') expandSide(target.zone);
     announcerHub.announce(window, t('rooms.dock.restored')
       .replace('{panel}', t(PANEL_BY_ID[panel].labelKey))
       .replace('{zone}', t(DOCK_ZONE_NAME[target.zone])));
@@ -2886,6 +2839,12 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
   };
   };
 
+  const unreadChat = useMemo(() => {
+    const self = room.members.find((member) => member.isSelf)?.memberId;
+    const lastRead = room.chatLastReadAt ?? 0;
+    return room.chat?.filter((message) => message.memberId !== self && (message.receivedAt ?? message.at) > lastRead).length ?? 0;
+  }, [room.members, room.chat, room.chatLastReadAt]);
+
   /**
    * One zone. The zones are rendered at FIXED tree positions keyed by zone id, and
    * since P4 they render SLOTS rather than panel bodies — `mounts` hands each zone
@@ -2903,31 +2862,37 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
    * (People, Voice, LAN) are not in the list at all, so a solo Voice column keeps
    * the only affordance that can move it out.
    */
-  const renderDockZone = (zone: DockZoneId, className: string, ariaLabel: string, windowKey?: string) => (
-    <DockZone<DockPanelId>
-      zoneId={zone}
-      className={className}
-      ariaLabel={ariaLabel}
-      panels={zonePanels(dock, zone).map((id) => dockPanelTab(t, room, id))}
-      activeId={activePanel(dock, zone)}
-      onSelect={(panel) => selectDockPanel(zone, panel)}
-      mounts={{ mounted: liveMountsIn(live, zone), slotRef: mounts.slotRef }}
-      soloHostIds={isDockedZone(zone) ? DOCK_SOLO_HOST_IDS : undefined}
-      // The stage overlay takes the centre column by HIDING the zone, never by
-      // unmounting it — see RoomStage.
-      hidden={zone === 'centre' && stageView.kind !== 'files' && !stageBg}
-      dock={dockInteractions(zone, windowKey)}
-    />
-  );
-
-  // Which columns have nothing in them. An empty docked zone is LEGAL in v2 (that
-  // is what tearing a group off does to a column); the grid collapses it to zero
-  // width and re-expands it the moment a panel lands back. The centre is the one
-  // exception: it also hosts the watch/screen overlay, which is not a panel, so it
-  // stays open while a session is running even with no panel docked there.
-  const leftEmpty = zonePanels(dock, 'left').length === 0;
-  const rightEmpty = zonePanels(dock, 'right').length === 0;
-  const centreEmpty = zonePanels(dock, 'centre').length === 0 && stageView.kind === 'files';
+  const renderDockZone = (zone: DockZoneId, className: string, ariaLabel: string, windowKey?: string) => {
+    const isCompact = (zone === 'left' || zone === 'right') && columns[zone].compact;
+    return (
+      <DockZone<DockPanelId>
+        zoneId={zone}
+        className={className}
+        ariaLabel={ariaLabel}
+        panels={zonePanels(dock, zone).map((id) => {
+          const tab = dockPanelTab(t, room, id);
+          if (isCompact && id === 'chat' && unreadChat > 0) {
+            const compactLabel = `${tab.label} · ${t('rooms.chatUnread')} ${unreadChat}`;
+            return { ...tab, compactBadge: unreadChat > 99 ? '99+' : unreadChat, compactLabel };
+          }
+          return tab;
+        })}
+        activeId={activePanel(dock, zone)}
+        onSelect={(panel) => {
+          if (isCompact) {
+            expandSide(zone);
+            setFocusPanel(panel);
+          }
+          selectDockPanel(zone, panel);
+        }}
+        compact={isCompact}
+        mounts={{ mounted: liveMountsIn(live, zone), slotRef: mounts.slotRef }}
+        soloHostIds={isDockedZone(zone) ? DOCK_SOLO_HOST_IDS : undefined}
+        hidden={zone === 'centre' && stageView.kind !== 'files' && !stageBg}
+        dock={dockInteractions(zone, windowKey)}
+      />
+    );
+  };
   const centreActive = activePanel(dock, 'centre');
   const dockWindows = openWindowZones(dock);
   // How many panels are gone from the UI entirely. Drives the head-bar indicator —
@@ -3034,7 +2999,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                 className="room-lan-chip"
                 // Expanding the rail is not enough now that it is tabbed — land on
                 // the LAN panel too, or the chip shows whatever tab was last open.
-                onClick={() => { setRailCollapsed(false); revealDockPanel('lan'); }}
+                onClick={() => revealDockPanel('lan')}
                 title={room.lan.selfVip || t('rooms.lan.active')}
               >
                 <Icon name="network" size={12} /> {t('rooms.lan.chip')}
@@ -3055,8 +3020,6 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
               aria-label={t('rooms.peopleChipHint') + ' · ' + onlineCount + '/' + room.members.length}
               onClick={() => {
                 if (peopleHidden) {
-                  const target = restoreTargets(dock).find(item => item.panel === 'people');
-                  if (target?.zone === 'left') setRailCollapsed(false);
                   showDockPanel('people');
                 } else {
                   const zone = zoneOfPanel(dock, 'people');
@@ -3224,22 +3187,15 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
       {keyRotationOpen && <RoomKeyRotationModal key={room.roomId} room={room} onClose={() => setKeyRotationOpen(false)} />}
       {syncOpen && <RoomSyncModal key={room.roomId} roomId={room.roomId} onClose={() => setSyncOpen(false)} />}
 
-      {/* Three dock zones: left | centre (plus the watch/screen overlay) | right.
-          Every panel can live in any of them, so the columns are positional and the
-          model decides the contents. The two widths stay draggable CSS vars, and an
-          EMPTY zone collapses its column and its splitter (the narrow-mode
-          @container rules still set the grid-template-columns PROPERTY, so they
-          keep beating both the vars and these collapse classes). */}
       <div
-        className={`room-detail-grid${theater ? ' theater' : ''}${railCollapsed && !leftEmpty ? ' rail-collapsed' : ''}${leftEmpty ? ' left-empty' : ''}${centreEmpty ? ' centre-empty' : ''}${rightEmpty ? ' right-empty' : ''}`}
-        style={{ '--rail-w': `${layout.railW}px`, '--chat-w': `${layout.chatW}px` } as React.CSSProperties}
+        ref={gridRef}
+        className={`room-detail-grid${sideHidden ? ' theater' : ''}${leftEmpty ? ' left-empty' : ''}${centreEmpty ? ' centre-empty' : ''}${rightEmpty ? ' right-empty' : ''}`}
+        style={{ '--rail-w': `${columns.left.width}px`, '--chat-w': `${columns.right.width}px` } as React.CSSProperties}
       >
         {renderDockZone('left', 'room-col-rail', t(DOCK_ZONE_TABS.left))}
         <div
           className="room-splitter room-splitter-rail"
-          role="separator" aria-orientation="vertical" title={t('rooms.resize')}
-          onPointerDown={onSplitDown('rail')} onPointerMove={onSplitMove} onPointerUp={onSplitUp}
-          onDoubleClick={() => setRailCollapsed((c) => !c)}
+          {...splitter('left', t(DOCK_ZONE_NAME.left), t('rooms.resize'), t('rooms.dock.compact'))}
         />
         <RoomStage
           room={room}
@@ -3261,8 +3217,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
         />
         <div
           className="room-splitter room-splitter-chat"
-          role="separator" aria-orientation="vertical" title={t('rooms.resize')}
-          onPointerDown={onSplitDown('chat')} onPointerMove={onSplitMove} onPointerUp={onSplitUp}
+          {...splitter('right', t(DOCK_ZONE_NAME.right), t('rooms.resize'), t('rooms.dock.compact'))}
         />
         {renderDockZone('right', 'room-col-chat', t(DOCK_ZONE_TABS.right))}
       </div>
@@ -3322,7 +3277,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
         registry={mounts}
         renderPanel={renderDockPanel}
         activeOf={(panel, zone) => activePanel(dock, zone as DockZoneId) === panel
-          && !(zone === 'left' && railCollapsed)
+          && !((zone === 'left' || zone === 'right') && (columns[zone].compact || sideHidden))
           && !(zone === 'centre' && stageView.kind !== 'files' && !stageBg)}
         realmOf={(z) => (isWindowZone(z) ? (realms[z] ?? null) : null)}
         toasterIdOf={(z) => (isWindowZone(z) ? dockWindowFrameName(z) : undefined)}

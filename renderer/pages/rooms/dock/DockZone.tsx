@@ -131,6 +131,8 @@ export interface DockZonePanel<P extends string = string> {
   icon?: React.ReactNode;
   /** Compact affix on the tab — a count, a live dot. Pure passthrough. */
   badge?: React.ReactNode;
+  compactBadge?: React.ReactNode;
+  compactLabel?: string;
   /**
    * Native tooltip for the tab. Worth setting whenever a `badge` carries meaning
    * the label does not: the badge sits INSIDE the button, so assistive tech reads
@@ -176,6 +178,7 @@ export interface DockZoneProps<P extends string = string> {
   activeId: P | '';
   /** Selection request from the strip. The owner persists it; the zone does not. */
   onSelect: (panelId: P) => void;
+  compact?: boolean;
   /**
    * The render map: panel id → its content. Called only for MOUNTED panels.
    * The P1/P3 inline path — omit it when `mounts` is supplied.
@@ -309,6 +312,7 @@ export function DockZone<P extends string = string>({
   panels,
   activeId,
   onSelect,
+  compact = false,
   renderPanel,
   mounts,
   ariaLabel,
@@ -343,7 +347,7 @@ export function DockZone<P extends string = string>({
   // The rule lives in dockModel because the PANELS need the same answer — one that
   // knows the strip already carries its name drops its own title row. See
   // zoneShowsStrip.
-  const showStrip = zoneShowsStrip({ panelCount: panels.length, soloHost, hideSingleTab });
+  const showStrip = !compact && zoneShowsStrip({ panelCount: panels.length, soloHost, hideSingleTab });
   const rootClass = ['dock-zone', `dock-zone-${zoneId}`, className].filter(Boolean).join(' ');
 
   // ── native listeners: the zone-body drop target and the cycle key ──────────
@@ -354,6 +358,12 @@ export function DockZone<P extends string = string>({
   const move = useDockMove(dock);
   const liveRef = useRef<DockZoneLive<P>>({ dock, zoneId, windowKey, panels, active, onSelect, move });
   liveRef.current = { dock, zoneId, windowKey, panels, active, onSelect, move };
+
+  const focusPanelId = dock?.focusPanelId;
+  useEffect(() => {
+    if (!compact || !focusPanelId) return;
+    rootRef.current?.querySelector<HTMLButtonElement>(`[data-dock-compact-tab="${CSS.escape(focusPanelId)}"]`)?.focus();
+  }, [compact, focusPanelId]);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -421,8 +431,10 @@ export function DockZone<P extends string = string>({
   return (
     <div
       ref={rootRef}
+      id={idPrefix}
       className={rootClass}
       data-dock-zone={zoneId}
+      data-dock-compact={compact ? '' : undefined}
       // An empty zone is legal and renders as nothing; the class lets the column
       // collapse without the host having to duplicate the model's emptiness test.
       data-dock-empty={panels.length === 0 ? '' : undefined}
@@ -431,6 +443,25 @@ export function DockZone<P extends string = string>({
       // DockZone.css restates it.
       hidden={hidden || undefined}
     >
+      {compact && (
+        <div className="dock-compact-strip" role="group" aria-label={ariaLabel}>
+          {panels.map((panel) => (
+            <button
+              key={panel.id}
+              type="button"
+              className="dock-compact-tab"
+              data-dock-compact-tab={panel.id}
+              data-active={panel.id === active ? '' : undefined}
+              aria-label={panel.compactLabel ?? panel.label}
+              title={panel.compactLabel ?? panel.label}
+              onClick={() => onSelect(panel.id)}
+            >
+              <span className="dock-compact-icon" aria-hidden="true">{panel.icon ?? panel.label.slice(0, 1)}</span>
+              {panel.compactBadge != null && <span className="dock-compact-badge" aria-hidden="true">{panel.compactBadge}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       {showStrip && (
         <DockTabStrip
           idPrefix={idPrefix}
@@ -461,9 +492,9 @@ export function DockZone<P extends string = string>({
           tabIndex={showStrip ? 0 : undefined}
           // Only ever true for keep-alive panels — unmounted ones are simply absent
           // from the slot list.
-          hidden={id !== active}
+          hidden={compact || id !== active}
         >
-          {mounts ? null : <VisibleWorkProvider active={id === active && !hidden}>{renderPanel?.(id)}</VisibleWorkProvider>}
+          {mounts ? null : <VisibleWorkProvider active={id === active && !hidden && !compact}>{renderPanel?.(id)}</VisibleWorkProvider>}
         </div>
       ))}
     </div>

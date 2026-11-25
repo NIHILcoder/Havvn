@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
+import { ROOM_WIDTH_LIMIT } from '../../../shared/room-layout';
 import { BUILTIN_WORKSPACES, builtinWorkspace, captureWorkspace, parseWorkspaces, loadWorkspaces, loadServerView, saveServerView, workspaceWidths } from './roomWorkspace';
 import { DOCK_PANEL_IDS, detachPanel, hidePanel, openWindowZones, zoneOfPanel } from './dock/dockModel';
 
@@ -19,13 +20,13 @@ describe('room workspaces', () => {
     dock = hidePanel(dock, 'people').layout;
     dock = detachPanel(dock, 'chat').layout;
     expect(openWindowZones(dock)).not.toHaveLength(0);
-    const saved = captureWorkspace('custom-test', ' My layout ', dock, { railW: 1, chatW: 99999 }, { instanceId: 'server-a', tab: 'console' });
+    const saved = captureWorkspace('custom-test', ' My layout ', dock, { railW: 1, chatW: 99999, preferredSide: 'right' }, { instanceId: 'server-a', tab: 'console' });
     expect(openWindowZones(saved.dock)).toEqual([]);
     expect(zoneOfPanel(saved.dock, 'chat')).toBe('left');
     expect(saved.dock.hidden.map(p => p.id)).toContain('people');
     expect(saved.name).toBe('My layout');
     expect(saved.server).toEqual({ instanceId: 'server-a', tab: 'console' });
-    expect(saved.widths).toEqual({ railW: 180, chatW: 460 });
+    expect(saved.widths).toEqual({ railW: 180, chatW: ROOM_WIDTH_LIMIT, preferredSide: 'right' });
   });
   it('rejects corrupted storage and duplicate IDs while repairing a broken dock', () => {
     expect(parseWorkspaces('null')).toEqual([]);

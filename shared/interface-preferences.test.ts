@@ -157,11 +157,18 @@ describe("portable interface preferences", () => {
     expect(target.getItem("havvn.theme.library")).toBeNull();
     expect(target.getItem("havvn.appearance.wallpaper.v1")).toBeNull();
   });
+  it("round-trips a widened room layout with the last resized side", () => {
+    const roomLayout = JSON.stringify({ railW: 512, chatW: 680, preferredSide: "left" });
+    const target = storage({});
+    writeInterfacePreferences(target, captureInterfacePreferences(storage({ roomLayout })));
+    expect(target.getItem("roomLayout")).toBe(roomLayout);
+  });
   it.each([
     { language: "unsupported" },
     { uiScale: "9000" },
     { roomLayout: "{invalid" },
     { roomLayout: '{"railW":10,"chatW":300}' },
+    { roomLayout: '{"railW":500,"chatW":600,"preferredSide":"centre"}' },
     { hotkeys: '[{"id":"open-settings","keys":["Ctrl","Ctrl"]}]' },
     { hotkeys: '[{"id":"a","keys":[]},{"id":"a","keys":[]}]' },
     {

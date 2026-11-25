@@ -366,33 +366,16 @@
 /* Released (on disk, seeding stopped) status glyph. */
 .room-status.released { color: var(--color-text-tertiary); }
 
-/* ── Three DOCK ZONES: left | centre (+ watch/screen overlay) | right ───────
-   Positional columns, whose CONTENTS the dock model decides — any panel can live
-   in any of them, so nothing here names a panel.
-
-   THE INDIRECTION, and why it exists: the two draggable widths arrive as
-   `--rail-w` / `--chat-w` set INLINE (highest cascade origin short of !important),
-   so a stylesheet rule can never adjust them. Every rule below therefore works on
-   `--col-left` / `--col-right`, which this rule SEEDS from the inline vars. A
-   collapse class or a container query can then override the seed with an ordinary
-   declaration, and the user's dragged width survives underneath — it comes back
-   the moment the override stops applying. Only the CENTRE cases have to restate
-   `grid-template-columns` itself (a zero-width centre has to hand its slack to a
-   different column), and the narrow rules restate it too, exactly as before, which
-   is what keeps them winning over all of this. */
+/* The side widths come from the room layout. Empty slots can still host a drop rail. */
 .room-detail-grid {
-  /* CAPPED, and the cap is the room's own width. The dragged widths are absolute
-     px, so every pixel the window loses came out of the CENTRE: at 1400px with both
-     rails dragged to their maximum the stage was 288px wide — the column where the
-     player, the file list and the servers live, squeezed by two side rails that kept
-     every pixel of theirs. The caps only bite once the room is narrow enough for the
-     drag to be unreasonable, so a wide room still honours it exactly. */
-  --col-left: min(var(--rail-w, 240px), 30cqw);
-  --col-right: min(var(--chat-w, 340px), 34cqw);
-  --gut-left: 6px;
-  --gut-right: 6px;
+  --col-left: var(--rail-w, 240px);
+  --col-centre: minmax(0, 1fr);
+  --col-right: var(--chat-w, 340px);
+  --splitter-width: 8px;
+  --gut-left: var(--splitter-width);
+  --gut-right: var(--splitter-width);
   display: grid;
-  grid-template-columns: var(--col-left) var(--gut-left) minmax(0, 1fr) var(--gut-right) var(--col-right);
+  grid-template-columns: var(--col-left) var(--gut-left) var(--col-centre) var(--gut-right) var(--col-right);
   gap: 0;
   align-items: stretch;   /* all regions take the full remaining height */
   flex: 1 1 auto;
@@ -447,7 +430,7 @@
   overflow: hidden;  /* files list / player scroll internally */
 }
 
-/* Draggable region borders — a 6px grab track with a centered hairline. */
+/* Draggable region borders with a centered hairline. */
 .room-splitter {
   cursor: col-resize;
   position: relative;
@@ -463,12 +446,11 @@
   background: var(--color-border-default);
   transition: background 120ms ease, width 120ms ease;
 }
-.room-splitter:hover::before { background: var(--color-accent-primary); width: 2px; }
-
-/* COLLAPSED (the user's toggle): the column goes to zero but its SPLITTER STAYS,
-   because double-clicking that track is how the rail comes back. */
-.room-detail-grid.rail-collapsed { --col-left: 0; }
-.room-detail-grid.rail-collapsed .room-col-rail { visibility: hidden; }
+.room-splitter:hover::before, .room-splitter:focus-visible::before {
+  background: var(--color-accent-primary);
+  width: 2px;
+}
+.room-splitter:focus-visible { outline: none; }
 
 /* EMPTY (the model's doing — every panel moved out, or the whole group torn off
    into its own window): the column AND its splitter track collapse, so the
@@ -485,47 +467,15 @@
    track and the chat column off the end. The gutter track is already 0 in this
    state, so a hidden-but-present splitter costs no width, and `visibility: hidden`
    also takes it out of hit-testing. Do not "tidy" this back to display:none. */
-.room-detail-grid.left-empty .room-splitter-rail,
-.room-detail-grid.right-empty .room-splitter-chat { visibility: hidden; }
-/* The centre is the one column that cannot simply shrink: it is the flexible
-   track, so when it empties the slack has to go somewhere. It goes to the RIGHT
-   column, or to the left when the right is empty too. (All three empty is
-   unrepresentable — the model keeps at least one docked zone populated.) */
-.room-detail-grid.centre-empty { grid-template-columns: var(--col-left) var(--gut-left) 0 var(--gut-right) minmax(0, 1fr); }
-.room-detail-grid.centre-empty.right-empty { grid-template-columns: minmax(0, 1fr) 0 0 0 0; }
-/* NEVER hide the last visible column. `rail-collapsed` is a user toggle that is
-   independent of the dock model, so the model's "at least one docked zone has
-   panels" invariant cannot see it: collapse the rail while the centre and right
-   zones are empty and the surviving column is the one being hidden — a room that
-   is entirely present and entirely invisible. The template above already hands
-   that column all the width; this puts it back on screen. */
-.room-detail-grid.rail-collapsed.centre-empty.right-empty .room-col-rail { visibility: visible; }
+.room-splitter[aria-hidden="true"] { visibility: hidden; }
+.room-detail-grid.centre-empty { --col-centre: 0; }
+.room-detail-grid.centre-empty.left-empty { --col-right: minmax(0, 1fr); --gut-right: 0; }
+.room-detail-grid.centre-empty.right-empty { --col-left: minmax(0, 1fr); --gut-left: 0; }
 
-/* THEATER (the watch player's toggle): BOTH side columns go to zero so the stage
-   owns the room's full width. Deliberately a grid modifier and not an overlay —
-   the centre zone carries `container-type: inline-size`, which makes it a
-   containing block for `position: fixed`, so an overlay would have to portal out
-   to its own realm's <body> and stop being part of the room. Collapsing the tracks
-   needs none of that, and the app chrome above the grid stays put by construction.
-   Both splitters hide WITH their columns, unlike `rail-collapsed` which keeps its
-   track because double-clicking it is how the rail returns. Theater has an explicit
-   toggle and Escape, so a grab track for a column nobody can see is just a seam.
-   Uses `visibility`, never `display: none` — see the auto-placement note above.
-   No guard against hiding the last column is needed: `theater` is derived from a
-   live stage view, and the stage lives in the CENTRE track, which this rule never
-   touches. `centre-empty` cannot coexist with it either, since that class requires
-   the stage to be showing Files.
-   NARROW MODE IS NOT AUTOMATIC HERE, and assuming it was is a bug this rule already
-   shipped once: the @container block wins over the `--col-*` line above because it
-   restates the TEMPLATE, but `visibility` is not a template property and passed
-   straight through, leaving the rail and the chat as invisible rows that still took
-   up height in the stack. The counterpart lives in that block, next to the one
-   `rail-collapsed` needs for the same reason. */
+/* A live player can claim the whole grid in theater mode. */
 .room-detail-grid.theater { --col-left: 0; --gut-left: 0; --col-right: 0; --gut-right: 0; }
 .room-detail-grid.theater .room-col-rail,
-.room-detail-grid.theater .room-col-chat,
-.room-detail-grid.theater .room-splitter-rail,
-.room-detail-grid.theater .room-splitter-chat { visibility: hidden; }
+.room-detail-grid.theater .room-col-chat { visibility: hidden; }
 
 /* WHILE A DOCK DRAG IS IN FLIGHT, an emptied column grows a thin drop rail.
    Without it a column emptied by a tear-off — which is exactly the gesture that
@@ -536,17 +486,28 @@
    the dragged tab with `data-dock-dragging` ONCE per drag (never per pointer move),
    and `:has()` reads it. No React state, no re-render. Cross-window drag is
    impossible, so a drag started in a torn-off window correctly lights nothing here.
-   Each selector is one class more specific than the collapse rule it overrides, and
-   the two hardcoded centre-empty TEMPLATES have to be restated because a template
-   property ignores the vars entirely. */
+   The empty centre borrows space from the flexible side while the target is visible. */
 .room-detail-grid:has([data-dock-dragging]) { --drop-rail: 18px; }
-.room-detail-grid:has([data-dock-dragging]).left-empty { --col-left: var(--drop-rail); --gut-left: 6px; }
-.room-detail-grid:has([data-dock-dragging]).right-empty { --col-right: var(--drop-rail); --gut-right: 6px; }
+.room-detail-grid:has([data-dock-dragging]).left-empty { --col-left: var(--drop-rail); --gut-left: var(--splitter-width); }
+.room-detail-grid:has([data-dock-dragging]).right-empty { --col-right: var(--drop-rail); --gut-right: var(--splitter-width); }
 .room-detail-grid:has([data-dock-dragging]).centre-empty {
-  grid-template-columns: var(--col-left) var(--gut-left) var(--drop-rail) var(--gut-right) minmax(0, 1fr);
+  --col-centre: var(--drop-rail);
+  --gut-left: var(--splitter-width);
+  --gut-right: var(--splitter-width);
+}
+.room-detail-grid:has([data-dock-dragging]).centre-empty:not(.right-empty) {
+  --col-right: minmax(0, 1fr);
+  --col-left: min(var(--rail-w), calc(100% - var(--drop-rail) - 2 * var(--splitter-width) - 52px));
+}
+.room-detail-grid:has([data-dock-dragging]).centre-empty.left-empty {
+  --col-left: var(--drop-rail);
 }
 .room-detail-grid:has([data-dock-dragging]).centre-empty.right-empty {
-  grid-template-columns: minmax(0, 1fr) 6px var(--drop-rail) 6px var(--drop-rail);
+  --col-left: minmax(0, 1fr);
+}
+.room-detail-grid:has([data-dock-dragging]):has(> .room-col-chat[data-dock-compact]).centre-empty {
+  --col-left: minmax(0, 1fr);
+  --col-right: var(--chat-w);
 }
 /* Visible as a target, not just present: a dashed accent strip the pointer can
    aim at. The zone's own `data-dock-over="zone"` wash still lights on top of it. */
@@ -555,10 +516,6 @@
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-accent-primary) 8%, transparent);
 }
-/* Deliberately nothing for `rail-collapsed`: that class is only ever applied when
-   the rail is NOT empty (`railCollapsed && !leftEmpty`), so the two states never
-   meet, and widening a collapsed-but-populated rail would show a clipped sliver of
-   a real panel rather than a drop target. */
 
 /* People panel of the rail dock: the member list fills + scrolls. The online/total
    count is not a header here — it rides on the People tab, so the panel is all list.
@@ -613,7 +570,7 @@
   gap: 0;
 }
 .room-chat-section .room-chat { flex: 1; min-width: 0; min-height: 0; }
-.room-chat-section .room-chat-log { flex: 1; min-height: 0; max-height: none; }
+.room-chat-section .room-chat-log { flex: 1; min-height: 56px; max-height: none; }
 
 /* Chat-zone tabs (Chat / History) — compact, matching the room's 11px chrome. */
 .room-chat-zone-tabs {
@@ -760,38 +717,9 @@
 .room-chat-bubble:hover .room-chat-copy { opacity: 1; }
 .room-chat-copy:hover { color: var(--color-text-primary); }
 
-/* MEDIUM: squeeze both side columns, keep all three. It sets the INTERNAL vars,
-   not `--rail-w`/`--chat-w` (which are inline and would win) and not the template
-   (which would have to be restated for every collapse combination) — so one pair
-   of declarations re-sizes every state, and the collapse rules above still
-   override it because they set the same internal vars later in the cascade. */
-@container room (max-width: 1040px) {
-  .room-detail-grid { --col-left: min(200px, 30cqw); --col-right: min(300px, 34cqw); }
-}
-
-/* NARROW: single-column stack left → centre → right. The grid-template-columns
-   PROPERTY here beats the var-driven template, and a collapsed rail is re-shown so
-   it stacks instead of staying hidden. An EMPTY zone still contributes no row
-   worth seeing (its `.dock-zone[data-dock-empty]` renders nothing and drops its
-   frame), so the stack needs no per-zone counterpart here.
-   This block absorbed the old `@media (max-width: 980px)` one, which asked the
-   wrong question twice over: the dock squeezes the room WITHOUT moving the
-   viewport (so it fired late, or not at all), and a ~420px pop-out window matches
-   it unconditionally. */
+/* Narrow rooms stack full-width panels. The layout hook also suspends compaction here. */
 @container room (max-width: 720px) {
-  /* Every selector that sets the TEMPLATE above is restated here, at the same
-     specificity and later in the file, so the single column wins in every state.
-     The collapse rules that only set `--col-*` need no counterpart — a one-column
-     template ignores those vars entirely. */
-  .room-detail-grid,
-  .room-detail-grid.centre-empty,
-  .room-detail-grid.centre-empty.right-empty,
-  /* The drop-rail rules set the TEMPLATE too, and they are MORE specific than the
-     plain ones above, so without these two counterparts a drag started while the
-     room is narrow would restore the five-column layout mid-gesture. Same
-     selectors, same block, per this block's own restatement contract. */
-  .room-detail-grid:has([data-dock-dragging]).centre-empty,
-  .room-detail-grid:has([data-dock-dragging]).centre-empty.right-empty { grid-template-columns: minmax(0, 1fr); }
+  .room-detail-grid { grid-template-columns: minmax(0, 1fr); }
   /* Stacked, the regions no longer share the room's height, so something has to
      scroll: the GRID does. The old block scrolled the PAGE (.room-detail /
      .room-detail-inner), which a container query cannot express — those two ARE
@@ -811,22 +739,6 @@
      shared out. `align-content: start` keeps a SHORT stack packed at the top rather
      than spread down the column. */
   .room-detail-grid { grid-auto-rows: max-content; align-content: start; }
-  .room-detail-grid.rail-collapsed .room-col-rail { visibility: visible; }
-  /* THEATER's hide needs the same counterpart, and for a sharper reason than
-     rail-collapsed's. This block only restates the TEMPLATE, which neutralises
-     theater's `--col-*: 0` — but `visibility: hidden` is not a template property,
-     so it survived into the stack. Stacked, every grid child is its own auto-sized
-     row and a hidden element KEEPS ITS BOX: the rail (first child, and this block
-     deliberately un-clips its member list two rules down) and the chat (min-height
-     160px) became invisible rows that still consumed height inside the grid, which
-     is the scroller here. The player ended up below a blank scrollable void.
-     Collapsing side columns is also simply meaningless in one column — there are
-     none — so the right behaviour is to undo it, exactly as above. Same specificity
-     (0,3,0) as the rule being overridden and later in the file, per this block's
-     restatement contract; that ordering is also what settles the narrow + theater +
-     rail-collapsed tie coherently instead of half-hiding the room. */
-  .room-detail-grid.theater .room-col-rail,
-  .room-detail-grid.theater .room-col-chat { visibility: visible; }
   .room-splitter { display: none; }
   .room-col-rail, .room-col-centre, .room-col-stage, .room-col-chat { overflow: visible; }
   .room-rail-people-list { overflow: visible; }
@@ -3327,11 +3239,9 @@ html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-sc
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) var(--color-bg-secondary);
   }
-  .room-file-toolbar::-webkit-scrollbar,
-  .room-files-actions::-webkit-scrollbar,
-  .room-file-chips::-webkit-scrollbar { display: none; }
   .room-file-toolbar > *,
   .room-files-actions > *,
   .room-file-chips > * { flex-shrink: 0; }
