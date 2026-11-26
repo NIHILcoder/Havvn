@@ -1,19 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import {
-  ROOM_GUEST_BASE, PUBLIC_RENDEZVOUS_TRACKERS,
+  PUBLIC_RENDEZVOUS_TRACKERS,
   buildGuestUrl, parseGuestLocation, resolveGuestTrackers,
 } from './room-guest-url';
 
 describe('room-guest-url', () => {
   const invite = 'swift-amber-otter-comet-4821~' + 'ab'.repeat(16);
+  const origin = 'https://[2606:4700::1]';
 
   it('builds a hash-only URL for the public-tracker case (short QR)', () => {
-    expect(buildGuestUrl(invite)).toBe(ROOM_GUEST_BASE + '#' + encodeURIComponent(invite));
-    expect(buildGuestUrl(invite, [])).toBe(ROOM_GUEST_BASE + '#' + encodeURIComponent(invite));
+    expect(buildGuestUrl(origin, invite)).toBe(origin + '/room/#' + encodeURIComponent(invite));
+    expect(buildGuestUrl(origin, invite, [])).toBe(origin + '/room/#' + encodeURIComponent(invite));
   });
 
   it('encodes custom trackers as repeated tr= so a custom room stays findable', () => {
-    const url = buildGuestUrl(invite, ['wss://mine.example/announce']);
+    const url = buildGuestUrl(origin, invite, ['wss://mine.example/announce']);
     expect(url).toContain('?tr=' + encodeURIComponent('wss://mine.example/announce'));
     expect(url.endsWith('#' + encodeURIComponent(invite))).toBe(true);
   });

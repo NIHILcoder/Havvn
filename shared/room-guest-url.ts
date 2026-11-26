@@ -1,6 +1,5 @@
 /**
- * Browser-guest room URL. Same hosting pattern as Instant Share:
- * https://nihilcoder.github.io/Havvn/room/#<invite>
+ * Browser guest URLs are served by an active Havvn browser gateway.
  *
  * Optional `?tr=` entries carry the room's actual rendezvous trackers when the
  * host is not on the public set — resolveTrackers REPLACES defaults, so a
@@ -9,8 +8,6 @@
 
 import { parseInvite } from './room-invite';
 import { parseTrackers } from './trackers';
-
-export const ROOM_GUEST_BASE = 'https://nihilcoder.github.io/Havvn/room/';
 
 /** Public WSS trackers — keep in sync with ice-servers.ts / share / watch. */
 export const PUBLIC_RENDEZVOUS_TRACKERS: readonly string[] = [
@@ -31,13 +28,33 @@ export const PUBLIC_STUN_SERVERS: readonly { urls: string }[] = [
  * `trackers` is the list the room actually announces to. Encoded only when
  * non-empty so the common (public) QR stays short.
  */
-export function buildGuestUrl(invite: string, trackers?: string[]): string {
-  const hash = encodeURIComponent((invite || '').trim());
-  const extra = (trackers || []).map((t) => t.trim()).filter(Boolean);
+export interface BrowserTurn { urls: string; username: string; credential: string }
+
+export function parseBrowserTurn(encoded: string | null | undefined): BrowserTurn | undefined {
+  if (!encoded || encoded.length > 1024) return undefined;
+  try {
+    const value = JSON.parse(decodeURIComponent(encoded));
+    if (typeof value.urls !== 'string' || !/^turns:(?:[0-9.]+|\[[0-9a-f:]+\]):5349\?transport=tcp$/i.test(value.urls)
+      || typeof value.username !== 'string' || !/^\d{10}:havvn-[a-f0-9]{24}$/.test(value.username)
+      || typeof value.credential !== 'string' || !/^[a-zA-Z0-9+/]{27}=$/.test(value.credential)) return undefined;
+    return { urls: value.urls, username: value.username, credential: value.credential };
+  } catch { return undefined; }
+}
+
+export function roomGuestHash(invite: string, turn?: BrowserTurn): string {
+  return '#' + encodeURIComponent(invite) + (turn ? '&ice=' + encodeURIComponent(JSON.stringify(turn)) : '');
+}
+
+export function buildGuestUrl(origin: string, invite: string, trackers?: string[], turn?: BrowserTurn): string {
+  return buildReceiverUrl(origin, 'room', invite.trim(), trackers, turn);
+}
+
+export function buildReceiverUrl(origin: string, page: 'share' | 'room' | 'watch', fragment: string, trackers?: string[], turn?: BrowserTurn): string {
+  const extra = (trackers || []).map(t => t.trim()).filter(t => t.startsWith('wss://'));
   const q = extra.length
     ? '?' + extra.map((t) => 'tr=' + encodeURIComponent(t)).join('&')
     : '';
-  return `${ROOM_GUEST_BASE}${q}#${hash}`;
+  return `${origin}/${page}/${q}${roomGuestHash(fragment, turn)}`;
 }
 
 export interface ParsedGuestLocation {
@@ -45,11 +62,13 @@ export interface ParsedGuestLocation {
   code: string;
   ownerPin: string;
   trackers: string[];
+  turn?: BrowserTurn;
 }
 
 /** Read invite + trackers from a page location (hash + search). */
 export function parseGuestLocation(hash: string, search: string): ParsedGuestLocation {
-  let raw = (hash || '').replace(/^#/, '');
+  const [fragment, ice] = (hash || '').replace(/^#/, '').split('&ice=', 2);
+  let raw = fragment;
   try { raw = decodeURIComponent(raw); } catch { /* keep raw */ }
   const invite = raw.trim();
   const parsed = parseInvite(invite);
@@ -78,6 +97,7 @@ export function parseGuestLocation(hash: string, search: string): ParsedGuestLoc
     code: parsed.code,
     ownerPin: parsed.ownerPin,
     trackers: resolveGuestTrackers(fromQuery),
+    turn: parseBrowserTurn(ice),
   };
 }
 
