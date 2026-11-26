@@ -38,6 +38,18 @@ export function isManagedRoomPath(root: string, fileId: string, candidate: strin
   return !!rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
+/** A persisted receive slot may be reused for writes only inside the same managed tree. */
+export function isWritableRoomPartial(root: string, file: RoomFile, candidate: string): boolean {
+  if (!path.isAbsolute(candidate) || !isManagedRoomPath(root, file.fileId, candidate)
+    || path.basename(candidate) !== roomDiskName(file)) return false;
+  try {
+    const parent = fs.realpathSync(path.dirname(candidate));
+    if (!isManagedRoomPath(fs.realpathSync(root), file.fileId, path.join(parent, path.basename(candidate)))) return false;
+    const entry = fs.lstatSync(candidate, { throwIfNoEntry: false });
+    return !entry || (entry.isFile() && entry.nlink === 1 && entry.size <= file.size + (file.enc ? 28 : 0));
+  } catch { return false; }
+}
+
 /** Validate the info hash AND the single-file layout before reading/writing data. */
 export function roomTorrentMetadata(file: RoomFile, bytes: Uint8Array): Buffer {
   if (!bytes.length || bytes.length > MAX_METADATA) throw new Error('Invalid room torrent metadata size');
@@ -53,14 +65,14 @@ export function roomTorrentMetadata(file: RoomFile, bytes: Uint8Array): Buffer {
   return raw;
 }
 
-function stamp(stat: fs.BigIntStats): string {
+export function roomFileStatStamp(stat: fs.BigIntStats): string {
   return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
 }
 
 export function roomFileStamp(candidate: string): string | undefined {
   try {
     const stat = fs.lstatSync(candidate, { bigint: true });
-    return stat.isFile() ? stamp(stat) : undefined;
+    return stat.isFile() ? roomFileStatStamp(stat) : undefined;
   } catch { return undefined; }
 }
 
@@ -107,7 +119,7 @@ export async function verifyRoomFile(candidate: string, file: RoomFile, metadata
     }
   }
   if (inPiece) checkPiece();
-  if (index !== meta.pieces.length || stamp(before) !== stamp(await fs.promises.lstat(candidate, { bigint: true }))) {
+  if (index !== meta.pieces.length || roomFileStatStamp(before) !== roomFileStatStamp(await fs.promises.lstat(candidate, { bigint: true }))) {
     throw new Error('Room file changed during verification');
   }
   return raw;

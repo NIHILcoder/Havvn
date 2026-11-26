@@ -161,20 +161,22 @@ async function engineFixture(item: Awaited<ReturnType<typeof sharedFile>>, compl
   const client: any = { add: vi.fn((_src, options, cb) => { client.options = options; queueMicrotask(() => cb(torrent)); return torrent; }), remove: vi.fn() };
   const room: any = { roomId: 'room', folder: root, cacheDir: path.join(root, 'cache'), files: new Map([[item.file.fileId, item.file]]),
     transfers: new Map(), folders: new Map(), tombstones: new Map(), revives: new Map(), members: new Map(), self: { memberId: 'self' }, trackers: [], prevSecrets: [] };
-  const context: any = { ROOM_FILE_LIMIT, storeRoomManifestFile, RoomReceiveQueue, RoomDiskBudget, setTimeout, clearTimeout, ...storage, contentKeyEpoch, currentRoomDeletion, fs, path, crypto, Buffer, WeakMap, Map, Promise, queueMicrotask, RoomChunkStore: new PieceCache(16 * 1024 * 1024).store(RoomChunkStore), decryptFile,
+  const context: any = { ROOM_FILE_LIMIT, storeRoomManifestFile, RoomReceiveQueue, RoomDiskBudget, setTimeout, clearTimeout, AbortController, ...storage, contentKeyEpoch, currentRoomDeletion, fs, path, crypto, Buffer, WeakMap, Map, Promise, queueMicrotask, RoomChunkStore: new PieceCache(16 * 1024 * 1024).store(RoomChunkStore), decryptFile,
     clientReaper: { hold: () => () => {} },
     rooms: new Map([['room', room]]), clients: new Map([['room', client]]), netSuspended: false,
     isTombstonedAt: () => false, ensureClient: () => client, findTorrent: () => undefined,
     addKnownTorrent: (_c: unknown, _hash: string, source: unknown, opts: unknown, cb: unknown) => client.add(source, opts, cb),
     safeDirSegment: (name: string) => name, effectiveAutoFetch: () => true,
     closeStreamServers: vi.fn(), broadcast: vi.fn(), maybeBroadcastProg: vi.fn(), pushState: vi.fn(), log: vi.fn(), logEvent: vi.fn(),
+    gateRoomFileUploads: vi.fn(), scanRoomIncomingFile: async () => 'clean', roomSeedSignal: () => new AbortController().signal,
     ipcRenderer: { send: vi.fn() },
   };
   const code = extract('type ReceiveLease', '/** Append an activity-log event')
     + extract('function applyTombstone(', '\n/**')
-    + extract('function setTransfer(', '/** Seed a local file')
+    + extract('function setTransfer(', 'type PreparedRoomSeed')
     + extract('function ensureLocal(', '// ── Rendezvous tracker');
   vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
+  context.storageFor(room).approvedReceives.add(item.file.fileId);
   fixtures.push(context);
   return { room, client, torrent, context };
 }
@@ -214,7 +216,7 @@ describe('room engine uses verified paths', () => {
     context.retryDecrypt('room', item.file.fileId); context.retryDecrypt('room', item.file.fileId);
     await vi.waitFor(() => expect(room.transfers.get(item.file.fileId).haveLocally).toBe(true));
     expect(verify).toHaveBeenCalledOnce(); expect(client.add).not.toHaveBeenCalled(); expect(client.remove).not.toHaveBeenCalled();
-    expect(phases).toEqual(['verifying', 'decrypting', 'ready']);
+    expect(phases).toEqual(['verifying', 'decrypting', 'scanning', 'ready']);
     expect(room.transfers.get(item.file.fileId).error).toBeUndefined();
     const ready = context.ipcRenderer.send.mock.calls.findLast((c: any[]) => c[0] === 'room-manifest-add')[1].file;
     expect(ready.localError).toBeUndefined(); expect(fs.readFileSync(ready.localPath, 'utf8')).toBe('encrypted film');

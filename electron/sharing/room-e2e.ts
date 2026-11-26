@@ -35,14 +35,34 @@ function keyOf(secretHex: string): Buffer {
 
 /** Encrypt `src` (plaintext) → `dst` (ciphertext). Streams; no full-file buffering. */
 export async function encryptFile(src: string, dst: string, secretHex: string, options: { signal?: AbortSignal } = {}): Promise<void> {
-  const key = keyOf(secretHex), iv = crypto.randomBytes(IV_LEN);
+  return writeCiphertext(src, dst, secretHex, crypto.randomBytes(IV_LEN), options.signal);
+}
+
+export async function readRoomCipherIv(source: string): Promise<Buffer> {
+  const fd = await fs.promises.open(source, 'r');
+  try {
+    const iv = Buffer.alloc(IV_LEN);
+    if ((await fd.read(iv, 0, iv.length, 0)).bytesRead !== iv.length) throw Error('Invalid room ciphertext');
+    return iv;
+  } finally { await fd.close(); }
+}
+
+/** Reproduce an existing publication after its exact plaintext was verified.
+ * The caller must verify the result against the original torrent before use. */
+export async function rebuildRoomCiphertext(src: string, dst: string, secretHex: string, iv: Buffer, signal?: AbortSignal): Promise<void> {
+  if (iv.length !== IV_LEN) throw Error('Invalid room ciphertext nonce');
+  return writeCiphertext(src, dst, secretHex, iv, signal);
+}
+
+async function writeCiphertext(src: string, dst: string, secretHex: string, iv: Buffer, signal?: AbortSignal): Promise<void> {
+  const key = keyOf(secretHex);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   let created = false;
   try {
     await fs.promises.writeFile(dst, iv, { flag: 'wx' });
     created = true;
-    await pipeline(fs.createReadStream(src), cipher, fs.createWriteStream(dst, { flags: 'a' }), { signal: options.signal });
-    options.signal?.throwIfAborted();
+    await pipeline(fs.createReadStream(src), cipher, fs.createWriteStream(dst, { flags: 'a' }), { signal });
+    signal?.throwIfAborted();
     await fs.promises.appendFile(dst, cipher.getAuthTag());
   } catch (error) {
     if (created) await fs.promises.rm(dst, { force: true });

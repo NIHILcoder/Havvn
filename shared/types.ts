@@ -158,6 +158,7 @@ export interface RoomFile {
   addedAt: number;
   keyEpoch?: string;      // v2 content-key identifier; absent = legacy trial decryption
   enc?: boolean;         // E2E rooms: the seeded torrent is ciphertext (decrypt after download)
+  update?: import('./room-file-update').RoomFileUpdate;
   // Folder/section this file sits in. Absent, '', or an id that resolves to no
   // live folder all mean "Uncategorized" — so a peer on an older build that
   // strips the field just shows the file in the flat list, never breaks.
