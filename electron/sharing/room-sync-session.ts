@@ -691,8 +691,7 @@ export class RoomSyncSession {
         && store.heads().find(h => h.entryId === revision.entryId)?.revisionIds.join(',') === revisionId;
       if (actual !== null) {
         if (!base || base.op !== 'put' || applied?.digest !== actual) throw new Error('Sync local changes prevent deletion; review the conflict');
-        await new RoomSyncTrash(binding.path).remove({ v: 1, revisionId, baseRevisionId: base.revisionId, relativePath, expectedDigest: actual },
-          j => authorizedSyncTrashJournal(store, j), current);
+        throw new Error('Sync deletion requires review');
       }
       if (!current() || await this.localDigest(target) !== null) throw new Error('Sync local changes during deletion');
       store.markApplied(revision.entryId, revisionId, null);

@@ -146,7 +146,11 @@ it('reviews local trash cleanup, consumes its token and preserves content restor
   await f.left.publish(rootId, 'config.ini'); await f.pump();
   await vi.waitFor(async () => { await f.pump(); expect(f.right.files(rootId).items[0]?.status).toBe('applied'); }, { timeout: 10_000 });
   const file = f.left.files(rootId).items[0], deletion = await f.left.prepareDelete(rootId, file.entryId); await f.left.confirmDelete(deletion.previewId); await f.pump();
-  await vi.waitFor(async () => { await f.pump(); expect(f.right.files(rootId, 0, true).items[0]?.status).toBe('deleted'); }, { timeout: 10_000 });
+  await vi.waitFor(async () => { await f.pump(); expect(f.right.files(rootId).items[0]).toMatchObject({ status: 'conflict', resolvable: true }); }, { timeout: 10_000 });
+  expect(fs.readFileSync(path.join(f.locals[1], 'config.ini'), 'utf8')).toBe('recoverable bytes');
+  const receiverReview = await f.right.prepareDelete(rootId, file.entryId, true);
+  await f.right.confirmDelete(receiverReview.previewId);
+  expect(f.right.files(rootId, 0, true).items[0]?.status).toBe('deleted');
   const initial = await f.right.previewTrash(rootId); expect(initial.items[0].eligible).toBe(true);
   await expect(f.right.confirmTrash(initial.previewId)).rejects.toThrow('changed');
   const reviewed = await f.right.previewTrash(rootId, [initial.items[0].operationId]);
@@ -262,7 +266,11 @@ it('reviews v6 deletion rights, consumes one-use tokens and sends tombstones wit
   await expect(f.right.prepareDelete(rootId, file.entryId)).rejects.toThrow('authorized');
   const deletion = await f.left.prepareDelete(rootId, file.entryId); await f.left.confirmDelete(deletion.previewId);
   await expect(f.left.confirmDelete(deletion.previewId)).rejects.toThrow('expired'); await f.pump();
-  await vi.waitFor(async () => { await f.pump(); expect(f.right.files(rootId, 0, true).items[0]?.status).toBe('deleted'); }, { timeout: 10_000 });
+  await vi.waitFor(async () => { await f.pump(); expect(f.right.files(rootId).items[0]).toMatchObject({ status: 'conflict', resolvable: true }); }, { timeout: 10_000 });
+  expect(fs.readFileSync(path.join(f.locals[1], 'config.ini'), 'utf8')).toBe('shared content');
+  const localReview = await f.right.prepareDelete(rootId, file.entryId, true);
+  await f.right.confirmDelete(localReview.previewId);
+  expect(f.right.files(rootId, 0, true).items[0]).toMatchObject({ status: 'deleted' });
   expect(f.left.files(rootId).items).toHaveLength(0); expect(f.right.files(rootId).items).toHaveLength(0);
   expect(f.right.view()[0]).toMatchObject({ files: 0, trash: 1 }); expect(f.fetch).not.toHaveBeenCalled();
   const history = f.left.history(rootId, file.entryId); expect(history.items.filter(r => r.deleted)).toHaveLength(1);

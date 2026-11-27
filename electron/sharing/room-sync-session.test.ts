@@ -207,7 +207,10 @@ describe('safe shared deletion', () => {
   it.each([false, true])('deletes, restarts, restores content and pins trash snapshots through cache cleanup (E2E %s)', async encrypted => {
     const f = await deletionSetup(encrypted), result = await f.sender.confirmDelete(await f.sender.prepareDelete(f.entry));
     expect(result.revision.op).toBe('delete'); expect(result.revision.blob).toBeNull(); expect(result.revision.v).toBe(6);
-    f.receiverStore.acceptRevision(result.revision); await f.received.applyDeletion(result.revision.revisionId);
+    f.receiverStore.acceptRevision(result.revision);
+    await expect(f.received.applyDeletion(result.revision.revisionId)).rejects.toThrow('deletion requires review');
+    expect(fs.readFileSync(path.join(f.receiverPath, 'config.ini'), 'utf8')).toBe('first config');
+    await f.received.confirmDelete(await f.received.prepareDelete(f.entry, true));
     expect(fs.existsSync(path.join(f.publisherPath, 'config.ini'))).toBe(false); expect(fs.existsSync(path.join(f.receiverPath, 'config.ini'))).toBe(false);
     expect(f.receiverStore.applied()[0].digest).toBeNull();
     const store = new RoomSyncStore(f.incoming, 'receiver-local-room-id', f.context), session = new RoomSyncSession({ ...f.options, store });

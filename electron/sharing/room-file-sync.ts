@@ -482,7 +482,10 @@ export class RoomFileSync {
       const revision = root.store.revision(head.revisionIds[0])!, key = root.context.rootId + ':' + revision.revisionId;
       const base = root.store.revision(applied.get(head.entryId) ?? '');
       const pendingMove = !!base && base.relativePath !== revision.relativePath;
-      const error = this.errors.get(key), conflict = head.revisionIds.length > 1 || conflicts.has(head.entryId)
+      const error = this.errors.get(key);
+      const deleteReview = revision.op === 'delete' && applied.get(head.entryId) !== revision.revisionId
+        && (!error && base?.op === 'put' || error?.includes('deletion requires review') === true);
+      const conflict = deleteReview || head.revisionIds.length > 1 || conflicts.has(head.entryId)
         || !!error && (error.includes('local changes') || error.includes('recovery required'));
       return { entryId: head.entryId, path: revision.relativePath, size: revision.blob?.size ?? 0, revisionId: revision.revisionId,
         deleted: head.revisionIds.every(id => root.store.revision(id)!.op === 'delete'),
@@ -497,7 +500,7 @@ export class RoomFileSync {
         editable: bound && head.revisionIds.length === 1 && revision.op === 'put' && !!syncEditorLanguage(revision.relativePath)
           && !conflicts.has(head.entryId) && !excludedSyncPath(revision.relativePath, rules),
         resolvable: !pendingMove && (!publisher || version >= 2) && bound && head.revisionIds.length === 1 && !conflicts.has(head.entryId)
-          && !excludedSyncPath(revision.relativePath, rules) && (deferred.has(head.entryId) || !!error && (revision.op === 'delete' || error.includes('local changes') || error.includes('recovery required'))),
+          && !excludedSyncPath(revision.relativePath, rules) && (deleteReview || deferred.has(head.entryId) || !!error && (revision.op === 'delete' || error.includes('local changes') || error.includes('recovery required'))),
         status: excludedSyncPath(revision.relativePath, rules) ? 'excluded' as const : deferred.has(head.entryId) ? 'deferred' as const : conflict ? 'conflict' as const : error ? 'error' as const : applied.get(head.entryId) === revision.revisionId
           ? revision.op === 'delete' ? 'deleted' as const : publisher ? 'published' as const : 'applied' as const : this.work.has(key) ? 'receiving' as const : 'waiting' as const,
         ...(error ? { detail: error } : {}) };
@@ -1123,7 +1126,9 @@ export class RoomFileSync {
       if (deferred.has(entry.entryId)) continue;
       if (entry.revisionIds.length !== 1 || conflicts.has(entry.entryId)) continue;
       const id = entry.revisionIds[0], revision = root.store.revision(id)!;
-      if (excludedSyncPath(revision.relativePath, rules) || applied.get(entry.entryId) === id) continue;
+      const installedId = applied.get(entry.entryId);
+      if (excludedSyncPath(revision.relativePath, rules) || installedId === id) continue;
+      if (revision.op === 'delete' && installedId && root.store.revision(installedId)?.op === 'put') continue;
       const key = rootId + ':' + id; if (this.work.has(key) || this.work.size >= 32) continue;
       if ((this.retryAt.get(key) ?? 0) > Date.now()) continue;
       this.work.add(key);
