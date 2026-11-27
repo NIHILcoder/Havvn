@@ -62,8 +62,8 @@ export const ServerSchedulePanel: React.FC<ServerSchedulePanelProps> = ({ instan
 
   /**
    * Rules main would throw away. `sanitizeScheduleRule` drops anything with a
-   * malformed time or no days — and `<input type="time">` yields '' whenever it
-   * is cleared — so without this a rule silently vanished on save with no hint
+   * malformed time or no days — including when the time is cleared — so without
+   * this a rule silently vanished on save with no hint
    * that anything had been lost.
    */
   const invalidRules = state.rules.filter(
@@ -146,14 +146,13 @@ export const ServerSchedulePanel: React.FC<ServerSchedulePanelProps> = ({ instan
                 options={ACTION_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey as never) }))}
                 onChange={(v) => updateRule(rule.id, { action: v as ServerScheduleAction })}
               />
-              <input
-                type="time"
-                aria-label={t('rooms.server.schedule.timeLabel')}
+              <TimeField
+                label={t('rooms.server.schedule.timeLabel')}
                 disabled={saving || arming}
                 className={`room-server-schedule-time${badTime ? ' is-invalid' : ''}`}
                 value={rule.time}
-                aria-invalid={badTime}
-                onChange={(e) => updateRule(rule.id, { time: e.target.value })}
+                invalid={badTime}
+                onChange={time => updateRule(rule.id, { time })}
               />
               <Toggle
                 disabled={saving || arming}
@@ -214,3 +213,4 @@ export const ServerSchedulePanel: React.FC<ServerSchedulePanelProps> = ({ instan
     </div>
   );
 };
+import { TimeField } from '../../components/TimeField';

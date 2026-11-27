@@ -187,11 +187,11 @@ beforeAll(() => {
 });
 afterAll(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } });
 
-describe('watch-while-downloading (engine watchStream)', () => {
-  it('a still-downloading non-E2E file yields a reusable 127.0.0.1 stream port, closed on leave', async () => {
+describe('room file streaming safety', () => {
+  it('streams a verified local file and closes the reused stream on leave', async () => {
     const before = H.createServerCalls;
     const A = await makeEngine(); // seeder
-    const B = await makeEngine(); // downloader watches mid-download
+    const B = await makeEngine();
     await cmd(A, joinPayload({ roomId: 'r-ws', memberId: 'A', folder: folder() }));
     await cmd(B, joinPayload({ roomId: 'r-ws', memberId: 'B', folder: folder() }));
     A.tracker = H.trackers[H.trackers.length - 2];
@@ -203,20 +203,21 @@ describe('watch-while-downloading (engine watchStream)', () => {
     const fileId = stateA.files[0].fileId;
     await flush();
     const stateB = await cmd(B, { type: 'snapshot', roomId: 'r-ws' });
-    expect(stateB.transfers[fileId]?.status).toBe('downloading'); // B is mid-download, not complete
+    expect(stateB.transfers[fileId]?.phase).toBe('awaiting-approval');
+    await expect(cmd(B, { type: 'watchStream', roomId: 'r-ws', fileId })).rejects.toThrow(/verified/i);
 
-    const info = await cmd<{ port: number; index: number }>(B, { type: 'watchStream', roomId: 'r-ws', fileId });
+    const info = await cmd<{ port: number; index: number }>(A, { type: 'watchStream', roomId: 'r-ws', fileId });
     expect(info.index).toBe(0);
     expect(info.port).toBeGreaterThan(0);
     expect(H.createServerCalls).toBe(before + 1); // one server created
 
     // A second watch of the same file reuses the cached server (no new createServer).
-    const again = await cmd<{ port: number }>(B, { type: 'watchStream', roomId: 'r-ws', fileId });
+    const again = await cmd<{ port: number }>(A, { type: 'watchStream', roomId: 'r-ws', fileId });
     expect(again.port).toBe(info.port);
     expect(H.createServerCalls).toBe(before + 1);
 
     // Leaving the room closes the stream server.
-    await cmd(B, { type: 'leave', roomId: 'r-ws' });
+    await cmd(A, { type: 'leave', roomId: 'r-ws' });
     await new Promise((r) => setTimeout(r, 250)); // leaveRoom defers teardown ~200ms
     expect(H.closedPorts).toContain(info.port);
   });
@@ -237,7 +238,7 @@ describe('watch-while-downloading (engine watchStream)', () => {
       .rejects.toThrow(/encrypted/i);
   });
 
-  it('watching a manual-mode, not-yet-fetched file auto-starts its download', async () => {
+  it('playback cannot trigger an unapproved download or expose an in-progress or paused file', async () => {
     const A = await makeEngine();
     const M = await makeEngine();
     await cmd(A, joinPayload({ roomId: 'r-ws-manual', memberId: 'A', folder: folder() }));
@@ -249,17 +250,14 @@ describe('watch-while-downloading (engine watchStream)', () => {
     const stateA = await cmd(A, { type: 'addFiles', roomId: 'r-ws-manual', paths: [sourceFile] });
     const fileId = stateA.files[0].fileId;
     await flush();
-    // Manual mode: nothing fetched yet.
-    expect((await cmd(M, { type: 'snapshot', roomId: 'r-ws-manual' })).transfers[fileId]).toBeUndefined();
-    // Watching it kicks off the download AND returns a stream port.
-    const info = await cmd<{ port: number }>(M, { type: 'watchStream', roomId: 'r-ws-manual', fileId });
-    expect(info.port).toBeGreaterThan(0);
-    expect((await cmd(M, { type: 'snapshot', roomId: 'r-ws-manual' })).transfers[fileId]?.status).toBe('downloading');
-    await cmd(M, { type: 'pauseReceive', roomId: 'r-ws-manual', fileId });
-    expect(H.closedPorts).toContain(info.port);
-    await expect(cmd(M, { type: 'watchStream', roomId: 'r-ws-manual', fileId })).rejects.toThrow(/paused/i);
+    const watch = { type: 'watchStream', roomId: 'r-ws-manual', fileId };
+    await expect(cmd(M, watch)).rejects.toThrow(/verified/i);
+    expect((await cmd(M, { type: 'snapshot', roomId: 'r-ws-manual' })).transfers[fileId]?.phase).toBe('awaiting-approval');
     await cmd(M, { type: 'fetchFile', roomId: 'r-ws-manual', fileId }); await flush();
-    const resumed = await cmd<{ port: number }>(M, { type: 'watchStream', roomId: 'r-ws-manual', fileId });
-    expect(resumed.port).not.toBe(info.port);
+    expect((await cmd(M, { type: 'snapshot', roomId: 'r-ws-manual' })).transfers[fileId]?.status).toBe('downloading');
+    await expect(cmd(M, watch)).rejects.toThrow(/verified/i);
+    await cmd(M, { type: 'pauseReceive', roomId: 'r-ws-manual', fileId });
+    await expect(cmd(M, watch)).rejects.toThrow(/verified/i);
+    expect((await cmd(M, { type: 'snapshot', roomId: 'r-ws-manual' })).transfers[fileId]?.phase).toBe('paused');
   });
 });

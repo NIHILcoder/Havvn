@@ -217,6 +217,10 @@ export interface PersistedRoomFile extends RoomFile {
   torrentFile?: string; // base64 torrent metadata for local verification; never gossiped
   localOriginal?: boolean; // user-selected source, which must never be moved/deleted
   partialDownload?: boolean; // writable download slot allocated by this client
+  receiveRequested?: boolean; // explicit local download still pending, independently of auto-fetch
+  receiveApproved?: boolean; // local consent for this exact file ID, never gossiped
+  allowUnscanned?: boolean; // separately confirmed when antivirus is unavailable
+  scanBlocked?: boolean; // a previous scan rejected this version on this device
   receivePaused?: boolean; // local pause, never broadcast; survives restart
   localError?: RoomFileError; // local failure only; never gossiped to peers
 }
@@ -235,6 +239,7 @@ export interface RoomMember extends RoomCapabilities {
   role: 'owner' | 'member';  // owner = room creator; can kick + rekey
   muted?: boolean;       // locally hidden/ignored on THIS install (not broadcast)
   relayed?: boolean;     // online but reached only via another member (no direct wire)
+  profileVerified?: boolean;
   color?: string;        // profile display color (signed 'profile' gossip; '' / absent = default)
   status?: string;       // short status line (signed 'profile' gossip)
   avatarImg?: string;    // custom avatar data URL (signed 'profile' gossip; absent = identicon)
@@ -295,7 +300,7 @@ export interface RoomEvent {
 }
 
 /** Local transfer status of one room file on this machine. */
-export type RoomFilePhase = 'paused' | 'queued' | 'downloading' | 'verifying' | 'ciphertext-ready' | 'waiting-key' | 'decrypting' | 'ready' | 'error';
+export type RoomFilePhase = 'awaiting-approval' | 'paused' | 'queued' | 'downloading' | 'verifying' | 'ciphertext-ready' | 'waiting-key' | 'decrypting' | 'scanning' | 'scan-unavailable' | 'scan-blocked' | 'ready' | 'error';
 export interface RoomFileError {
   stage: 'transfer' | 'verification' | 'decryption' | 'local-file';
   code: 'authentication' | 'missing-file' | 'disk-full' | 'permission' | 'changed-file' | 'failed';
@@ -306,6 +311,7 @@ export interface RoomTransfer {
   progress: number;      // 0..1
   status: 'seeding' | 'downloading' | 'queued' | 'done' | 'error';
   downSpeed: number;     // bytes/s
+  lastReceivedAt?: number; // last progress increase during the current receive
   peers: number;
   haveLocally: boolean;
   receivePaused?: boolean;
@@ -316,6 +322,7 @@ export interface RoomTransfer {
   cipherPath?: string;   // E2E rooms only: the ciphertext we seed for this file
   phase?: RoomFilePhase; // progress describes transfer bytes, not decryption progress
   cipherReady?: boolean; // full ciphertext passed original torrent verification
+  updateBytes?: { reused: number; download: number };
   error?: RoomFileError;
 }
 
@@ -1651,10 +1658,12 @@ export interface IpcApi {
     preflight: (roomId: string, action: import('./room-preflight').RoomAction, targetId?: string) => Promise<import('./room-preflight').RoomActionCheck>;
     retryConnection: (roomId: string) => Promise<import('./room-diagnostics').RoomDiagnosticReport>;
     exportDiagnostics: (roomId: string) => Promise<{ success: boolean }>;
-    addFiles: (roomId: string, paths: string[], folderId?: string) => Promise<RoomState>;
-    pickAndAddFiles: (roomId: string, folderId?: string) => Promise<RoomState | null>;
-    shareDownload: (roomId: string, downloadId: string, selectedPaths?: string[], folderName?: string) => Promise<RoomState>;
-    listShareableFiles: (downloadId: string) => Promise<{ files: Array<{ path: string; name: string; size: number }>; truncated: boolean; maxShare: number }>;
+    addFiles: (roomId: string, paths: string[], folderId?: string) => Promise<import('./room-file-add').RoomFileAddResult>;
+    pickAndAddFiles: (roomId: string, folderId?: string) => Promise<import('./room-file-add').RoomFileAddResult | null>;
+    pickFileUpdate: (roomId: string, fileId: string) => Promise<import('./room-file-add').RoomFileAddResult | null>;
+    shareDownload: (roomId: string, downloadId: string, selectedPaths?: string[], folderName?: string) => Promise<import('./room-file-add').RoomFileAddResult>;
+    listShareableFiles: (downloadId: string) => Promise<import('./room-file-add').RoomShareableList>;
+    onAddFilesProgress: (callback: (progress: import('./room-file-add').RoomFileAddProgress) => void) => () => void;
     openFolder: (roomId: string) => Promise<void>;
     openFile: (roomId: string, fileId: string) => Promise<void>;
     revealFile: (roomId: string, fileId: string) => Promise<void>;
@@ -1688,6 +1697,8 @@ export interface IpcApi {
     setNotifyMode: (roomId: string, mode: import('./room-chat-tools').RoomNotifyMode) => Promise<{ ok: boolean }>;
     setNotificationRule: (roomId: string, rule: import('./notification-policy').NotificationRule, mode?: import('./room-chat-tools').RoomNotifyMode) => Promise<{ ok: boolean }>;
     fetchFile: (roomId: string, fileId: string) => Promise<RoomState>;
+    approveRoomFiles: (roomId: string, fileIds: string[]) => Promise<RoomState>;
+    reviewRoomFileScan: (roomId: string, fileId: string, allowUnscanned: boolean) => Promise<RoomState>;
     pauseReceive: (roomId: string, fileId: string) => Promise<RoomState>;
     prioritizeReceive: (roomId: string, fileId: string) => Promise<RoomState>;
     retryDecrypt: (roomId: string, fileId: string) => Promise<{ ok: boolean }>;

@@ -183,14 +183,6 @@
 .rsm-frow:last-child { border-bottom: 0; }
 .rsm-frow:hover { background: var(--color-bg-hover); }
 
-.rsm-frow input {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  accent-color: var(--color-accent-primary);
-  cursor: pointer;
-}
-
 .rsm-frow-name {
   flex: 1;
   min-width: 0;
@@ -221,7 +213,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rsm-files-count.over { color: var(--color-error); }
 
 .rsm-actions-row {
   display: flex;

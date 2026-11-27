@@ -36,6 +36,8 @@ import { getRSSService } from '../services/rss-service';
 import { getShareManager, downloadContentPath } from '../sharing/share-manager';
 import { customTurnToIce, resolveTrackers } from '../sharing/ice-servers';
 import { getRoomManager } from '../sharing/room-manager';
+import { collectRoomSharePaths } from '../sharing/room-share-paths';
+import { ROOM_FILE_LIMIT } from '../../shared/room-manifest-sync';
 import { registerRoomFileSyncIpc } from './room-file-sync';
 import { registerStorageOverviewIpc } from './storage-overview';
 import { decryptSecretStrict, encryptSecret } from '../db/secrets';
@@ -874,41 +876,10 @@ export function setupIpcHandlers(window: BrowserWindow): void {
     validateRoomId(roomId); roomManager.resyncRendererState(roomId);
   }));
 
-  // Room sharing caps (also used by the "share from download" path below).
-  const ROOM_SHARE_MAX_FILES = 25;
-  // The picker/list surfaces more than the share cap so the user can choose.
-  const ROOM_SHARE_LIST_MAX = 400;
-
-  /**
-   * Expand a path into the files it represents: a file → itself; a directory →
-   * every file inside it, walked recursively. lstat the root so a symlinked root
-   * isn't blindly followed, and only descend real subdirs (Dirent.isDirectory()
-   * is false for symlinks) so we can't loop. Capped at ROOM_SHARE_LIST_MAX.
-   */
-  const expandToFiles = (root: string): string[] => {
-    const st = fsSync.lstatSync(root, { throwIfNoEntry: false });
-    if (st?.isFile()) return [root];
-    if (!st?.isDirectory()) return [];
-    const out: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of fsSync.readdirSync(dir, { withFileTypes: true })) {
-        if (out.length > ROOM_SHARE_LIST_MAX) return;
-        const p = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(p);
-        else if (entry.isFile()) out.push(p);
-      }
-    };
-    walk(root);
-    return out.sort();
-  };
-
-  /** Expand dropped/picked paths (dirs → their files) and enforce the add cap. */
-  const expandRoomAddPaths = (paths: unknown): string[] => {
-    const expanded = (Array.isArray(paths) ? (paths as string[]) : []).flatMap(expandToFiles);
-    if (expanded.length > ROOM_SHARE_MAX_FILES) {
-      throw new Error(`Too many files (${expanded.length}). Add at most ${ROOM_SHARE_MAX_FILES} at a time.`);
-    }
-    return expanded;
+  const addRoomPaths = async (roomId: string, files: string[], opts?: { folderId?: string; folderName?: string }) => {
+    if (!files.length) throw new Error('No files to share');
+    if (files.length > ROOM_FILE_LIMIT) throw new Error(`Selected files exceed the room capacity (${ROOM_FILE_LIMIT})`);
+    return roomManager.addFiles(roomId, files, opts);
   };
 
   ipcMain.handle('rooms:addFiles', wrapHandler('rooms:addFiles',
@@ -931,7 +902,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       }
 
       // Dropping a folder adds the files inside it (the engine seeds files only).
-      return roomManager.addFiles(roomId, expandRoomAddPaths(validatedPaths), folderId ? { folderId } : undefined);
+      return addRoomPaths(roomId, await collectRoomSharePaths(validatedPaths), folderId ? { folderId } : undefined);
     }
   ));
 
@@ -944,14 +915,24 @@ export function setupIpcHandlers(window: BrowserWindow): void {
         properties: ['openFile', 'multiSelections'],
       });
       if (result.canceled || !result.filePaths.length) return null;
-      return roomManager.addFiles(roomId, expandRoomAddPaths(result.filePaths), folderId ? { folderId } : undefined);
+      return addRoomPaths(roomId, await collectRoomSharePaths(result.filePaths), folderId ? { folderId } : undefined);
+    }
+  ));
+
+  ipcMain.handle('rooms:pickFileUpdate', wrapHandler('rooms:pickFileUpdate',
+    async (_event, roomId: string, fileId: string) => {
+      validateRoomId(roomId); validateFileId(fileId);
+      const result = await dialog.showOpenDialog(mainWindow, { title: t('rooms.fileUpdate.publish'), properties: ['openFile'] });
+      if (result.canceled || !result.filePaths.length) return null;
+      const updatedPath = validateDownloadPath(result.filePaths[0]);
+      return roomManager.addFiles(roomId, [updatedPath], { updateOf: fileId });
     }
   ));
 
   // Share a finished download into a room ("Share to room" / "Bring a file
   // from Transfers"). Resolves the download's content on disk and feeds the
   // FILES to the room engine (it seeds single files only — directories are
-  // walked by expandToFiles; E2E rooms encrypt each file individually).
+  // walked by collectRoomSharePaths; E2E rooms encrypt each file individually).
 
   /** The download's shareable files on disk (capped walk), or throws. */
   const collectShareableFiles = async (downloadId: string): Promise<string[]> => {
@@ -964,11 +945,11 @@ export function setupIpcHandlers(window: BrowserWindow): void {
     // Created "start seeding" records are authoritative about their source
     // paths (same order as share:start) — the record's name may be a custom
     // torrent name that doesn't exist under savePath.
-    let files = (download.seedPaths ?? []).flatMap(expandToFiles);
+    let files = await collectRoomSharePaths(download.seedPaths ?? []);
     if (!files.length) {
       // Peer-supplied torrent names are not trusted as path fragments.
       const safeName = safeBaseName(download.name) || download.name;
-      files = expandToFiles(downloadContentPath(download.savePath, safeName));
+      files = await collectRoomSharePaths([downloadContentPath(download.savePath, safeName)]);
     }
     if (!files.length) throw new Error('Files not found on disk');
     return files;
@@ -978,32 +959,30 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   ipcMain.handle('rooms:listShareableFiles', wrapHandler('rooms:listShareableFiles',
     async (_event, downloadId: string) => {
       const all = await collectShareableFiles(downloadId);
-      const truncated = all.length > ROOM_SHARE_LIST_MAX;
-      const files = (truncated ? all.slice(0, ROOM_SHARE_LIST_MAX) : all).map((p) => {
+      const truncated = all.length > ROOM_FILE_LIMIT;
+      const files = [];
+      for (const p of all.slice(0, ROOM_FILE_LIMIT)) {
         let size = 0;
-        try { size = fsSync.statSync(p).size; } catch { /* shown as 0 */ }
-        return { path: p, name: path.basename(p), size };
-      });
-      return { files, truncated, maxShare: ROOM_SHARE_MAX_FILES };
+        try { size = (await fs.stat(p)).size; } catch { /* shown as 0 */ }
+        files.push({ path: p, name: path.basename(p), size });
+      }
+      return { files, truncated };
     }
   ));
 
   ipcMain.handle('rooms:shareDownload', wrapHandler('rooms:shareDownload',
     async (_event, roomId: string, downloadId: string, selectedPaths?: string[], folderName?: string) => {
       let files = await collectShareableFiles(downloadId);
-      if (Array.isArray(selectedPaths) && selectedPaths.length > 0) {
+      if (Array.isArray(selectedPaths)) {
         // The renderer picks FROM the collected list — raw paths are not trusted.
         const allowed = new Set(files);
-        files = selectedPaths.filter((p) => allowed.has(p));
+        files = [...new Set(selectedPaths.filter((p) => allowed.has(p)))];
         if (!files.length) throw new Error('Selected files not found on disk');
-      }
-      if (files.length > ROOM_SHARE_MAX_FILES) {
-        throw new Error(`Too many files to share at once (over ${ROOM_SHARE_MAX_FILES}) — pick specific files`);
       }
       // A multi-file share auto-folders under the download's name (engine assigns
       // exactly the files it adds — no racy renderer diff).
       const opts = files.length > 1 && folderName ? { folderName: String(folderName).slice(0, 200) } : undefined;
-      return roomManager.addFiles(roomId, files, opts);
+      return addRoomPaths(roomId, files, opts);
     }
   ));
 
@@ -1567,6 +1546,16 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   ipcMain.handle('rooms:fetchFile', wrapHandler('rooms:fetchFile',
     async (_event, roomId: string, fileId: string) => roomManager.fetchFile(roomId, fileId)
   ));
+  ipcMain.handle('rooms:approveRoomFiles', wrapHandler('rooms:approveRoomFiles', async (_event, roomId: string, fileIds: string[]) => {
+    validateRoomId(roomId);
+    if (!Array.isArray(fileIds) || fileIds.length > ROOM_FILE_LIMIT) throw Error('Invalid file approval selection');
+    fileIds.forEach(validateFileId);
+    return roomManager.approveRoomFiles(roomId, fileIds);
+  }));
+  ipcMain.handle('rooms:reviewRoomFileScan', wrapHandler('rooms:reviewRoomFileScan', async (_event, roomId: string, fileId: string, allowUnscanned: unknown) => {
+    validateRoomId(roomId); validateFileId(fileId);
+    return roomManager.reviewRoomFileScan(roomId, fileId, allowUnscanned === true);
+  }));
   ipcMain.handle('rooms:pauseReceive', wrapHandler('rooms:pauseReceive',
     async (_event, roomId: string, fileId: string) => roomManager.pauseReceive(roomId, fileId)
   ));

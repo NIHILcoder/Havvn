@@ -210,7 +210,7 @@ describe('portable recovery records', () => {
   const roomId='12345678-1234-1234-1234-123456789abc';
   function recovery() {
     db.importRoomIdentityBundle({version:1,identity:{pub,priv},profile:{memberId:deriveMemberId(pub),name:'Alice',avatarSeed:'a'},rooms:[{...room(),roomId}]});
-    db.upsertRoomManifestFile(roomId,{fileId:'ab'.repeat(20),infoHash:'ab'.repeat(20),name:'saved.txt',size:3,magnetURI:'magnet:?xt=urn:btih:'+ 'ab'.repeat(20),addedBy:deriveMemberId(pub),addedByName:'Alice',addedAt:1,localPath:'D:/original/private.txt',cipherPath:'D:/cache/cipher',localOriginal:true,torrentFile:'metadata'});
+    db.upsertRoomManifestFile(roomId,{fileId:'ab'.repeat(20),infoHash:'ab'.repeat(20),name:'saved.txt',size:3,magnetURI:'magnet:?xt=urn:btih:'+ 'ab'.repeat(20),addedBy:deriveMemberId(pub),addedByName:'Alice',addedAt:1,localPath:'D:/original/private.txt',cipherPath:'D:/cache/cipher',localOriginal:true,torrentFile:'metadata',receiveRequested:true});
     db.addRoomTombstone(roomId,'deleted',17);db.addRoomRevive(roomId,'revived',20);
     db.addRoomIdentity(roomId,deriveMemberId(pub),pub);
     const backup=db.exportRoomRecoveryBundle();raw().rooms={};return backup;
@@ -218,6 +218,7 @@ describe('portable recovery records', () => {
   it('round-trips old keys, signatures and deletion floors without importing disk paths or privilege flags', () => {
     const input=recovery(), original=structuredClone(input);
     expect(JSON.stringify(input)).not.toContain('D:/original');expect(JSON.stringify(input)).not.toContain('D:/cache');
+    expect(input.recovery![roomId].manifest[0]).not.toHaveProperty('receiveRequested');
     expect(db.importRoomRecoveryBundle(input,'D:/restore/Rooms')).toEqual({rooms:1});expect(input).toEqual(original);
     const saved=db.getPersistedRooms()[0];expect(saved.folder.replaceAll('\\','/')).toBe('D:/restore/Rooms/'+roomId);expect(saved.autoFetch).toBe(false);
     expect(saved.prevSecrets).toEqual(original.rooms[0].prevSecrets);expect(saved.keyPages).toEqual(original.rooms[0].keyPages);

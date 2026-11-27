@@ -4,6 +4,7 @@ import type { RoomState, RoomMember, RoomChatMessage, RoomFile } from '../../../
 import { roomChatPage, ROOM_CHAT_LIMIT } from '../../../shared/room-chat-history';
 import { parseChatSegments, isCopyworthy, splitLinks } from '../../../shared/chat-format';
 import { CHAT_REACT_EMOJIS } from '../../../shared/reactions';
+import { publicRoomName } from '../../../shared/profile';
 import { Button, Icon, Identicon, Avatar, ProfileCard, Select } from '../../components';
 import { useTranslation } from '../../utils/i18nContext';
 import { useHostToast } from '../../utils/hostToast';
@@ -584,6 +585,7 @@ export const RoomChat: React.FC<{
               // Use live names and avatars only after verifying their profile.
               // Otherwise the signed message supplies the sender's display identity.
               const live = room.members.find((mm) => mm.memberId === m.memberId);
+              const profile = live?.profileVerified ? live : undefined;
               const prev = i > 0 ? shown[i - 1] : null;
               const newDay = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString();
               // Continuation: same author within 5 min on the same day —
@@ -616,13 +618,16 @@ export const RoomChat: React.FC<{
                           setChatCardFor((cur) => (cur?.memberId === m.memberId ? null : { memberId: m.memberId, anchor }));
                         }}
                       >
-                        <Avatar seed={live.avatarSeed} img={live.avatarImg} size={28} />
+                        <Avatar seed={profile?.avatarSeed ?? m.avatarSeed} img={profile?.avatarImg} size={28} />
                       </button>
                     ) : (
                       <Identicon seed={m.avatarSeed} size={28} />
                     ))}
                     <div className="room-chat-bubble-wrap">
-                      {!mine && !cont && <span className="room-chat-author" style={live?.color ? { color: live.color } : undefined}>{live?.name || m.name || '?'}</span>}
+                      {!mine && !cont && <span className="room-chat-author" title={m.memberId} style={profile?.color ? { color: profile.color } : undefined}>
+                        <bdi>{publicRoomName(profile?.name || m.name, m.memberId)}</bdi>
+                        {m.memberId === room.ownerId && <span className="room-chat-owner"><Icon name="shield" size={11} />{t('rooms.owner')}</span>}
+                      </span>}
                       {/* Reply quote — resolve the live parent by id (edited text
                           wins), fall back to the carried snapshot for a parent that
                           scrolled out of the capped window or never arrived. */}

@@ -10,11 +10,15 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { Download, RoomSummary, RoomState } from '../../shared/types';
+import type { RoomShareableList } from '../../shared/room-file-add';
+import { PUBLIC_BROWSER_SHARING_ENABLED } from '../../shared/direct-share';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
+import { SelectionCheckbox } from './SelectionCheckbox';
 import { formatBytes, cleanError } from '../utils/format-helpers';
 import { useTranslation } from '../utils/i18nContext';
+import { reportSkippedRoomFiles, withRoomFileAddProgress } from '../utils/room-file-add';
 import './RoomShareModals.css';
 
 /** Room initials tile, mirroring the sidebar rail's room chip. */
@@ -25,21 +29,17 @@ const RoomTile: React.FC<{ name: string }> = ({ name }) => (
 );
 
 // ── File-pick stage (multi-file downloads) ───────────────────────────────────
-interface ShareableFile { path: string; name: string; size: number }
-interface ShareableList { files: ShareableFile[]; truncated: boolean; maxShare: number }
-
-/** Checkbox list of a download's shareable files, capped at `maxShare` picks. */
 const FilePickStage: React.FC<{
-  list: ShareableList;
+  list: RoomShareableList;
   busy: boolean;
   onBack: () => void;
   onShare: (paths: string[]) => void;
 }> = ({ list, busy, onBack, onShare }) => {
   const { t } = useTranslation();
-  const { files, truncated, maxShare } = list;
-  // Everything pre-selected when it fits the cap; a blank slate otherwise.
+  const { files, truncated } = list;
+  // When only part of a download is displayed, require an explicit selection.
   const [picked, setPicked] = useState<Set<string>>(
-    () => new Set(files.length <= maxShare ? files.map((f) => f.path) : []),
+    () => new Set(truncated ? [] : files.map((f) => f.path)),
   );
   const toggle = (p: string) => setPicked((prev) => {
     const next = new Set(prev);
@@ -47,7 +47,6 @@ const FilePickStage: React.FC<{
     return next;
   });
   const selectedSize = files.reduce((sum, f) => (picked.has(f.path) ? sum + f.size : sum), 0);
-  const over = picked.size > maxShare;
 
   return (
     <>
@@ -55,9 +54,9 @@ const FilePickStage: React.FC<{
       <div className="rsm-files-tools">
         <button
           className="rsm-tool"
-          disabled={busy || files.length > maxShare}
+          disabled={busy}
           onClick={() => setPicked(new Set(files.map((f) => f.path)))}
-        >{t('share.files.all')}</button>
+        >{t(truncated ? 'share.files.allShown' : 'share.files.all')}</button>
         <button className="rsm-tool" disabled={busy} onClick={() => setPicked(new Set())}>
           {t('share.files.none')}
         </button>
@@ -66,8 +65,7 @@ const FilePickStage: React.FC<{
       <div className="rsm-list rsm-files">
         {files.map((f) => (
           <label key={f.path} className="rsm-frow" title={f.path}>
-            <input
-              type="checkbox"
+            <SelectionCheckbox
               checked={picked.has(f.path)}
               disabled={busy}
               onChange={() => toggle(f.path)}
@@ -78,17 +76,16 @@ const FilePickStage: React.FC<{
         ))}
       </div>
       <div className="rsm-files-foot">
-        <span className={`rsm-files-count ${over ? 'over' : ''}`}>
+        <span className="rsm-files-count">
           {picked.size} {t('share.files.selected')}
           {selectedSize > 0 && ` · ${formatBytes(selectedSize)}`}
-          {over && ` — ${t('share.files.overLimit')} ${maxShare}`}
         </span>
         <div className="rsm-actions-row">
           <Button variant="ghost" size="sm" disabled={busy} onClick={onBack}>{t('share.files.back')}</Button>
           <Button
             variant="primary"
             size="sm"
-            disabled={busy || picked.size === 0 || over}
+            disabled={busy || picked.size === 0}
             loading={busy}
             onClick={() => onShare(files.filter((f) => picked.has(f.path)).map((f) => f.path))}
           >
@@ -123,7 +120,7 @@ export const ShareToRoomModal: React.FC<ShareToRoomModalProps> = ({
   const [busyRoomId, setBusyRoomId] = useState<string | null>(null);
   // What the download can share — drives the file-pick stage for multi-file
   // downloads. 'error' falls back to a direct share (the backend reports why).
-  const [fileList, setFileList] = useState<ShareableList | 'error' | null>(null);
+  const [fileList, setFileList] = useState<RoomShareableList | 'error' | null>(null);
   const [pickFor, setPickFor] = useState<RoomSummary | null>(null);
 
   useEffect(() => {
@@ -139,8 +136,8 @@ export const ShareToRoomModal: React.FC<ShareToRoomModalProps> = ({
     if (busyRoomId || !canShare) return;
     setBusyRoomId(room.roomId);
     try {
-      await window.api.rooms.shareDownload(room.roomId, downloadId, selectedPaths);
-      toast.success(`${t('share.toRoom.success')} ${room.name}`);
+      const result = await withRoomFileAddProgress(room.roomId, t, () => window.api.rooms.shareDownload(room.roomId, downloadId, selectedPaths));
+      if (!reportSkippedRoomFiles(result, t)) toast.success(`${t('share.toRoom.success')} ${room.name}`);
       onClose();
     } catch (e) {
       toast.error(cleanError(e));
@@ -237,7 +234,7 @@ export const TransferPickerModal: React.FC<TransferPickerModalProps> = ({ roomId
   const [downloads, setDownloads] = useState<Download[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   // Multi-file download chosen → its file-pick stage.
-  const [pick, setPick] = useState<{ download: Download; list: ShareableList } | null>(null);
+  const [pick, setPick] = useState<{ download: Download; list: RoomShareableList } | null>(null);
 
   useEffect(() => {
     window.api.getDownloads()
@@ -256,9 +253,9 @@ export const TransferPickerModal: React.FC<TransferPickerModalProps> = ({ roomId
       // creates/reuses the folder and assigns exactly the files it adds (no racy
       // renderer diff, and re-sharing reuses the same-named folder).
       const folderName = (selectedPaths?.length ?? 0) > 1 ? download.name : undefined;
-      const state = await window.api.rooms.shareDownload(roomId, download.id, selectedPaths, folderName);
-      toast.success(`${t('share.toRoom.success')} ${state.name}`);
-      onShared(state);
+      const result = await withRoomFileAddProgress(roomId, t, () => window.api.rooms.shareDownload(roomId, download.id, selectedPaths, folderName));
+      if (!reportSkippedRoomFiles(result, t)) toast.success(`${t('share.toRoom.success')} ${result.state.name}`);
+      onShared(result.state);
       onClose();
     } catch (e) {
       toast.error(cleanError(e));

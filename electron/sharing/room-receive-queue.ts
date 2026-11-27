@@ -4,6 +4,8 @@ type Job = { owner: object; id: string; active: boolean; resolve: (release: () =
 export class RoomReceiveQueue {
   private jobs: Job[] = [];
   constructor(private capacity = 2, private pendingLimit = 512, private changed: () => void = () => {}) {}
+  get hasCapacity(): boolean { return this.jobs.length < this.pendingLimit; }
+  get waitingCount(): number { return this.jobs.filter(job => !job.active).length; }
   position(owner: object, id: string): number | undefined {
     const waiting = this.jobs.filter(job => !job.active);
     const index = waiting.findIndex(job => job.owner === owner && job.id === id);

@@ -795,11 +795,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  /* Pull the scrollbar to the card edge and give the list a little breathing
-     room from it. */
-  margin: 0 calc(-1 * var(--space-2)) 0 0;
-  padding-right: var(--space-2);
+  scrollbar-gutter: stable;
+  padding-inline-end: var(--space-2);
 }
+.room-files-controls { display: flex; flex-direction: column; flex: none; gap: inherit; min-width: 0; }
 .room-files-scroll::-webkit-scrollbar { width: 5px; }
 .room-sync-library-slot { display: flex; flex-direction: column; gap: var(--space-3); flex: 0 0 auto; min-width: 0; }
 .room-files-scroll::-webkit-scrollbar-thumb { background: var(--color-border-strong); border-radius: 3px; }
@@ -1241,6 +1240,7 @@
 .room-chat-bubble-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .room-chat-msg.mine .room-chat-bubble-wrap { align-items: flex-end; }
 .room-chat-author { font-size: 11px; font-weight: 600; color: var(--color-accent-primary); padding: 0 var(--space-1); }
+.room-chat-owner { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; color: var(--color-text-secondary); }
 .room-chat-bubble {
   display: block;
   min-width: 0;
@@ -1321,7 +1321,8 @@
 
 /* Search stays compact until filters are requested. The grids follow the panel
    width, including a detached chat, instead of the main window's viewport. */
-.room-chat-search-panel { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; min-width: 0; padding: 10px; border-bottom: 1px solid var(--color-border-subtle); }
+.room-chat-search-panel { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 10px; border-bottom: 1px solid var(--color-border-subtle); }
+.room-chat-search-panel > :not(.room-chat-search-filters) { flex: none; }
 .room-chat-search {
   display: flex;
   align-items: center;
@@ -1337,13 +1338,13 @@
 .room-chat-search:focus-within { border-color: var(--color-border-focus); }
 .room-chat-search > svg { flex-shrink: 0; }
 .room-chat-search-clear { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-right: -6px; color: var(--color-text-secondary); background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-.room-chat-search-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.room-chat-search-toolbar { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 4px 8px; min-width: 0; }
 .room-chat-filter-toggle, .room-chat-search-reset { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
 .room-chat-filter-toggle { margin-left: -4px; }
 .room-chat-filter-toggle.active { color: var(--color-accent-primary); background: var(--color-bg-hover); }
 .room-chat-search-clear:hover, .room-chat-filter-toggle:hover, .room-chat-search-reset:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
 .room-chat-filter-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--radius-sm); color: var(--color-accent-primary); background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent); font-size: 11px; }
-.room-chat-search-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; min-width: 0; max-height: min(280px, 35dvh); overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
+.room-chat-search-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
 .room-chat-search-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .room-chat-search-field label, .room-chat-search-period legend { color: var(--color-text-secondary); font-size: 12px; line-height: 16px; }
 .room-chat-search-field .custom-select-container { min-width: 0; width: 100%; }
@@ -1352,14 +1353,11 @@
 .room-chat-search-field .custom-select-icon { flex-shrink: 0; margin-left: 6px; }
 .room-chat-search-period { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; }
 .room-chat-search-period legend { padding: 0 0 6px; }
-.room-chat-search-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; }
+.room-chat-search-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 106px), 1fr)); gap: 8px; }
 .room-chat-search-dates label { font-size: 11px; }
-.room-chat-search-filters input[type="date"] { color-scheme: dark; }
-html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-scheme: light; }
-.room-chat-search-filters input { min-width: 0; max-width: 100%; width: 100%; height: 36px; box-sizing: border-box; background: var(--color-bg-secondary); color: var(--color-text-primary); border: 1px solid var(--color-border-default); border-radius: var(--radius-sm); padding: 0 8px; font: inherit; font-size: 12px; }
-.room-chat-search-filters input::-webkit-calendar-picker-indicator { margin: 0; cursor: pointer; }
-.room-chat-search-meta { padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
-.room-chat-search-meta.error { color: var(--color-error); }
+.room-chat-search-filters .date-field-trigger { min-height: 36px; }
+.room-chat-search-meta { grid-column: 3; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-chat-search-meta.error { grid-column: 1 / -1; color: var(--color-error); text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .room-chat-unread-nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-shrink: 0; }
 .room-chat-unread-marker { color: var(--color-accent-primary); font-size: 11px; display: flex; align-items: center; gap: 8px; padding: 7px 0; }
 .room-chat-unread-marker::before, .room-chat-unread-marker::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .4; }
@@ -1631,8 +1629,7 @@ html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-sc
 }
 .room-chat-request-attach:hover { color: var(--color-accent-primary); border-color: var(--color-accent-primary); }
 
-/* Typing liveness line, pinned above the composer. The row is always in the
-   layout (fixed min-height) so appearing/disappearing never shifts the log. */
+/* Reserve a line for typing and the character count in the normal transcript. */
 .room-chat-typing {
   display: flex;
   align-items: baseline;
@@ -1641,6 +1638,11 @@ html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-sc
   padding: 0 var(--space-3);
   font-size: 11px;
   color: var(--color-text-tertiary);
+}
+/* Recover the empty line and its gap while leaving the live region available. */
+.room-chat-search-panel:has(.room-chat-search-filters) ~ .room-chat-typing:empty {
+  min-height: 0;
+  margin-block-start: calc(-1 * var(--space-2));
 }
 .room-chat-typing-text {
   min-width: 0;
@@ -1667,7 +1669,7 @@ html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-sc
    the column, and .room-chat { overflow: hidden } ate the whole log. */
 .room-chat-compose {
   display: flex;
-  flex-shrink: 1;
+  flex-shrink: 0;
   min-height: 0;
   flex-direction: column;
   align-items: stretch;
@@ -2160,7 +2162,7 @@ html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-sc
 .rooms-color-custom {
   width: 28px;
   height: 24px;
-  padding: 0;
+  padding: 2px;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -3245,9 +3247,9 @@ html[data-theme="light"] .room-chat-search-filters input[type="date"] { color-sc
   .room-file-toolbar > *,
   .room-files-actions > *,
   .room-file-chips > * { flex-shrink: 0; }
-  /* …and a floor under the list, so a header that still does not fit takes its
-     space from the scroller's SCROLL rather than from its existence. */
-  .room-files-scroll { min-height: 140px; }
+  .room-files-panel { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-border-strong) var(--color-bg-secondary); scrollbar-gutter: stable; }
+  .room-files-scroll { flex: none; max-height: none; overflow: visible; padding-inline-end: 0; }
+  .room-files-scroll .room-onboard { padding: var(--space-3); }
 }
 
 /* ── The player header AS a title bar ─────────────────────────────────────

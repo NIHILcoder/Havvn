@@ -10,6 +10,10 @@ import { DOCUMENT_CAPABILITY, documentWireCanonical, type DocumentWireBody } fro
 const id = 'a'.repeat(32), session = 'b'.repeat(32), now = 1_000_000;
 const watch = () => new WatchSender().next({ fileId: 'movie', action: 'join', position: 0 }, id, () => session, now)!;
 describe('room protocol boundary', () => {
+  it('treats departures as local connection and liveness events', () => {
+    expect(validateGossip({ t: 'bye', memberId: id })).toBeNull();
+    expect(validateGossip({ t: 'typing', memberId: id })).not.toBeNull();
+  });
   it('accepts victim-free rekeys while keeping the signed code and empty target authenticated', () => {
     const keys = crypto.generateKeyPairSync('ed25519');
     const pub = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();

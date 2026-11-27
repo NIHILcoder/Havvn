@@ -979,12 +979,18 @@ const api: IpcApi = {
     retryConnection: (roomId: string): Promise<import('../shared/room-diagnostics').RoomDiagnosticReport> => ipcRenderer.invoke('rooms:retryConnection', roomId),
     probeConnection: (roomId: string): Promise<import('../shared/room-connection-help').RoomNetworkProbe> => ipcRenderer.invoke('rooms:probeConnection', roomId),
     exportDiagnostics: (roomId: string): Promise<{ success: boolean }> => ipcRenderer.invoke('rooms:exportDiagnostics', roomId),
-    addFiles: (roomId: string, paths: string[], folderId?: string): Promise<RoomState> => ipcRenderer.invoke('rooms:addFiles', roomId, paths, folderId),
-    pickAndAddFiles: (roomId: string, folderId?: string): Promise<RoomState | null> => ipcRenderer.invoke('rooms:pickAndAddFiles', roomId, folderId),
-    shareDownload: (roomId: string, downloadId: string, selectedPaths?: string[], folderName?: string): Promise<RoomState> =>
+    addFiles: (roomId: string, paths: string[], folderId?: string): Promise<import('../shared/room-file-add').RoomFileAddResult> => ipcRenderer.invoke('rooms:addFiles', roomId, paths, folderId),
+    pickAndAddFiles: (roomId: string, folderId?: string): Promise<import('../shared/room-file-add').RoomFileAddResult | null> => ipcRenderer.invoke('rooms:pickAndAddFiles', roomId, folderId),
+    pickFileUpdate: (roomId: string, fileId: string): Promise<import('../shared/room-file-add').RoomFileAddResult | null> => ipcRenderer.invoke('rooms:pickFileUpdate', roomId, fileId),
+    shareDownload: (roomId: string, downloadId: string, selectedPaths?: string[], folderName?: string): Promise<import('../shared/room-file-add').RoomFileAddResult> =>
       ipcRenderer.invoke('rooms:shareDownload', roomId, downloadId, selectedPaths, folderName),
-    listShareableFiles: (downloadId: string): Promise<{ files: Array<{ path: string; name: string; size: number }>; truncated: boolean; maxShare: number }> =>
+    listShareableFiles: (downloadId: string): Promise<import('../shared/room-file-add').RoomShareableList> =>
       ipcRenderer.invoke('rooms:listShareableFiles', downloadId),
+    onAddFilesProgress: (callback: (progress: import('../shared/room-file-add').RoomFileAddProgress) => void) => {
+      const listener = (_event: IpcRendererEvent, progress: import('../shared/room-file-add').RoomFileAddProgress) => callback(progress);
+      ipcRenderer.on('rooms:addFilesProgress', listener);
+      return () => { ipcRenderer.removeListener('rooms:addFilesProgress', listener); };
+    },
     openFolder: (roomId: string): Promise<void> => ipcRenderer.invoke('rooms:openFolder', roomId),
     openFile: (roomId: string, fileId: string): Promise<void> => ipcRenderer.invoke('rooms:openFile', roomId, fileId),
     revealFile: (roomId: string, fileId: string): Promise<void> => ipcRenderer.invoke('rooms:revealFile', roomId, fileId),
@@ -1192,6 +1198,9 @@ const api: IpcApi = {
     setNotificationRule: (roomId: string, rule: import('../shared/notification-policy').NotificationRule, mode?: import('../shared/room-chat-tools').RoomNotifyMode): Promise<{ ok: boolean }> => ipcRenderer.invoke('rooms:setNotificationRule', roomId, rule, mode),
     fetchFile: (roomId: string, fileId: string): Promise<RoomState> =>
       ipcRenderer.invoke('rooms:fetchFile', roomId, fileId),
+    approveRoomFiles: (roomId: string, fileIds: string[]): Promise<RoomState> => ipcRenderer.invoke('rooms:approveRoomFiles', roomId, fileIds),
+    reviewRoomFileScan: (roomId: string, fileId: string, allowUnscanned: boolean): Promise<RoomState> =>
+      ipcRenderer.invoke('rooms:reviewRoomFileScan', roomId, fileId, allowUnscanned),
     pauseReceive: (roomId: string, fileId: string): Promise<RoomState> => ipcRenderer.invoke('rooms:pauseReceive', roomId, fileId),
     prioritizeReceive: (roomId: string, fileId: string): Promise<RoomState> => ipcRenderer.invoke('rooms:prioritizeReceive', roomId, fileId),
     retryDecrypt: (roomId: string, fileId: string): Promise<{ ok: boolean }> =>

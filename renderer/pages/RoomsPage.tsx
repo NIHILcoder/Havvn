@@ -31,12 +31,14 @@ import { firstSteps } from '../utils/first-steps';
 import type { NavigationTarget } from '../commands/appCommands';
 import { RoomChat } from './rooms/RoomChat';
 import { RoomFileBudgetInfo } from './rooms/RoomFileBudgetInfo';
+import { RoomReceiveActivity } from './rooms/RoomReceiveActivity';
 import { roomFileReceiveActions, selectRoomFiles, type FileSelectionGesture } from './rooms/roomFileSelection';
 import { fileRequestText, roomNotifyMode, type RoomNotifyMode } from '../../shared/room-chat-tools';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import toast from 'react-hot-toast';
+import { reportSkippedRoomFiles, withRoomFileAddProgress } from '../utils/room-file-add';
 import { RoomDiagnostics } from '../components/RoomDiagnostics';
 import { RoomState, RoomSummary, RoomProfile, RoomFile, RoomFolder, RoomMember, LanDiagReport, RoomEngineStatus } from '../../shared/types';
 import { Button, Icon, IconName, EmptyState, Identicon, Avatar, ProfileCard, TransferPickerModal, Toggle, PlayerControls, Modal, isModalOpen, useConfirm, VoiceSettingsModal, ScreenSourcePicker, ScreenView, Select, Tabs, DropdownMenu } from '../components';
@@ -524,24 +526,25 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   const handleAddFiles = useCallback(async (roomId: string, targetFolderId?: string) => {
     setBusy(true);
     try {
-      const state = await window.api.rooms.pickAndAddFiles(roomId, targetFolderId);
-      if (state) {
-        applyRoomState(state);
-        firstSteps.filePublished(roomId, state.files, profile?.memberId);
+      const result = await withRoomFileAddProgress(roomId, t, () => window.api.rooms.pickAndAddFiles(roomId, targetFolderId));
+      if (result) {
+        applyRoomState(result.state);
+        firstSteps.filePublished(roomId, result.state.files, profile?.memberId);
+        reportSkippedRoomFiles(result, t);
       }
     } catch (e) { toast.error(String(e instanceof Error ? e.message : e)); }
     finally { setBusy(false); }
-  }, [applyRoomState, profile?.memberId]);
+  }, [applyRoomState, profile?.memberId, t]);
 
   // Files dropped onto the open room (paths already resolved by the caller);
   // targetFolderId set when they were dropped onto a specific section.
   const handleDropPaths = async (roomId: string, paths: string[], targetFolderId?: string) => {
     setBusy(true);
     try {
-      const state = await window.api.rooms.addFiles(roomId, paths, targetFolderId);
-      applyRoomState(state);
-      if (paths.length) firstSteps.filePublished(roomId, state.files, profile?.memberId);
-      toast.success(t('rooms.dropShared'));
+      const result = await withRoomFileAddProgress(roomId, t, () => window.api.rooms.addFiles(roomId, paths, targetFolderId));
+      applyRoomState(result.state);
+      firstSteps.filePublished(roomId, result.state.files, profile?.memberId);
+      if (!reportSkippedRoomFiles(result, t)) toast.success(t('rooms.dropShared'));
     } catch (e) { toast.error(String(e instanceof Error ? e.message : e)); }
     finally { setBusy(false); }
   };
@@ -1127,7 +1130,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selecting = selected.size > 0;
   const selectionAnchor = useRef<string | null>(null);
-  const [bulkBusy, setBulkBusy] = useState<'fetch' | 'pause' | 'move' | 'remove' | null>(null);
+  const [bulkBusy, setBulkBusy] = useState<'fetch' | 'pause' | 'move' | 'remove' | 'approve' | null>(null);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const bulkBusyRef = useRef(false);
   const bulkRun = useRef(0);
@@ -1286,6 +1289,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
     }
   };
   const receiveActions = useMemo(() => roomFileReceiveActions(room.files, room.transfers, room.autoFetch, selected), [room.files, room.transfers, room.autoFetch, selected]);
+  const pendingApproval = room.files.filter(file => room.transfers[file.fileId]?.phase === 'awaiting-approval');
   const shownIds = new Set(selectionOrder);
   const hiddenSelected = [...selected].filter(id => !shownIds.has(id)).length;
   const beginBulk = (action: NonNullable<typeof bulkBusy>) => {
@@ -1301,20 +1305,43 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
     if (!ids.length) return;
     const job = beginBulk(action); if (!job) return;
     let failed = 0, firstError = '';
-    setBulkProgress({ done: 0, total: ids.length });
     try {
+      const awaiting = action === 'fetch' ? pendingApproval.filter(file => selected.has(file.fileId)) : [];
+      if (awaiting.length) {
+        const confirmed = await confirm({ message: approvalSummary(awaiting), confirmLabel: t('rooms.receive.approveSelected') });
+        if (!confirmed || !job.current()) return;
+        await window.api.rooms.approveRoomFiles(job.roomId, awaiting.map(file => file.fileId));
+      }
+      if (!job.current()) return;
+      const approved = new Set(awaiting.map(file => file.fileId));
+      setBulkProgress({ done: 0, total: ids.length });
       for (const [index, id] of ids.entries()) {
         if (!job.current()) break;
         const live = latestRoom.current;
         // A live room push can remove a file or finish its transfer mid-batch.
-        if (roomFileReceiveActions(live.files, live.transfers, live.autoFetch, new Set([id]))[action].length) {
+        if (!approved.has(id) && (action === 'pause' || live.transfers[id]?.phase !== 'awaiting-approval')
+          && roomFileReceiveActions(live.files, live.transfers, live.autoFetch, new Set([id]))[action].length) {
           try { await window.api.rooms[action === 'fetch' ? 'fetchFile' : 'pauseReceive'](job.roomId, id); }
           catch (error) { failed++; firstError ||= cleanError(error); }
         }
         if (job.current()) setBulkProgress({ done: index + 1, total: ids.length });
       }
       if (job.current() && failed) toast.error(`${t('rooms.selection.failed').replace('{n}', String(failed))}: ${firstError}`);
-    } finally { job.finish(); }
+    } catch (error) { if (job.current()) toast.error(cleanError(error)); }
+    finally { job.finish(); }
+  };
+  const approvalSummary = (files: RoomFile[]) => t('rooms.receive.approveAllConfirm').replace('{n}', String(files.length))
+    .replace('{bytes}', formatBytes(files.reduce((total, file) => total + file.size, 0)));
+  const approveAll = async () => {
+    const files = pendingApproval;
+    if (!files.length) return;
+    const job = beginBulk('approve'); if (!job) return;
+    try {
+      if (await confirm({ message: approvalSummary(files), confirmLabel: t('rooms.receive.approveAll') }) && job.current()) {
+        await window.api.rooms.approveRoomFiles(job.roomId, files.map(file => file.fileId));
+      }
+    } catch (error) { if (job.current()) toast.error(cleanError(error)); }
+    finally { job.finish(); }
   };
   const moveSelected = async (folderId: string | null) => {
     const ids = [...selected]; if (!ids.length) return;
@@ -1360,13 +1387,34 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   // section is naturally bounded, and its collapse/drag-drop structure doesn't
   // map onto a single flat window. Rows measure themselves (heights vary:
   // downloading adds a progress bar, the action cluster can wrap).
+  const filesPanelRef = useRef<HTMLDivElement>(null);
+  const filesControlsRef = useRef<HTMLDivElement>(null);
   const filesScrollRef = useRef<HTMLDivElement>(null);
-  const filesListRef = useRef<HTMLDivElement>(null);
+  const [panelScrollMargin, setPanelScrollMargin] = useState<number | null>(null);
   const flatList = !hasFolders && visibleFiles.length > 0;
   useEffect(() => { setSyncRootCount(0); }, [room.roomId]);
+  // The whole panel scrolls in a narrow dock. Account for the controls above
+  // the list when the virtualizer uses that shared scrollport.
+  useLayoutEffect(() => {
+    const panel = filesPanelRef.current;
+    const controls = filesControlsRef.current;
+    const list = filesScrollRef.current;
+    const win = panel?.ownerDocument.defaultView;
+    if (!panel || !controls || !list || !win) return;
+    const measure = () => {
+      const sharedScroll = win.getComputedStyle(list).overflowY === 'visible';
+      setPanelScrollMargin(sharedScroll ? list.offsetTop : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    observer.observe(controls);
+    return () => observer.disconnect();
+  }, [host]);
   const fileVirtualizer = useVirtualizer({
     count: flatList ? visibleFiles.length : 0,
-    getScrollElement: () => filesScrollRef.current,
+    getScrollElement: () => panelScrollMargin === null ? filesScrollRef.current : filesPanelRef.current,
+    scrollMargin: panelScrollMargin ?? 0,
     estimateSize: () => 72, // seeds the first paint + scrollbar; measureElement corrects each row's real height
     getItemKey: (i) => visibleFiles[i]?.fileId ?? i,
     overscan: 10,
@@ -1525,7 +1573,8 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   };
 
   return (
-    <div className={`room-section room-files-panel${viewPrefs.density === 'compact' ? ' room-files-compact' : ''}`} onKeyDown={handleSelectionKey}>
+    <div ref={filesPanelRef} className={`room-section room-files-panel${viewPrefs.density === 'compact' ? ' room-files-compact' : ''}`} onKeyDown={handleSelectionKey}>
+      <div className="room-files-controls" ref={filesControlsRef}>
       <div className="room-section-title-row">
         <div className="room-section-title">
           {showTitle && <>{t('rooms.sharedFiles')} · </>}{room.files.length}
@@ -1713,12 +1762,16 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
         />
       )}
 
-      {room.receiveQueue && (room.receiveQueue.active > 0 || room.receiveQueue.waiting > 0) && (
-        <div className="room-receive-summary" role="status" title={t('rooms.receive.summaryHint')}>
-          <Icon name="download" size={14} />
-          <span>{t('rooms.receive.summary').replace('{active}', String(room.receiveQueue.active)).replace('{max}', String(room.receiveQueue.concurrency)).replace('{waiting}', String(room.receiveQueue.waiting)).replace('{bytes}', formatBytes(room.receiveQueue.waitingBytes))}</span>
+      {pendingApproval.length > 0 && (
+        <div className="room-receive-summary room-approval-summary">
+          <span role="status">{t('rooms.receive.approvalCount').replace('{n}', String(pendingApproval.length))}</span>
+          <Button variant="secondary" size="sm" disabled={!!bulkBusy || busy || room.kicked} onClick={() => void approveAll()}>
+            {t('rooms.receive.approveAll')}
+          </Button>
         </div>
       )}
+      <RoomReceiveActivity room={room} />
+      </div>
       <div className="room-files-scroll" ref={filesScrollRef} tabIndex={0} aria-label={t('rooms.sharedFiles')}>
       {!hasFolders ? (
         room.files.length === 0 && syncRootCount === 0 ? (
@@ -1750,14 +1803,14 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
         ) : room.files.length === 0 ? <div className="room-files-empty">{t('rooms.workspace.filesInFolders')}</div> : visibleFiles.length === 0 ? (
           <div className="room-files-empty">{t('rooms.fileSearchEmpty')}</div>
         ) : (
-          <div ref={filesListRef} className="room-files room-files-virtual" style={{ height: fileVirtualizer.getTotalSize(), position: 'relative', flexShrink: 0 }}>
+          <div className="room-files room-files-virtual" style={{ height: fileVirtualizer.getTotalSize(), position: 'relative', flexShrink: 0 }}>
             {fileVirtualizer.getVirtualItems().map((vItem) => (
               <div
                 key={vItem.key}
                 data-index={vItem.index}
                 ref={fileVirtualizer.measureElement}
                 className="room-files-vrow"
-                style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vItem.start}px)` }}
+                style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vItem.start - (panelScrollMargin ?? 0)}px)` }}
               >
                 {renderFileRow(visibleFiles[vItem.index])}
               </div>
@@ -3721,7 +3774,7 @@ const RoomMembersList: React.FC<{ room: RoomState }> = ({ room }) => {
         />
       )}
       {room.members.map((m) => (
-        <div key={m.memberId} className={`room-member ${m.online ? '' : 'offline'} ${m.muted ? 'muted' : ''}${m.guest ? ' guest' : ''}`} title={m.guest ? t('rooms.guestHint') : m.status ? m.status : m.isSelf ? t('rooms.you') : m.relayed ? t('rooms.relayed') : m.online ? t('rooms.direct') : t('rooms.offline')}>
+        <div key={m.memberId} className={`room-member ${m.online ? '' : 'offline'} ${m.muted ? 'muted' : ''}${m.guest ? ' guest' : ''}`} title={m.guest ? t('rooms.guestHint') : `${t(m.role === 'owner' ? 'rooms.guestAccess.admin' : 'rooms.guestAccess.member')} · ${m.status || (m.isSelf ? t('rooms.you') : m.relayed ? t('rooms.relayed') : m.online ? t('rooms.direct') : t('rooms.offline'))}`}>
           <Button size="sm"
             type="button"
             className="room-member-open"
@@ -3825,26 +3878,31 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
   const rowRef = useRef<HTMLDivElement>(null);
   const folders = room.folders ?? [];
   const tr = room.transfers[file.fileId];
+  const updateBytesLabel = tr?.updateBytes?.reused
+    ? t('rooms.fileUpdate.bytes').replace('{local}', formatBytes(tr.updateBytes.reused)).replace('{download}', formatBytes(tr.updateBytes.download))
+    : undefined;
   const owner = room.members.find((m) => m.memberId === file.addedBy);
   const haveCount = membersWithFile(room, file.fileId);
   const transfer = roomTransferView(file, tr, room.autoFetch);
-  const { downloading, retryDecrypt: canRetryDecrypt, phase } = transfer;
+  const { downloading, retryDecrypt: canRetryDecrypt, phase, approval, scanReview } = transfer;
   const haveLocally = transfer.ready;
   const errorText = tr?.error && `${t(`rooms.transfer.error.${tr.error.stage}`)}: ${t(`rooms.transfer.reason.${tr.error.code}`)}`;
   const retryDecrypt = () => window.api.rooms.retryDecrypt(room.roomId, file.fileId)
     .catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
   // Manual mode: the file is listed but nothing has fetched it yet.
   const awaitingFetch = transfer.fetch;
+  const fetchLabel = approval ? t('rooms.receive.approve') : phase === 'paused' ? t('rooms.receive.resume') : t('rooms.fetch');
+  const reviewScan = async (allow: boolean) => {
+    if (allow && !await confirm({ message: t('rooms.receive.allowUnscannedConfirm'), confirmLabel: t('rooms.receive.allowUnscanned'), danger: true })) return;
+    try { await window.api.rooms.reviewRoomFileScan(room.roomId, file.fileId, allow); }
+    catch (error) { toast.error(String(error instanceof Error ? error.message : error)); }
+  };
   const queuedReceive = tr?.queuePosition !== undefined;
+  const phaseText = downloading && !tr?.downSpeed ? t('rooms.receive.waitingData') : t(`rooms.transfer.phase.${phase}`);
   const canPauseReceive = downloading || queuedReceive;
   const receiveAction = (action: 'pauseReceive' | 'prioritizeReceive') => window.api.rooms[action](room.roomId, file.fileId)
     .catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
-  // Watch-while-downloading: a non-E2E, browser-native file can play live off
-  // the torrent before it finishes (or auto-start its fetch on the first play).
-  // E2E rooms have no plaintext until decrypt; transcode-only formats need the
-  // whole file — both stay gated to `haveLocally` below.
-  const canStream = !haveLocally && !room.e2e && isDirectlyPlayable(file.name) && (downloading || awaitingFetch);
-  const canWatch = (haveLocally && isPlayable(file.name)) || canStream;
+  const canWatch = haveLocally && isPlayable(file.name);
   // Image preview: once downloaded, fetch a loopback URL (cast server) for the
   // row thumbnail + a full-size lightbox. A failed load falls back to the icon.
   const isImg = isImage(file.name);
@@ -3911,7 +3969,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
         else if (isImg && haveLocally) setLightbox(true);
         else if (haveLocally) window.api.rooms.openFile(room.roomId, file.fileId);
         else if (canRetryDecrypt) void retryDecrypt();
-        else if (awaitingFetch) window.api.rooms.fetchFile(room.roomId, file.fileId).catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
+        else if (awaitingFetch && !approval) window.api.rooms.fetchFile(room.roomId, file.fileId).catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
       }}
       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}
     >
@@ -3953,9 +4011,11 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
           <span className="room-file-have">
             <Icon name="users" size={12} /> {haveCount}/{room.members.length}
           </span>
+          {file.update && <span className="room-file-phase">{t('rooms.fileUpdate.version')}</span>}
+          {updateBytesLabel && <span className="room-file-phase" title={updateBytesLabel}>{updateBytesLabel}</span>}
           {!haveLocally && (
-            <span className={`room-file-phase${phase === 'error' ? ' error' : ''}`} title={errorText || t(`rooms.transfer.phase.${phase}`)}>
-              {queuedReceive ? t('rooms.receive.position').replace('{n}', String(tr.queuePosition)) : t(`rooms.transfer.phase.${phase}`)}
+            <span className={`room-file-phase${phase === 'error' ? ' error' : ''}`} title={errorText || phaseText}>
+              {queuedReceive ? t('rooms.receive.position').replace('{n}', String(tr.queuePosition)) : phaseText}
             </span>
           )}
           {/* Live watch session on this file. Joining needs the file locally —
@@ -3963,15 +4023,11 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
           {watchCount > 0 && isPlayable(file.name) && (
             <button
               type="button"
-              className={`room-file-watching${canWatch || awaitingFetch ? '' : ' passive'}`}
-              title={(canWatch
-                ? t('rooms.watchingBadge')
-                : awaitingFetch ? t('rooms.watchingBadgeFetch') : t('rooms.watchingBadgeN')
-              ).replace('{n}', String(watchCount))}
+              className={`room-file-watching${canWatch ? '' : ' passive'}`}
+              title={t(canWatch ? 'rooms.watchingBadge' : 'rooms.watchingBadgeN').replace('{n}', String(watchCount))}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canWatch) (onWatchJoin ?? onWatch)(file);
-                else if (awaitingFetch) window.api.rooms.fetchFile(room.roomId, file.fileId).catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
               }}
             >
               <Icon name="play" size={10} /> {watchCount}
@@ -4071,8 +4127,8 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
               window.api.rooms.fetchFile(room.roomId, file.fileId)
                 .catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
             }}
-            title={phase === 'paused' ? t('rooms.receive.resume') : t('rooms.fetchHint')}
-            aria-label={phase === 'paused' ? t('rooms.receive.resume') : t('rooms.fetch')}
+            title={fetchLabel}
+            aria-label={fetchLabel}
           >
             <Icon name={phase === 'paused' ? 'play' : 'download'} size={14} />
           </button>
@@ -4103,9 +4159,16 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
             ...(haveLocally ? [{ label: t('rooms.revealFile'), icon: 'folder' as IconName, onClick: () => { window.api.rooms.revealFile(room.roomId, file.fileId).catch((e) => toast.error(String(e instanceof Error ? e.message : e))); } }] : []),
             ...(haveLocally && !tr?.released ? [{ label: t('rooms.stopSeeding'), icon: 'pause' as IconName, onClick: () => { window.api.rooms.releaseFile(room.roomId, file.fileId).catch((e) => toast.error(String(e instanceof Error ? e.message : e))); } }] : []),
             ...(haveLocally && tr?.released ? [{ label: t('rooms.seedAgain'), icon: 'upload' as IconName, onClick: () => { window.api.rooms.reseedFile(room.roomId, file.fileId).catch((e) => toast.error(String(e instanceof Error ? e.message : e))); } }] : []),
+            ...(file.addedBy === selfId ? [{ label: t('rooms.fileUpdate.publish'), icon: 'upload' as IconName, onClick: () => {
+              void withRoomFileAddProgress(room.roomId, t, () => window.api.rooms.pickFileUpdate(room.roomId, file.fileId))
+                .then(result => { if (result) toast.success(t('rooms.fileUpdate.published')); })
+                .catch(error => toast.error(String(error instanceof Error ? error.message : error)));
+            } }] : []),
             ...(canPauseReceive ? [{ label: t('rooms.receive.pause'), icon: 'pause' as IconName, onClick: () => { void receiveAction('pauseReceive'); } }] : []),
             ...(queuedReceive ? [{ label: t('rooms.receive.first'), icon: 'arrow-up' as IconName, onClick: () => { void receiveAction('prioritizeReceive'); } }] : []),
-            ...(awaitingFetch ? [{ label: phase === 'paused' ? t('rooms.receive.resume') : t('rooms.fetch'), icon: 'download' as IconName, onClick: () => { window.api.rooms.fetchFile(room.roomId, file.fileId).catch((e) => toast.error(String(e instanceof Error ? e.message : e))); } }] : []),
+            ...(awaitingFetch ? [{ label: fetchLabel, icon: 'download' as IconName, onClick: () => { window.api.rooms.fetchFile(room.roomId, file.fileId).catch((e) => toast.error(String(e instanceof Error ? e.message : e))); } }] : []),
+            ...(scanReview ? [{ label: t('rooms.receive.retryScan'), icon: 'refresh-cw' as IconName, onClick: () => { void reviewScan(false); } }] : []),
+            ...(phase === 'scan-unavailable' ? [{ label: t('rooms.receive.allowUnscanned'), icon: 'alert-triangle' as IconName, onClick: () => { void reviewScan(true); } }] : []),
             ...(canRetryDecrypt ? [{ label: t('rooms.transfer.retry'), icon: 'refresh-cw' as IconName, onClick: () => { void retryDecrypt(); } }] : []),
             // The row's OWN window's clipboard: the main document is unfocused
             // while a child window has focus, and its write rejects with
@@ -4149,8 +4212,8 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
           <span className="room-status released" title={t('rooms.releasedHint')}><Icon name="pause" size={16} /></span>
         ) : haveLocally ? (
           <span className="room-status seeding" title={t('rooms.haveLocal')}><Icon name="check-circle" size={16} /></span>
-        ) : phase === 'error' ? (
-          <span className="room-status error" title={errorText}><Icon name="alert-circle" size={16} /></span>
+        ) : phase === 'error' || scanReview ? (
+          <span className="room-status error" title={errorText ?? phaseText}><Icon name="alert-circle" size={16} /></span>
         ) : transfer.busy ? (
           <span className="room-status downloading" title={t(`rooms.transfer.phase.${phase}`)}><Icon name="loader" size={16} /></span>
         ) : canRetryDecrypt ? (

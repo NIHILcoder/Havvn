@@ -13,6 +13,9 @@ import { RoomSyncCatalog } from '../db/room-sync-catalog';
 import { openRoomSyncStore } from '../db/room-sync-store';
 import type { SyncRoomView, SyncFolderChoice, SyncFolderPreview, SyncLocalAction, SyncFilesPage } from '../../shared/room-file-sync-ui';
 import { assertSyncPlainPath } from './room-sync-snapshot';
+import { canManageGuestAccess, guestRoomStamp, type GuestChatIdentity } from './room-guest-access';
+import { chatCanonical, chatContextCanonical } from '../../shared/room-canonicals';
+import { publicRoomName } from '../../shared/profile';
 /**
  * RoomManager — main-process proxy for friend swarms (Phase 3).
  *
@@ -44,7 +47,7 @@ import { parseTrackers } from '../../shared/trackers';
 import { normalizeRoomRate } from '../../shared/room-chat-delivery';
 import { hasRoomMention, parseFileRequest, roomNotifyMode, type RoomNotifyMode } from '../../shared/room-chat-tools';
 import { validChatPins, type RoomChatPins } from '../../shared/room-chat-pins';
-import { generateRoomCode, normalizeCode, codeIsE2E, parseInvite } from './room-crypto';
+import { deriveMemberId, generateRoomCode, normalizeCode, codeIsE2E, parseInvite } from './room-crypto';
 import { classifyMediaKind, isDirectlyPlayable } from '../../shared/media';
 import { listSubtitleTracks, getSubtitleVtt, SubtitleTrackItem } from '../torrent/subtitle-probe';
 import { roomFileStamp } from './room-file-storage';
@@ -71,7 +74,8 @@ const log = logger.child('RoomManager');
 import { customTurnToIce, resolveTrackers } from './ice-servers';
 import { showOsNotification } from '../utils/os-notify';
 
-type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; type: string; roomId?: string; withAudio?: boolean };
+type FileAddProgress = Omit<import('../../shared/room-file-add').RoomFileAddProgress, 'roomId'>;
+type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; type: string; roomId?: string; withAudio?: boolean; onFileProgress?: (progress: FileAddProgress) => void };
 const ENGINE_START_TIMEOUT_MS = 20_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const RECOVERY_DELAYS_MS = [1_000, 3_000, 10_000];
@@ -286,6 +290,12 @@ export class RoomManager {
       this.pending.delete(msg.reqId);
       clearTimeout(p.timer);
       if (msg.ok) p.resolve(msg.data); else p.reject(new Error(msg.error || 'Room error'));
+    });
+    this.onEngine('room-add-files-progress', (_e, msg: FileAddProgress & { reqId: number }) => {
+      const pending = this.pending.get(msg?.reqId);
+      if (!pending?.onFileProgress) return;
+      pending.timer.refresh();
+      pending.onFileProgress({ processed: msg.processed, total: msg.total });
     });
     this.onEngine('room-ready', () => {
       this.ready = true;
@@ -866,7 +876,7 @@ export class RoomManager {
   }
 
   private async call<T = any>(type: string, payload: Record<string, unknown> = {}, timeoutMs = COMMAND_TIMEOUT_MS,
-    options: { guard?: () => void; cancel?: (win: BrowserWindow) => void } = {}): Promise<T> {
+    options: { guard?: () => void; cancel?: (win: BrowserWindow) => void; onFileProgress?: Pending['onFileProgress'] } = {}): Promise<T> {
     const win = await this.ensureWindow();
     options.guard?.();
     const reqId = ++this.reqSeq;
@@ -878,7 +888,8 @@ export class RoomManager {
         try { options.cancel?.(win); } catch { /* still reject if cleanup IPC has closed */ }
         reject(new Error('Room engine did not respond: ' + type));
       }, Math.max(1, timeoutMs));
-      this.pending.set(reqId, { resolve, reject, timer, type, roomId: typeof payload.roomId === 'string' ? payload.roomId : undefined, withAudio: payload.withAudio === true });
+      this.pending.set(reqId, { resolve, reject, timer, type, roomId: typeof payload.roomId === 'string' ? payload.roomId : undefined,
+        withAudio: payload.withAudio === true, onFileProgress: options.onFileProgress });
       try { win.webContents.send('room-cmd', { type, reqId, ...payload }); }
       catch (e) { clearTimeout(timer); this.pending.delete(reqId); reject(e); }
     });
@@ -1508,18 +1519,72 @@ export class RoomManager {
     return this.withChatReceipts(await this.reactivate(persisted));
   }
 
-  async addFiles(roomId: string, paths: string[], opts?: { folderId?: string; folderName?: string }): Promise<RoomState> {
+  guestAccessState(roomId: string): RoomState | null {
+    const room = this.cache.get(roomId) ?? null;
+    if (!this.isRoomAvailable(roomId) || !canManageGuestAccess(room) || room.ownerId !== db.getRoomProfile().memberId) return null;
+    const record = this.roomRecord(roomId);
+    if (record?.ownerId !== room.ownerId || record?.code !== room.code) return null;
+    return room;
+  }
+
+  async guestDownloadPath(roomId: string, fileId: string): Promise<{ filename: string; proof: string }> {
+    const room = this.guestAccessState(roomId);
+    if (!room?.files.some(file => file.fileId === fileId)) throw Error('File unavailable');
+    const epoch = this.roomEpochs.get(roomId) ?? 0;
+    return this.call('verifiedGuestFile', { roomId, fileId, stamp: guestRoomStamp(room) }, 8000, {
+      guard: () => this.assertRoomOperation(roomId, epoch),
+    });
+  }
+
+  async postGuestChat(roomId: string, identity: GuestChatIdentity, text: string, stamp: string): Promise<void> {
+    const epoch = this.roomEpochs.get(roomId) ?? 0;
+    this.assertRoomOperation(roomId, epoch);
+    const room = this.guestAccessState(roomId);
+    if (!room || guestRoomStamp(room) !== stamp || !text.trim() || text.length > 2000 || parseFileRequest(text)) throw Error('Guest chat unavailable');
+    const memberId = deriveMemberId(identity.pub);
+    if (memberId === room.ownerId || room.members.some(member => member.memberId === memberId)) throw Error('Invalid guest identity');
+    const message: RoomChatMessage = { id: crypto.randomBytes(16).toString('hex'), at: Date.now(), memberId,
+      name: publicRoomName('Guest · ' + identity.label, memberId), avatarSeed: memberId, text,
+      pub: identity.pub, chatV: 2, signedTopic: room.topicHash };
+    const key = crypto.createPrivateKey(identity.priv);
+    message.sig = crypto.sign(null, chatCanonical(room.topicHash, message), key).toString('base64');
+    message.contextSig = crypto.sign(null, chatContextCanonical(room.topicHash, message), key).toString('base64');
+    const saved = db.commitRoomChat(roomId, message).message;
+    if (!saved) throw Error('Guest message could not be saved');
+    // The main process has committed it. A transient engine failure must not
+    // induce a duplicate browser retry. The stored line will backfill later.
+    await this.call('guestChat', { roomId, message: saved, stamp }, 10_000, {
+      guard: () => this.assertRoomOperation(roomId, epoch),
+    }).catch(error => log.warn('Guest chat saved for later delivery', { roomId, error: String(error) }));
+  }
+
+  async addFiles(roomId: string, paths: string[], opts?: import('../../shared/room-file-add').RoomFileAddOptions): Promise<import('../../shared/room-file-add').RoomFileAddResult> {
     const persisted = db.getPersistedRoom(roomId);
     if (!persisted) throw new Error('Room not found');
     if (!this.cache.has(roomId) || !this.win || this.win.isDestroyed() || !this.ready) await this.reactivate(persisted);
-    const state = await this.call<RoomState>('addFiles', { roomId, paths, opts }, 10 * 60_000);
+    // Large selections may take longer than ten minutes in total. The
+    // deadline now measures inactivity between individual file results.
+    const { fileAdd, ...state } = await this.call<RoomState & { fileAdd: import('../../shared/room-file-add').RoomFileAddCounts }>(
+      'addFiles', { roomId, paths, opts }, 10 * 60_000, {
+        onFileProgress: progress => {
+          if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+            this.mainWindow.webContents.send('rooms:addFilesProgress', { roomId, ...progress });
+          }
+        },
+      },
+    );
+    if (this.leaving.has(roomId) || !this.roomKnown(roomId)) throw new Error('Room is no longer open');
     state.createdAt = persisted.createdAt;
     this.cache.set(roomId, state);
-    return state;
+    return { state, ...fileAdd };
   }
 
   folderOf(roomId: string): string | null {
     return db.getPersistedRoom(roomId)?.folder ?? null;
+  }
+
+  async browserTracker(roomId: string, tracker: string, turn?: import('../../shared/room-guest-url').BrowserTurn): Promise<string[]> {
+    return this.call<string[]>('browserTracker', { roomId, tracker, turn });
   }
 
   /**
@@ -2329,6 +2394,14 @@ export class RoomManager {
   /** Manual mode: explicitly download one shared file. Returns the fresh state. */
   async fetchFile(roomId: string, fileId: string): Promise<RoomState> {
     return this.call<RoomState>('fetchFile', { roomId, fileId }, 8000);
+  }
+
+  async approveRoomFiles(roomId: string, fileIds: string[]): Promise<RoomState> {
+    return this.call<RoomState>('approveRoomFiles', { roomId, fileIds }, 30_000);
+  }
+
+  async reviewRoomFileScan(roomId: string, fileId: string, allowUnscanned: boolean): Promise<RoomState> {
+    return this.call<RoomState>('reviewRoomFileScan', { roomId, fileId, allowUnscanned }, 8000);
   }
 
   async pauseReceive(roomId: string, fileId: string): Promise<RoomState> {

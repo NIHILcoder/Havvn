@@ -4,12 +4,12 @@
  * Same harness as room-revive.test.ts: REAL room-engine instances with the
  * Electron/WebTorrent/tracker boundaries mocked, wired together in memory.
  *
- *   auto (default) → a peer's share starts downloading by itself;
- *   manual         → the share is listed but nothing fetches until an explicit
- *                    fetchFile; flipping auto back on pulls what's pending.
+ *   Auto-download can pull approved files. Every newly announced version
+ *   needs explicit consent in either mode.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
+import { collectRoomSharePaths } from './room-share-paths';
 import os from 'os';
 import path from 'path';
 
@@ -21,6 +21,7 @@ type EngineCtx = {
 
 const H = vi.hoisted(() => ({
   trackers: [] as any[],   // FakeTracker instances in creation order
+  beforeSeed: undefined as undefined | ((filename: string, options: { getAnnounceOpts(): { numwant: number } }) => Promise<void>),
 }));
 
 // WebTorrent stand-in: infoHash comes from real single-file torrent metadata, so the fileId
@@ -53,13 +54,15 @@ vi.mock('webtorrent', async () => {
       this.handlers[ev] = (this.handlers[ev] ?? []).filter((f) => f !== fn);
     }
     seed(p: string, opts: any, cb: (t: any) => void): void {
-      createTorrent(p, { name: opts.name, announce: [] }, (error, bytes) => {
+      const hash = () => createTorrent(p, { name: opts.name, announce: [] }, (error, bytes) => {
         if (error) throw error;
         const raw = Buffer.from(bytes!), meta = parseTorrent(raw);
         const t = this.torrents.get(meta.infoHash) ?? new FakeTorrent(meta.infoHash, meta.length, true);
         t.torrentFile = raw;
         this.torrents.set(meta.infoHash, t); cb(t);
       });
+      if (H.beforeSeed) void H.beforeSeed(p, opts).then(hash, error => { for (const listener of this.handlers.error || []) listener(error); });
+      else hash();
     }
     add(source: string | Buffer, _opts: any, cb: (t: any) => void): FakeTorrent {
       const meta = parseTorrent(source);
@@ -73,6 +76,7 @@ vi.mock('webtorrent', async () => {
       return (infoHash && this.torrents.get(infoHash)) || null;
     }
     remove(t: FakeTorrent, done?: () => void): void { this.torrents.delete(t.infoHash); done?.(); }
+    destroy(done?: () => void): void { this.torrents.clear(); done?.(); }
   }
   return { default: FakeWebTorrent };
 });
@@ -125,14 +129,14 @@ const flush = async (rounds = 25): Promise<void> => {
 type Engine = EngineCtx & { tracker?: any };
 
 let reqSeq = 2000;
-async function cmd<T = any>(inst: Engine, msg: Record<string, unknown>): Promise<T> {
+async function cmd<T = any>(inst: Engine, msg: Record<string, unknown>, timeout = 2000): Promise<T> {
   const reqId = ++reqSeq;
   inst.listeners['room-cmd'](null, { reqId, ...msg });
   const res = await vi.waitFor(() => {
     const response = inst.sent.filter((s) => s.channel === 'room-res').map((s) => s.payload).find((p) => p?.reqId === reqId);
     if (!response) throw new Error('engine sent no response');
     return response;
-  }, { timeout: 2000, interval: 10 });
+  }, { timeout, interval: 10 });
   if (!res.ok) throw new Error(res.error);
   return res.data as T;
 }
@@ -184,7 +188,7 @@ describe('room auto-download toggle', () => {
   let A: Engine;
   let fileId: string;
 
-  it('auto (default): a peer share starts downloading by itself', async () => {
+  it('requires approval for a new peer share with auto-download enabled', async () => {
     A = await makeEngine();
     const B = await makeEngine();
     await cmd(A, joinPayload('A', path.join(dir, 'a')));
@@ -200,7 +204,7 @@ describe('room auto-download toggle', () => {
     const stateB = await cmd(B, { type: 'snapshot', roomId: ROOM_ID });
     expect(stateB.autoFetch).toBe(true);
     expect(stateB.files.map((f: any) => f.fileId)).toEqual([fileId]);
-    expect(stateB.transfers[fileId]?.status).toBe('downloading'); // fetch started on its own
+    expect(stateB.transfers[fileId]?.phase).toBe('awaiting-approval');
   });
 
   it('manual: the share is listed but nothing fetches', async () => {
@@ -213,7 +217,7 @@ describe('room auto-download toggle', () => {
     const stateC = await cmd(C, { type: 'snapshot', roomId: ROOM_ID });
     expect(stateC.autoFetch).toBe(false);
     expect(stateC.files.map((f: any) => f.fileId)).toEqual([fileId]); // visible…
-    expect(stateC.transfers[fileId]).toBeUndefined();                 // …but not fetching
+    expect(stateC.transfers[fileId]?.phase).toBe('awaiting-approval');
 
     // An explicit fetch pulls exactly that file.
     const fetched = await cmd(C, { type: 'fetchFile', roomId: ROOM_ID, fileId });
@@ -222,7 +226,7 @@ describe('room auto-download toggle', () => {
     expect((await cmd(C, { type: 'snapshot', roomId: ROOM_ID })).transfers[fileId]?.status).toBe('downloading');
   });
 
-  it('flipping auto back on pulls everything left unfetched', async () => {
+  it('keeps new files gated when auto-download is enabled later and accepts only explicit IDs', async () => {
     const D = await makeEngine();
     await cmd(D, joinPayload('D', path.join(dir, 'd'), false));
     D.tracker = H.trackers[H.trackers.length - 1];
@@ -230,12 +234,17 @@ describe('room auto-download toggle', () => {
     await flush();
 
     let stateD = await cmd(D, { type: 'snapshot', roomId: ROOM_ID });
-    expect(stateD.transfers[fileId]).toBeUndefined(); // manual — untouched
+    expect(stateD.transfers[fileId]?.phase).toBe('awaiting-approval');
 
     await cmd(D, { type: 'setAutoFetch', roomId: ROOM_ID, autoFetch: true });
     stateD = await cmd(D, { type: 'snapshot', roomId: ROOM_ID });
     expect(stateD.autoFetch).toBe(true);
-    expect(stateD.transfers[fileId]?.status).toBe('downloading'); // pending share pulled
+    expect(stateD.transfers[fileId]?.phase).toBe('awaiting-approval');
+    await cmd(D, { type: 'approveRoomFiles', roomId: ROOM_ID, fileIds: ['not-present'] });
+    expect((await cmd(D, { type: 'snapshot', roomId: ROOM_ID })).transfers[fileId]?.phase).toBe('awaiting-approval');
+    await cmd(D, { type: 'approveRoomFiles', roomId: ROOM_ID, fileIds: [fileId, fileId] });
+    await flush();
+    expect((await cmd(D, { type: 'snapshot', roomId: ROOM_ID })).transfers[fileId]?.status).toBe('downloading');
   });
 
   it('fetchFile on an unknown file fails loudly', async () => {
@@ -243,3 +252,66 @@ describe('room auto-download toggle', () => {
       .rejects.toThrow(/not found/i);
   });
 });
+
+it('adds all 117 files of a nested folder in one operation and reports a file that vanished after selection', async () => {
+  const root = path.join(dir, 'bulk');
+  const nested = path.join(root, 'nested');
+  fs.mkdirSync(nested, { recursive: true });
+  for (let i = 0; i < 117; i++) {
+    fs.writeFileSync(path.join(i % 2 ? nested : root, `file-${i}.txt`), `file number ${i}`);
+  }
+  const paths = await collectRoomSharePaths([root, nested]);
+  expect(paths).toHaveLength(117);
+  const sender = await makeEngine();
+  await cmd(sender, joinPayload('Bulk', path.join(dir, 'a'), false));
+  try {
+    const result = await cmd(sender, { type: 'addFiles', roomId: ROOM_ID, paths: [...paths, path.join(root, 'gone.txt')] }, 10_000);
+    expect(result.fileAdd).toEqual({ added: 117, failed: 1 });
+    expect(result.files).toHaveLength(117);
+    const progress = sender.sent.filter(event => event.channel === 'room-add-files-progress').map(event => event.payload.processed);
+    expect(progress).toEqual(Array.from({ length: 119 }, (_, index) => index));
+  } finally {
+    await cmd(sender, { type: 'leave', roomId: ROOM_ID });
+  }
+}, 15_000);
+
+it('prepares one encrypted successor while publishing and advertises all seeds passively', async () => {
+  const root = path.join(dir, 'staging-fixture'), cacheDir = path.join(root, 'cache');
+  fs.mkdirSync(root, { recursive: true });
+  const paths = ['first.bin', 'second.bin', 'third.bin', 'other.bin'].map((name, index) => {
+    const file = path.join(root, name); fs.writeFileSync(file, Buffer.alloc(64 * 1024, index)); return file;
+  });
+  const sender = await makeEngine();
+  const join = joinPayload('A', path.join(root, 'downloads'), false);
+  await cmd(sender, { ...join, payload: { ...join.payload, e2e: true, cacheDir, secret: 'a'.repeat(64) } });
+  let observedCache: string[] = [];
+  const offers: number[] = [];
+  let announceFirst!: () => void;
+  const firstSeed = new Promise<void>(resolve => { announceFirst = resolve; });
+  H.beforeSeed = async (filename, options) => {
+    offers.push(options.getAnnounceOpts().numwant);
+    if (path.basename(filename) !== 'first.bin.enc') return;
+    announceFirst();
+    for (let attempt = 0; attempt < 50; attempt++) {
+      observedCache = fs.readdirSync(cacheDir).flatMap(entry => fs.readdirSync(path.join(cacheDir, entry)));
+      if (observedCache.includes('second.bin.enc')) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  try {
+    const first = cmd(sender, { type: 'addFiles', roomId: ROOM_ID, paths: paths.slice(0, 3) }, 4000);
+    await firstSeed;
+    await expect(cmd(sender, { type: 'addFiles', roomId: ROOM_ID, paths: paths.slice(3) })).rejects.toThrow('already being added');
+    const batch = await first;
+    const single = await cmd(sender, { type: 'addFiles', roomId: ROOM_ID, paths: paths.slice(3) }, 4000);
+    expect(observedCache.sort()).toEqual(['first.bin.enc', 'second.bin.enc']);
+    expect(batch.fileAdd).toEqual({ added: 3, failed: 0 });
+    expect(single.fileAdd).toEqual({ added: 1, failed: 0 });
+    expect(offers).toEqual([0, 0, 0, 0]);
+    expect(sender.sent.filter(event => event.channel === 'room-manifest-add').map(event => event.payload.file.name))
+      .toEqual(paths.map(filename => path.basename(filename)));
+  } finally {
+    H.beforeSeed = undefined;
+    await cmd(sender, { type: 'leave', roomId: ROOM_ID });
+  }
+}, 10_000);

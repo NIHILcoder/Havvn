@@ -4,13 +4,20 @@ import os from 'os';
 import path from 'path';
 import createTorrent from 'create-torrent';
 import type { PersistedRoomFile } from '../../shared/types';
+import type { RoomFileScanResult } from './room-file-safety';
 
-const H = vi.hoisted(() => ({ clients: [] as any[], stores: 0, puts: 0 }));
+const H = vi.hoisted(() => ({ clients: [] as any[], stores: 0, puts: 0, scan: 'clean' as RoomFileScanResult }));
+vi.mock('./room-file-safety', async importOriginal => ({
+  ...await importOriginal<typeof import('./room-file-safety')>(),
+  scanRoomIncomingFile: async () => H.scan,
+}));
 vi.mock('webtorrent', async () => {
   const { default: parse } = await import('parse-torrent');
   class Torrent {
     handlers = new Map<string, Array<(...args: any[]) => void>>();
     done = false; progress = 0; destroyed = false; torrentFile?: Buffer;
+    numPeers = 0;
+    discovery = { tracker: { update: vi.fn() } };
     constructor(public infoHash: string, public opts: any, public ready: (t: Torrent) => void) {}
     on(event: string, fn: (...args: any[]) => void) { this.handlers.set(event, [...(this.handlers.get(event) || []), fn]); return this; }
     once(event: string, fn: (...args: any[]) => void) { return this.on(event, fn); }
@@ -43,6 +50,7 @@ vi.mock('fs-chunk-store', () => ({ default: class {
 } }));
 
 let dir: string, listener: (e: unknown, msg: any) => Promise<void>, responses: any[], sequence = 0;
+let writes: PersistedRoomFile[];
 let files: PersistedRoomFile[], metadata: Buffer[];
 const contents = ['one', 'two', 'three', 'four'];
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -62,22 +70,34 @@ async function join(roomId: string, manifest: PersistedRoomFile[], autoFetch = t
 }
 const snapshot = (roomId: string) => cmd('snapshot', { roomId });
 const clients = () => (globalThis as any).__clients as Map<string, any>;
+const waitForTorrent = (roomId: string, fileId: string) => vi.waitFor(async () => {
+  const torrent = clients().get(roomId)?.get(fileId);
+  if (!torrent) {
+    const transfer = (await snapshot(roomId)).transfers[fileId];
+    throw Error(transfer?.error?.message ?? `Torrent pending in phase ${transfer?.phase}`);
+  }
+  return torrent;
+}, { timeout: 3000 });
 
 beforeEach(async () => {
   (globalThis as any).window = globalThis;
-  H.clients.length = 0; H.stores = 0; H.puts = 0; responses = []; vi.resetModules();
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'havvn-receive-test-'));
+  H.clients.length = 0; H.stores = 0; H.puts = 0; H.scan = 'clean'; responses = []; writes = []; vi.resetModules();
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hv-rx-'));
   metadata = []; files = [];
   for (let i = 0; i < contents.length; i++) {
     const name = `file-${i}.txt`, source = path.join(dir, name); fs.writeFileSync(source, contents[i]);
     const raw = await new Promise<Buffer>((resolve, reject) => createTorrent(source, { name, announce: [] }, (err, bytes) => err ? reject(err) : resolve(Buffer.from(bytes!))));
     const { default: parse } = await import('parse-torrent'); const meta = parse(raw);
     metadata.push(raw); files.push({ fileId: meta.infoHash, infoHash: meta.infoHash, name, size: contents[i].length,
-      magnetURI: `magnet:?xt=urn:btih:${meta.infoHash}`, addedBy: 'peer', addedByName: 'peer', addedAt: 1 });
+      magnetURI: `magnet:?xt=urn:btih:${meta.infoHash}`, addedBy: 'peer', addedByName: 'peer', addedAt: 1, receiveApproved: true });
   }
   vi.doMock('electron', () => ({ ipcRenderer: {
     on: (channel: string, fn: any) => { if (channel === 'room-cmd') listener = fn; },
-    send: (channel: string, data: any) => { if (channel === 'room-res') responses.push(data); },
+    send: (channel: string, data: any) => {
+      if (channel === 'room-res') responses.push(data);
+      if (channel === 'room-manifest-add') writes.push(structuredClone(data.file));
+      if (channel === 'room-manifest-batch') writes.push(...structuredClone(data.files));
+    },
   } }));
   await import('./room-engine');
 });
@@ -88,6 +108,131 @@ afterEach(async () => {
 });
 
 describe('room engine receive resources', () => {
+  it('approves only the selected versions and leaves the others gated after restart', async () => {
+    const roomId = 'approval', manifest = files.slice(0, 2).map(file => ({ ...file, receiveApproved: undefined }));
+    const [approved, held] = manifest;
+    await join(roomId, manifest);
+    expect(clients().has(roomId)).toBe(false);
+    await cmd('approveRoomFiles', { roomId, fileIds: [approved.fileId, 'stale-id'] });
+    await waitForTorrent(roomId, approved.fileId);
+    expect(clients().get(roomId).get(held.fileId)).toBeUndefined();
+    const persisted = writes.findLast(file => file.fileId === approved.fileId)!;
+    expect(persisted.receiveApproved).toBe(true);
+    expect(persisted.receiveRequested).toBe(true);
+    await cmd('leave', { roomId });
+    await join(roomId, [persisted, held]);
+    await waitForTorrent(roomId, approved.fileId);
+    expect((await snapshot(roomId)).transfers[held.fileId].phase).toBe('awaiting-approval');
+  });
+
+  it('keeps an antivirus rejection blocked even when the scanner goes offline', async () => {
+    const roomId = 'scan-blocked', fileId = files[0].fileId;
+    H.scan = 'blocked';
+    await join(roomId, [files[0]]);
+    (await waitForTorrent(roomId, fileId)).complete(metadata[0], contents[0]);
+    await vi.waitFor(async () => expect((await snapshot(roomId)).transfers[fileId].phase).toBe('scan-blocked'));
+    await expect(cmd('verifiedFile', { roomId, fileId })).rejects.toThrow(/verified/i);
+    await expect(cmd('reviewRoomFileScan', { roomId, fileId, allowUnscanned: true })).rejects.toThrow(/not cleared/i);
+    const persisted = writes.findLast(file => file.fileId === fileId)!;
+    expect(persisted.scanBlocked).toBe(true);
+    await cmd('leave', { roomId });
+    H.scan = 'unavailable';
+    await join(roomId, [persisted]);
+    const reopened = await waitForTorrent(roomId, fileId);
+    reopened.complete(metadata[0], contents[0]);
+    await vi.waitFor(async () => expect((await snapshot(roomId)).transfers[fileId].phase).toBe('scan-blocked'));
+    H.scan = 'clean';
+    await cmd('reviewRoomFileScan', { roomId, fileId, allowUnscanned: false });
+    await vi.waitFor(async () => expect((await snapshot(roomId)).transfers[fileId].haveLocally).toBe(true));
+  });
+
+  it('requires a separate per-file decision when a scanner is unavailable', async () => {
+    const roomId = 'scanner-missing', fileId = files[0].fileId;
+    H.scan = 'unavailable';
+    await join(roomId, [files[0]]);
+    (await waitForTorrent(roomId, fileId)).complete(metadata[0], contents[0]);
+    await vi.waitFor(async () => expect((await snapshot(roomId)).transfers[fileId].phase).toBe('scan-unavailable'));
+    await cmd('approveRoomFiles', { roomId, fileIds: [fileId] });
+    await expect(cmd('verifiedFile', { roomId, fileId })).rejects.toThrow(/verified/i);
+    await cmd('reviewRoomFileScan', { roomId, fileId, allowUnscanned: true });
+    await vi.waitFor(async () => expect((await snapshot(roomId)).transfers[fileId].haveLocally).toBe(true));
+  });
+
+  it('does not re-download a rejected copy missing from disk', async () => {
+    const roomId = 'rejected', fileId = files[0].fileId;
+    await join(roomId, [{ ...files[0], scanBlocked: true, localPath: path.join(dir, 'missing.txt') }]);
+    await cmd('fetchFile', { roomId, fileId });
+    await cmd('approveRoomFiles', { roomId, fileIds: [fileId] });
+    await settle();
+    expect((await snapshot(roomId)).transfers[fileId].phase).toBe('scan-blocked');
+    expect(clients().get(roomId)?.get(fileId)).toBeUndefined();
+  });
+
+  it.each(['access', 'missing file', 'integrity'])('waits for an explicit retry after a local %s error and restart', async kind => {
+    const roomId = 'fs-err', fileId = files[0].fileId;
+    await join(roomId, [files[0]], false);
+    await cmd('fetchFile', { roomId, fileId });
+    const torrent = await waitForTorrent(roomId, fileId);
+    if (kind !== 'integrity') {
+      torrent.emit('error', Object.assign(new Error('Error opening managed download'), {
+        code: kind === 'missing file' ? 'ENOENT' : process.platform === 'win32' ? 'UNKNOWN' : 'EACCES',
+        syscall: 'open', path: path.join(torrent.opts.path, files[0].name),
+      }));
+    } else {
+      torrent.complete(metadata[0], 'bad');
+    }
+    await vi.waitFor(async () => expect((await snapshot(roomId)).transfers[fileId].phase).toBe('error'));
+    if (kind === 'access') expect((await snapshot(roomId)).transfers[fileId].error.code).toBe('permission');
+    if (kind === 'missing file') expect((await snapshot(roomId)).transfers[fileId].error.code).toBe('missing-file');
+    const persisted = writes.findLast(file => file.fileId === fileId)!;
+    expect(persisted.receivePaused).toBe(true);
+    expect(persisted.receiveRequested).toBeUndefined();
+    await cmd('leave', { roomId });
+    await join(roomId, [persisted]); await settle();
+    expect((await snapshot(roomId)).transfers[fileId]).toMatchObject({ phase: 'error', receivePaused: true });
+    expect(clients().get(roomId)?.get(fileId)).toBeUndefined();
+    await cmd('fetchFile', { roomId, fileId });
+    await waitForTorrent(roomId, fileId);
+  });
+  it('restores a manually started receive with auto-fetch off and rehashes its retained slot', async () => {
+    const id = files[0].fileId;
+    await join('resume', [files[0]], false);
+    expect(clients().has('resume')).toBe(false);
+    await cmd('fetchFile', { roomId: 'resume', fileId: id }); await settle();
+    const first = clients().get('resume').get(id);
+    new first.opts.store(16384, { torrent: { torrentFile: metadata[0] } });
+    const saved = writes.at(-1)!;
+    expect(saved).toMatchObject({ receiveRequested: true, partialDownload: true, torrentFile: metadata[0].toString('base64') });
+    fs.writeFileSync(saved.localPath!, 'on');
+    await cmd('leave', { roomId: 'resume' });
+    await join('resume', [saved], false); await settle();
+    const restarted = clients().get('resume').get(id);
+    expect(restarted.opts).toMatchObject({ path: path.dirname(saved.localPath!), skipVerify: false });
+    expect(restarted.opts.getAnnounceOpts()).toEqual({ numwant: 2 });
+    expect(fs.readFileSync(saved.localPath!, 'utf8')).toBe('on');
+    await cmd('pauseReceive', { roomId: 'resume', fileId: id });
+    const paused = writes.at(-1)!;
+    expect(paused.receiveRequested).toBeUndefined();
+    await cmd('leave', { roomId: 'resume' });
+    await join('resume', [paused], false); await settle();
+    expect(clients().has('resume')).toBe(false);
+    expect((await snapshot('resume')).transfers[id].phase).toBe('paused');
+  });
+
+  it('allocates a fresh receive slot when a retained path has become a hard link', async () => {
+    const id = files[0].fileId;
+    await join('link', [files[0]]); await settle();
+    const saved = writes.at(-1)!;
+    const external = path.join(dir, 'unrelated.txt');
+    fs.writeFileSync(external, 'unchanged');
+    fs.linkSync(external, saved.localPath!);
+    await cmd('leave', { roomId: 'link' });
+    await join('link', [saved]); await settle();
+    const restarted = clients().get('link').get(id);
+    expect(restarted.opts.path).not.toBe(path.dirname(saved.localPath!));
+    expect(fs.readFileSync(external, 'utf8')).toBe('unchanged');
+  });
+
   it('shares two live slots across rooms, advances after errors and prioritizes waiting work', async () => {
     await join('a', files.slice(0, 2)); await join('b', files.slice(2)); await settle();
     expect(clients().get('a').torrents.size).toBe(2); expect(clients().has('b')).toBe(false);
@@ -101,6 +246,31 @@ describe('room engine receive resources', () => {
     expect((await snapshot('a')).transfers[files[0].fileId].phase).toBe('error');
     await cmd('fetchFile', { roomId: 'a', fileId: files[0].fileId }); await settle();
     expect((await snapshot('a')).transfers[files[0].fileId].queuePosition).toBe(2);
+  });
+
+  it('retries tracker discovery on the same receive and stops retrying after pause', async () => {
+    const roomId = 'discovery';
+    const id = files[0].fileId;
+    await join(roomId, [files[0]]);
+    const torrent = await waitForTorrent(roomId, id);
+    const { update } = torrent.discovery.tracker;
+
+    torrent.emit('noPeers', 'dht');
+    torrent.numPeers = 1;
+    torrent.emit('noPeers', 'tracker');
+    expect(update).not.toHaveBeenCalled();
+
+    torrent.numPeers = 0;
+    for (let i = 0; i < 3; i++) torrent.emit('noPeers', 'tracker');
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(clients().get(roomId).get(id)).toBe(torrent);
+
+    torrent.emit('download');
+    torrent.emit('noPeers', 'tracker');
+    expect(update).toHaveBeenCalledTimes(3);
+    await cmd('pauseReceive', { roomId, fileId: id });
+    torrent.emit('noPeers', 'tracker');
+    expect(update).toHaveBeenCalledTimes(3);
   });
   it('holds a slot through content verification and releases it after completion', async () => {
     await join('a', files.slice(0, 3)); await settle();

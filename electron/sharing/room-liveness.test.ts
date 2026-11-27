@@ -27,6 +27,8 @@ const H = vi.hoisted(() => ({
   clients: [] as any[],    // FakeWebTorrent instances in creation order
 }));
 
+vi.mock('./room-file-safety', async original => ({ ...await original<typeof import('./room-file-safety')>(), scanRoomIncomingFile: async () => 'clean' }));
+
 // WebTorrent stand-in: infoHash comes from real torrent metadata (deterministic
 // fileId); downloads never complete on their own — the test drives progress by
 // mutating torrent.progress and emitting 'download' / 'done'.
@@ -300,6 +302,8 @@ describe('room liveness: file reactions, typing, coarse progress', () => {
   });
 
   it("coarse progress gossips only on 10% steps and yields to 'have' on completion", async () => {
+    await cmd(B, { type: 'fetchFile', roomId: ROOM_ID, fileId });
+    await flush();
     // B's client is the one still downloading the file (A's seeds it, done).
     const cB = H.clients.find((c) => c.torrents.get(fileId)?.done === false);
     expect(cB).toBeTruthy();
@@ -309,11 +313,15 @@ describe('room liveness: file reactions, typing, coarse progress', () => {
     t.progress = 0.05; t.emit('download'); await flush();  // below the first step — silent
     t.progress = 0.34; t.emit('download'); await flush();  // crosses 30
     t.progress = 0.38; t.emit('download'); await flush();  // same step — silent
-    t.progress = 0.71; t.emit('download'); await flush();  // crosses 70
+    t.progress = 0.71; t.downloadSpeed = 1024; t.emit('download'); await flush();  // crosses 70
 
     const progs = sentMsgs(pB, 'prog').slice(before);
     expect(progs.map((m) => m.pct)).toEqual([30, 70]);
     expect((await snapshot(A)).memberProg['B'][fileId]).toBe(70);
+    expect((await snapshot(B)).transfers[fileId].downSpeed).toBe(1024);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_001);
+    try { expect((await snapshot(B)).transfers[fileId].downSpeed).toBe(0); }
+    finally { clock.mockRestore(); }
 
     // Completion rides the normal 'have': the coarse entry disappears (100 is
     // implicit in the member's have list).

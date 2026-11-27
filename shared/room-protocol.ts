@@ -19,7 +19,7 @@ export const ROOM_MEMBER_LIMIT = 256;
 export const ROOM_WIRE_LIMIT = 64;
 export const ROOM_IDENTITY_LIMIT = 2048;
 export const ROOM_RELAY_TYPES = new Set([SERVER_PREPARATION_CAPABILITY, DOCUMENT_CAPABILITY, 'file-sync-v1', 'file-sync-v2', 'file-sync-v3', 'file-sync-v4', 'file-sync-v5', 'file-sync-v6', 'file-sync-history-v1', 'hello', 'ping', 'add', 'have', 'del', 'chat', 'chat-edit',
-  'e2e-keys', 'e2e-key-request', 'sync-v2', 'watch-policy-v1', 'bye', 'typing', 'react-file', 'prog', 'folder', 'assign', 'rename', 'topic',
+  'e2e-keys', 'e2e-key-request', 'sync-v2', 'watch-policy-v1', 'typing', 'react-file', 'prog', 'folder', 'assign', 'rename', 'topic',
   'react-chat', 'chat-pins-v1', 'voice-state', 'voice-signal', 'voice-share', 'profile', 'transfer',
   'lan-genesis', 'lan-state', 'lan-signal', 'lan-admit', 'lan-evict', 'lan-reach', 'srv-mirror', 'srv-cmd', 'srv-cmd-v2', 'srv-result-v2']);
 const TYPES = new Set([...ROOM_RELAY_TYPES, 'sync', 'chat-log', 'rekey', 'kicked']);
@@ -106,7 +106,7 @@ export function validateGossip(value: unknown): GossipMessage | null {
       case 'watch-policy-v1': ok = validWatchPolicy(m); break;
       case 'sync': return null; // Unsigned legacy playback must never control a v2 viewer.
       case 'have': ok = str(m.memberId) && str(m.fileId); break;
-      case 'bye': case 'typing': ok = str(m.memberId); break;
+      case 'typing': ok = str(m.memberId); break;
       case 'prog': ok = str(m.memberId) && str(m.fileId) && num(m.pct) && m.pct <= 100; break;
       case 'react-file': case 'react-chat': ok = str(m.memberId) && str(m.t === 'react-file' ? m.fileId : m.msgId)
         && (m.t === 'react-chat' ? [...CHAT_REACT_EMOJIS] : ['🔥', '👍', '❤️', '😂']).includes(m.emoji) && bool(m.on); break;

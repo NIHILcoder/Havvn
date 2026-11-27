@@ -47,6 +47,7 @@ function fixture() {
     PendingServerCommands, ROOM_FILE_LIMIT, ROOM_FOLDER_LIMIT, ROOM_FOLDER_TOMB_LIMIT, ROOM_IDENTITY_LIMIT, resetHelloSync: vi.fn(), ROOM_BAN_LIMIT, refreshChatPins: () => {}, adoptChatPins: () => false, mintBanState: vi.fn(), adoptBanState: vi.fn(), requestKeyPages: vi.fn(), mergeContentKeys, completeContentKeys, rooms, clients, pendingScreenEpochs, joinNetworkEpoch: 0, netSuspended: false,
     fs: { mkdirSync: vi.fn(), readdirSync: () => [] }, path: { join: (...parts: string[]) => parts.join('/') },
     setTimeout, clearTimeout, setInterval, clearInterval, Date,
+    roomSeedControllers: new WeakMap(), roomSeedTasks: new WeakMap(), roomUpdateTransports: new WeakMap(),
     TrackerClient: class extends EventEmitter {
       stop = stopped; destroy = vi.fn();
       constructor() { super(); trackers.push(this); }

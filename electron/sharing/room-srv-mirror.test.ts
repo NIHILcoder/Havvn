@@ -304,14 +304,13 @@ describe('srv-mirror: several members can host at once', () => {
     expect(instanceIdsFrom(mirrorsIn(C))).toEqual(['a-survival']);
   });
 
-  it('drops the mirror of a member who has left', async () => {
-    // Presence is the expiry, not a clock: an idle host publishes only when
-    // something changes, so a TTL would hide a perfectly good stopped server.
-    // A member who is gone, on the other hand, cannot be reached at all.
+  it('keeps the mirror until the host stops appearing in room presence', async () => {
     viewer.send(encrypt(KEY, { t: 'bye', memberId: idFor('A'), _g: crypto.randomBytes(6).toString('hex'), _t: 4 }));
+    await flush(40);
+    expect(instanceIdsFrom(mirrorsIn(C))).toEqual(['a-survival']);
 
-    await seesInstances([]);
-    // Nothing left to carry: the key is omitted rather than sent as an empty list.
-    expect(state(C).srvMirrors).toBeUndefined();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 46_000);
+    try { expect((await cmd(C, { type: 'snapshot', roomId: ROOM_ID })).srvMirrors).toBeUndefined(); }
+    finally { clock.mockRestore(); }
   });
 });

@@ -562,6 +562,32 @@ describe('chat backfill: messages said while offline arrive on reconnect', () =>
     expect((await cmd(B, cp('CB'))).chat).toHaveLength(151);
   }, 30000);
 
+  it('forwards a restricted guest message from the owner and rejects member or stale submissions', async () => {
+    const a = await makeEngine();
+    const state = await cmd(a, cp('CA'));
+    a.tracker = H.trackers.at(-1);
+    const b = await makeEngine();
+    await cmd(b, cp('CB'));
+    b.tracker = H.trackers.at(-1);
+    const [left, right] = connect(a, b);
+    const guest = keysFor('limited-guest');
+    const message = { id: '2'.repeat(32), at: Date.now(), name: 'Guest · Reader', avatarSeed: 'guest',
+      memberId: guest.memberId, text: 'guest message', pub: guest.pub, chatV: 2 };
+    const signed = { ...message,
+      sig: crypto.sign(null, chatCanonical(state.topicHash, message), guest.priv).toString('base64'),
+      contextSig: crypto.sign(null, chatContextCanonical(state.topicHash, message), guest.priv).toString('base64') };
+    const command = { type: 'guestChat', roomId: ROOMC, message: signed, stamp: JSON.stringify([state.ownerId, state.topicHash]) };
+    try {
+      await expect(cmd(b, command)).rejects.toThrow('Guest chat unavailable');
+      await expect(cmd(a, { ...command, stamp: 'stale' })).rejects.toThrow('Guest chat unavailable');
+      await expect(cmd(a, { ...command, message: { ...signed, memberId: state.ownerId } })).rejects.toThrow('Guest chat unavailable');
+      await cmd(a, command);
+      await vi.waitFor(async () => expect((await cmd(b, cp('CB'))).chat).toContainEqual(expect.objectContaining({
+        text: message.text, memberId: guest.memberId,
+      })), { timeout: 5000 });
+    } finally { left.destroy(); right.destroy(); }
+  }, 30000);
+
   it('exchanges signed replies and history with the actual browser guest mesh', async () => {
     const A = await makeEngine(); await cmd(A, cp('CA')); A.tracker = H.trackers.at(-1);
     for (let i = 0; i < 150; i++) await cmd(A, { type: 'chat', roomId: ROOMC, payload: { text: 'desktop ' + i, id: i.toString(16).padStart(32, '0') } });

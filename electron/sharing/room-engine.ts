@@ -3,6 +3,9 @@ import { RoomBlobTransport } from './room-blob-transport';
 import { validSyncWireBody, validSyncWireVersion, syncHistoryBody, syncWireCanonical, syncFrameVersion, FILE_SYNC_CAPABILITIES, type SyncWireMessage } from '../../shared/room-file-sync-protocol';
 import { IdleClientReaper } from './idle-client';
 import { RoomStateEncoder } from '../../shared/room-state-ipc';
+import type { RoomFileAddCounts, RoomFileAddOptions, RoomFileAddProgress } from '../../shared/room-file-add';
+import { readRoomFileUpdate, ROOM_UPDATE_METADATA_CHARS, type RoomFileUpdate } from '../../shared/room-file-update';
+import { applyRoomUpdatePatch, writeRoomUpdatePatch } from './room-update-patch';
 import { PendingServerCommands, validCommandRequest, commandCanonical, commandReplyCanonical, type ServerCommandRequest, type ServerCommandReply } from '../../shared/server-command';
 import { historyDays, retainLocalHistory } from '../../shared/room-local-data';
 import { managedCopy, deleteManagedCopy, roomTreeBytes, type RoomCopy } from './room-copy-storage';
@@ -53,11 +56,13 @@ import { chatContextCanonical, voiceStateV2Canonical } from '../../shared/room-c
 import { ROOM_CHAT_LIMIT, chatEnvelope, chatBackfillPages, retainRoomChat, upgradeChat, validChatTime } from '../../shared/room-chat-history';
 import fs from 'fs';
 import path from 'path';
+import { pipeline } from 'node:stream/promises';
+import parseTorrent, { toTorrentFile } from 'parse-torrent';
 import type WebTorrentType from 'webtorrent';
 import { createTorrentStreamServer } from '../torrent/stream-server';
 let WebTorrent: typeof WebTorrentType;
 import { deriveKey, topicHash, rendezvousId, randomPeerId, encrypt, decrypt, generateRoomCode, codeIsE2E, deriveMemberId, buildInvite } from './room-crypto';
-import { encryptFile, decryptFile, generateRoomSecret } from './room-e2e';
+import { encryptFile, decryptFile, generateRoomSecret, readRoomCipherIv, rebuildRoomCiphertext } from './room-e2e';
 import { DOCUMENT_CAPABILITY, validDocumentWireBody, documentWireCanonical, type DocumentWireMessage } from '../../shared/room-documents';
 import { SERVER_PREPARATION_CAPABILITY, ServerPreparationBook, validServerPreparationInput, serverPreparationBasis, serverPreparationCanonical, type ServerPreparationWire } from '../../shared/server-readiness';
 import { validateGossip, RoomIngressBudget, ROOM_MEMBER_LIMIT, ROOM_IDENTITY_LIMIT, ROOM_RELAY_TYPES, ROOM_WIRE_LIMIT } from '../../shared/room-protocol';
@@ -65,7 +70,8 @@ import { gossipProofs, currentHelloProofs } from '../../shared/room-message-auth
 import { WatchSender, WatchReceiver, watchCanonical, watchHostCanonical, type WatchMessage } from '../../shared/room-watch-sync';
 import { RoomReceiveQueue } from './room-receive-queue';
 import { RoomDiskBudget } from './room-disk-budget';
-import { roomDiskName, newRoomFilePath, isManagedRoomPath, roomTorrentMetadata, verifyRoomFile, migrateRoomFile, roomFileStamp, matchingRoomPlaintext } from './room-file-storage';
+import { gateRoomFileUploads, scanRoomIncomingFile } from './room-file-safety';
+import { roomDiskName, newRoomFilePath, isManagedRoomPath, isWritableRoomPartial, roomTorrentMetadata, verifyRoomFile, migrateRoomFile, roomFileStamp, roomFileStatStamp, matchingRoomPlaintext } from './room-file-storage';
 import { RoomFile, RoomFileError, RoomFolder, RoomMember, RoomState, RoomTransfer, PersistedRoomFile, RoomEvent, RoomChatMessage, RoomChatAck, VoiceSettings, VoiceDeviceInfo } from '../../shared/types';
 import { mergeFolderUpsert, applyFolderDelete, applyAssignment, sanitizeFolderIcon, wantAutoFetch } from '../../shared/room-folders';
 import { PROFILE_STATUS_MAX, PROFILE_COLOR_RE, PROFILE_IMG_MAX_CHARS, sanitizeProfileStatus, sanitizeProfileImg, publicRoomName } from '../../shared/profile';
@@ -355,6 +361,8 @@ interface Room {
   peerId: string;
   iceServers: any[];
   trackers: string[];                    // rendezvous trackers this room announces to (settings-resolved)
+  browserTracker?: string;
+  browserTurn?: RTCIceServer;
   tracker: any;
   started: boolean;
   self: { memberId: string; name: string; avatarSeed: string; color: string; status: string; avatarImg: string; pub: string; priv: string };
@@ -499,12 +507,7 @@ function applyResourcePolicy(value: unknown): void {
   for (const r of rooms.values()) r.voice.setScreenBitrate(trafficBudget.getPolicy().screenBitrateKbps);
   pushResourceStates();
 }
-// Watch-while-downloading: WebTorrent's own per-torrent HTTP stream server, one
-// per watched file, keyed `${roomId}:${fileId}`. It serves Range requests over
-// the live torrent — blocking on and prioritizing not-yet-downloaded pieces — so
-// a directly-playable file plays before it finishes. Bound to 127.0.0.1 (no
-// firewall prompt); closed on room teardown. E2E rooms never use it (the swarm
-// carries ciphertext — there is no plaintext to stream until decrypt).
+// Loopback HTTP stream servers for verified plaintext files, one per room and file.
 const streamServers = new Map<string, { server: any; port: number }>();
 // VPN kill-switch: while true, NO room may bring up networking. This is the
 // authoritative gate — the manager's flag is only a fast-fail hint and is
@@ -898,6 +901,7 @@ function buildState(room: Room): RoomState {
     members.push({
       ...m, online, isSelf: false, role: roleOf(m.memberId), muted: room.mutes.has(m.memberId), relayed: online && !directIds.has(m.memberId),
       ...(p ? {
+        profileVerified: true,
         name: p.name || m.name,
         avatarSeed: p.avatarSeed || m.avatarSeed,
         ...(p.color ? { color: p.color } : {}),
@@ -907,8 +911,16 @@ function buildState(room: Room): RoomState {
     });
   }
   const queuedReceives = receiveQueue.positions(room);
+  let deferredPosition = receiveQueue.waitingCount;
+  for (const { room: owner, file } of deferredReceives.values()) {
+    deferredPosition++;
+    if (owner === room) queuedReceives.set(file.fileId, deferredPosition);
+  }
   const transfers: Record<string, RoomTransfer> = {};
-  for (const [k, v] of room.transfers) transfers[k] = { ...v, queuePosition: queuedReceives.get(k) };
+  for (const [k, v] of room.transfers) {
+    const waitingForData = v.phase === 'downloading' && now - (v.lastReceivedAt ?? 0) >= 10_000;
+    transfers[k] = { ...v, downSpeed: waitingForData ? 0 : v.downSpeed, queuePosition: queuedReceives.get(k) };
+  }
   // Count distinct *members* that are online, not raw WebRTC wires — multiple
   // trackers each broker a wire to the same peer, so wires.size over-counts.
   const onlinePeers = members.filter((m) => !m.isSelf && m.online).length;
@@ -962,7 +974,11 @@ function buildState(room: Room): RoomState {
     e2e: room.e2e,
     members,
     manifestLimited: room.manifestLimited,
-    files: Array.from(room.files.values()).sort((a, b) => a.addedAt - b.addedAt),
+    files: Array.from(room.files.values(), file => {
+      if (!file.update) return file;
+      const base = room.files.get(file.update.baseFileId);
+      return base && canUpdateRoomFile(base, file) ? file : { ...file, update: undefined };
+    }).sort((a, b) => a.addedAt - b.addedAt),
     // Folders sorted by name (natural), then by id as a deterministic tiebreaker
     // so two same-named folders render in the SAME order on every peer (Map
     // insertion order differs per peer). The renderer groups files under them.
@@ -1520,12 +1536,21 @@ function adoptKeyPage(room: Room, page: RoomKeyPage): void {
 }
 
 // Storage bookkeeping belongs to the room session and is never sent to peers.
-type ReceiveLease = { release: () => void; holding: boolean; disk?: () => void; timer?: ReturnType<typeof setTimeout> };
+type ReceiveLease = { release: () => void; holding: boolean; abort: AbortController; disk?: () => void; timer?: ReturnType<typeof setTimeout> };
 let queuePushPending = false;
+const deferredReceives = new Map<RoomFile, { room: Room; file: RoomFile; allowDownload: boolean }>();
 const receiveQueue = new RoomReceiveQueue(2, 512, () => {
   if (queuePushPending) return;
   queuePushPending = true;
-  queueMicrotask(() => { queuePushPending = false; for (const room of rooms.values()) pushState(room, true); });
+  queueMicrotask(() => {
+    for (const [key, job] of deferredReceives) {
+      if (!receiveQueue.hasCapacity) break;
+      deferredReceives.delete(key);
+      if (currentFile(job.room, job.file)) void ensureLocal(job.room, job.file, job.allowDownload);
+    }
+    queuePushPending = false;
+    for (const room of rooms.values()) pushState(room, true);
+  });
 });
 const diskBudget = new RoomDiskBudget();
 type FileStorageState = {
@@ -1536,13 +1561,18 @@ type FileStorageState = {
   pending: Map<string, Promise<void>>; decrypting: Map<string, Promise<void>>;
   epochs: Map<string, number>;
   partialPaths: Map<string, string>;
+  requestedReceives: Set<string>;
+  approvedReceives: Set<string>;
+  allowUnscanned: Set<string>;
+  blockedScans: Set<string>;
+  scanCandidates: Map<string, { filename: string; stamp: string }>;
   decryptKeys: Map<string, string>; // digest of the last attempted keyring, local only
 };
 const roomStorage = new WeakMap<Room, FileStorageState>();
 function storageFor(room: Room): FileStorageState {
   let state = roomStorage.get(room);
   if (!state) {
-    state = { receives: new Map(), stopping: new Map(), metadata: new Map(), originals: new Set(), proofs: new Map(), pending: new Map(), decrypting: new Map(), epochs: new Map(), partialPaths: new Map(), decryptKeys: new Map() };
+    state = { receives: new Map(), stopping: new Map(), metadata: new Map(), originals: new Set(), proofs: new Map(), pending: new Map(), decrypting: new Map(), epochs: new Map(), partialPaths: new Map(), requestedReceives: new Set(), approvedReceives: new Set(), allowUnscanned: new Set(), blockedScans: new Set(), scanCandidates: new Map(), decryptKeys: new Map() };
     roomStorage.set(room, state);
   }
   return state;
@@ -1555,14 +1585,18 @@ function currentFile(room: Room, file: RoomFile, epoch = storageFor(room).epochs
 }
 function releaseReceive(room: Room, fileId: string): void { storageFor(room).receives.get(fileId)?.release(); }
 function cancelReceives(room: Room): void {
+  for (const [file, job] of deferredReceives) if (job.room === room) deferredReceives.delete(file);
   for (const id of [...storageFor(room).receives.keys()]) releaseReceive(room, id);
   receiveQueue.cancel(room);
 }
 function cancelFileOperation(room: Room, fileId: string, holdReceive = false): void {
+  const file = room.files.get(fileId);
+  if (file) deferredReceives.delete(file);
   if (holdReceive) receiveQueue.cancelWaiting(room, fileId);
   else { releaseReceive(room, fileId); receiveQueue.cancel(room, fileId); }
   const state = storageFor(room);
   state.epochs.set(fileId, (state.epochs.get(fileId) ?? 0) + 1);
+  state.scanCandidates.delete(fileId);
   state.pending.delete(fileId); state.decrypting.delete(fileId);
 }
 function rememberPlaintext(room: Room, fileId: string, localPath: string, expectedStamp = roomFileStamp(localPath)): void {
@@ -1571,17 +1605,85 @@ function rememberPlaintext(room: Room, fileId: string, localPath: string, expect
   storageFor(room).proofs.set(fileId, { path: localPath, stamp });
   setTransfer(room, fileId, { localStamp: stamp });
 }
+
+function canDownloadRoomFile(room: Room, fileId: string): boolean {
+  const state = storageFor(room);
+  return state.originals.has(fileId) || (state.approvedReceives.has(fileId) && !state.blockedScans.has(fileId));
+}
+
+function waitingForFileScan(transfer?: RoomTransfer): boolean {
+  return transfer?.phase === 'scan-unavailable' || transfer?.phase === 'scan-blocked';
+}
+
+async function checkIncomingRoomFile(room: Room, file: RoomFile, filename: string, stamp: string | undefined,
+  isCurrent: () => boolean): Promise<boolean> {
+  const state = storageFor(room);
+  if (!state.approvedReceives.has(file.fileId) || state.originals.has(file.fileId)) return true;
+  setTransfer(room, file.fileId, { phase: 'scanning', localPath: filename, haveLocally: false, downSpeed: 0 });
+  persistManifest(room, file);
+  pushState(room, true);
+  const signal = state.receives.get(file.fileId)?.abort.signal ?? roomSeedSignal(room);
+  const result = await scanRoomIncomingFile(filename, signal);
+  if (!isCurrent()) return false;
+  if (result === 'blocked') { state.blockedScans.add(file.fileId); state.allowUnscanned.delete(file.fileId); persistManifest(room, file); }
+  if (!stamp || roomFileStamp(filename) !== stamp) throw Error('Room file changed during the safety scan');
+  if (result === 'clean') {
+    state.blockedScans.delete(file.fileId);
+    state.allowUnscanned.delete(file.fileId);
+    return true;
+  }
+  const blocked = state.blockedScans.has(file.fileId);
+  if (!blocked && state.allowUnscanned.has(file.fileId)) return true;
+  state.scanCandidates.set(file.fileId, { filename, stamp });
+  setTransfer(room, file.fileId, { phase: blocked ? 'scan-blocked' : 'scan-unavailable', status: 'done', error: undefined });
+  persistManifest(room, file);
+  pushState(room, true);
+  return false;
+}
+
+function publishVerifiedRoomPlaintext(room: Room, file: RoomFile, filename: string, stamp?: string): void {
+  rememberPlaintext(room, file.fileId, filename, stamp);
+  storageFor(room).scanCandidates.delete(file.fileId);
+  setTransfer(room, file.fileId, { progress: 1, phase: 'ready', status: room.transfers.get(file.fileId)?.released ? 'done' : 'seeding',
+    haveLocally: true, error: undefined, localPath: filename, downSpeed: 0 });
+  persistManifest(room, file);
+  broadcast(room, { t: 'have', memberId: room.self.memberId, fileId: file.fileId });
+  pushState(room, true);
+}
+
+function reviewIncomingRoomFile(room: Room, file: RoomFile, allowUnscanned: boolean): void {
+  const state = storageFor(room), tr = room.transfers.get(file.fileId), candidate = state.scanCandidates.get(file.fileId);
+  if (!candidate || !waitingForFileScan(tr) || !state.approvedReceives.has(file.fileId)) throw Error('No room file is waiting for a safety review');
+  if (allowUnscanned && (tr?.phase !== 'scan-unavailable' || state.blockedScans.has(file.fileId))) throw Error('This room file was not cleared by antivirus');
+  const epoch = state.epochs.get(file.fileId) ?? 0;
+  const isCurrent = () => currentFile(room, file, epoch);
+  if (!isCurrent() || roomFileStamp(candidate.filename) !== candidate.stamp) throw Error('Room file changed before the safety review');
+  if (allowUnscanned) state.allowUnscanned.add(file.fileId);
+  void checkIncomingRoomFile(room, file, candidate.filename, candidate.stamp, isCurrent).then(ready => {
+    if (ready && isCurrent()) publishVerifiedRoomPlaintext(room, file, candidate.filename, candidate.stamp);
+  }).catch(error => { if (isCurrent()) fileFailure(room, file, 'verification', error); });
+}
 function fileFailure(room: Room, file: RoomFile, stage: RoomFileError['stage'], cause: unknown, patch: Partial<RoomTransfer> = {}): void {
-  const err = cause as { code?: string; message?: string };
+  const err = cause as { code?: string; message?: string; path?: string; syscall?: string };
   const message = String(err?.message || cause).slice(0, 1000);
+  // Windows can report a file denied by its security filter as UNKNOWN in Node.
+  const localAccessDenied = ['EACCES', 'EPERM'].includes(err?.code || '')
+    || (err?.code === 'UNKNOWN' && typeof err.path === 'string'
+      && ['open', 'read', 'write', 'stat', 'lstat'].includes(err.syscall || '') && process.platform === 'win32');
   const code: RoomFileError['code'] = err?.code === 'ENOSPC' ? 'disk-full'
     : err?.code === 'ENOENT' ? 'missing-file'
-    : ['EACCES', 'EPERM'].includes(err?.code || '') ? 'permission'
+    : localAccessDenied ? 'permission'
     : stage === 'decryption' && /authenticate|bad decrypt|matching room key/i.test(message) ? 'authentication'
     : stage === 'local-file' || /changed|does not match|unexpected size|length mismatch/i.test(message) ? 'changed-file' : 'failed';
-  storageFor(room).proofs.delete(file.fileId);
+  const state = storageFor(room);
+  const localFileMissing = err?.code === 'ENOENT' && typeof err.path === 'string';
+  const needsExplicitRetry = state.approvedReceives.has(file.fileId) && !state.originals.has(file.fileId)
+    && (stage === 'verification' || (stage === 'transfer' && (localAccessDenied || localFileMissing)));
+  if (needsExplicitRetry) state.requestedReceives.delete(file.fileId);
+  state.proofs.delete(file.fileId);
   closeStreamServers(room.roomId, file.fileId);
   setTransfer(room, file.fileId, { ...patch, status: 'error', phase: 'error', haveLocally: false, localStamp: undefined,
+    ...(needsExplicitRetry ? { receivePaused: true } : {}),
     error: { stage, code, message } });
   persistManifest(room, file);
   pushState(room, true);
@@ -1671,12 +1773,9 @@ function decryptOne(room: Room, file: RoomFile, cipherPath: string, checked?: { 
       }
       if (!isCurrent()) { await fs.promises.rm(plain, { force: true }); return; }
       if (roomFileStamp(cipherPath) !== cipherStamp) { stage = 'verification'; throw new Error('Encrypted copy changed before publication'); }
-      rememberPlaintext(room, file.fileId, selected, stamp);
+      if (!await checkIncomingRoomFile(room, file, selected, stamp, isCurrent)) return;
       if (selected !== prior) state.originals.delete(file.fileId);
-      setTransfer(room, file.fileId, { progress: 1, phase: 'ready', status: room.transfers.get(file.fileId)?.released ? 'done' : 'seeding', haveLocally: true, error: undefined, localPath: selected, cipherPath });
-      persistManifest(room, file, selected, cipherPath);
-      broadcast(room, { t: 'have', memberId: room.self.memberId, fileId: file.fileId });
-      pushState(room, true);
+      publishVerifiedRoomPlaintext(room, file, selected, stamp);
     } catch (error) {
       if (plain) await fs.promises.rm(plain, { force: true }).catch(() => {});
       if (!isCurrent()) return;
@@ -1710,6 +1809,7 @@ function retryDecrypt(roomId: string, fileId: string): void {
   const tr = room.transfers.get(fileId);
   if (!file.enc || !tr?.cipherReady || !tr.cipherPath) throw new Error('Download the encrypted file before retrying decryption');
   if (tr.haveLocally) { verifiedLocalFile(roomId, fileId); return; }
+  if (waitingForFileScan(tr) || tr.phase === 'scanning') throw Error('The file is awaiting a safety review');
   void decryptOne(room, file, tr.cipherPath);
 }
 async function decryptPending(room: Room): Promise<void> {
@@ -1717,6 +1817,7 @@ async function decryptPending(room: Room): Promise<void> {
   for (const [fileId, tr] of room.transfers) {
     const file = room.files.get(fileId);
     if (!file?.enc || !tr.cipherReady || !tr.cipherPath || !fs.existsSync(tr.cipherPath)) continue;
+    if (waitingForFileScan(tr) || tr.phase === 'scanning') continue;
     try { verifiedLocalFile(room.roomId, fileId); continue; } catch { /* not ready */ }
     if (tr.phase !== 'waiting-key' && !(tr.error?.code === 'authentication'
       && storageFor(room).decryptKeys.get(fileId) !== decryptKeyStamp(room))) continue;
@@ -2681,6 +2782,7 @@ function clampFile(f: any): RoomFile | null {
   const fileId = clampStr(f.fileId, MAX_STR);
   const magnetURI = clampStr(f.magnetURI, MAX_MAGNET);
   const name = roomFileName(clampStr(f.name, MAX_STR));
+  const update = f.update && readRoomFileUpdate(f.update);
   // A file with no usable (traversal-free) name can't be safely stored — drop it.
   if (!fileId || !magnetURI || !name) return null;
   // fileId is an infoHash by construction — reject anything with whitespace or
@@ -2701,6 +2803,7 @@ function clampFile(f: any): RoomFile | null {
     // (and permanently defeat) every later deletion. Falls back to now if absent.
     addedAt: Math.min(Number.isFinite(f.addedAt) ? f.addedAt : Date.now(), Date.now()),
     ...(f.enc ? { enc: true, ...(f.keyEpoch ? { keyEpoch: f.keyEpoch } : {}) } : {}),
+    ...(update ? { update } : {}),
     // Revive authorization (only on an add that lifts an authenticated tombstone).
     ...(f.revBy && f.revPub && f.revSig && Number.isFinite(f.revAt) ? { revBy: clampStr(f.revBy, MAX_STR), revPub: clampStr(f.revPub, MAX_STR * 2), revAt: Number(f.revAt), revSig: clampStr(f.revSig, MAX_STR) } : {}),
     // Folder assignment MUST be copied explicitly or it is silently stripped on
@@ -3265,7 +3368,8 @@ function onMessage(room: Room, wire: Wire, raw: any): void {
     }
     case 'have': {
       const m = room.members.get(msg.memberId);
-      if (m && !m.have.includes(msg.fileId)) { m.have.push(msg.fileId); m.lastSeen = Date.now(); }
+      if (!m || !room.files.has(msg.fileId)) break;
+      if (!m.have.includes(msg.fileId)) { m.have.push(msg.fileId); m.lastSeen = Date.now(); }
       // They have the whole file now — the coarse-progress entry is obsolete
       // ('have' implies 100%).
       room.memberProg.get(msg.memberId)?.delete(msg.fileId);
@@ -3327,27 +3431,6 @@ function onMessage(room: Room, wire: Wire, raw: any): void {
     case 'topic': {
       // Same rules as rename; an EMPTY text is legal (clears the topic).
       if (applySignedTopic(room, msg)) pushState(room, true);
-      break;
-    }
-    case 'bye': {
-      // A member left voluntarily — drop them immediately (no offline ghost).
-      const m = room.members.get(msg.memberId);
-      if (m) {
-        room.members.delete(msg.memberId);
-        logEvent(room, { type: 'left', actorId: msg.memberId, actorName: m.name || '?' });
-      }
-      // Their session-only liveness goes with them. Forget that we announced
-      // our rich profile too — their cache is session-only, so a rejoin must
-      // get a fresh announce or they'd see us profileless until we change it.
-      room.profileSentTo.delete(msg.memberId);
-      room.memberProg.delete(msg.memberId);
-      delete room.typing[msg.memberId];
-      room.voice.onMemberGone(msg.memberId); // tear down any voice connection to them
-      room.lan?.onMemberGone(msg.memberId); // release their vIP/route + close the LAN leg
-      for (const w of Array.from(room.wires.values())) {
-        if (w.memberId === msg.memberId) { try { w.peer.destroy(); } catch { /* ignore */ } room.wires.delete(w.id); }
-      }
-      pushState(room, true);
       break;
     }
     case 'voice-state': {
@@ -3605,7 +3688,7 @@ function onMessage(room: Room, wire: Wire, raw: any): void {
     }
     case 'prog': {
       const m = room.members.get(msg.memberId);
-      if (!m || !msg.fileId) break;           // unknown member — ignore (bounds the map)
+      if (!m || !room.files.has(msg.fileId)) break;
       if (m.have.includes(msg.fileId)) break; // they already have it — 'have' wins
       let byFile = room.memberProg.get(msg.memberId);
       if (!byFile) { byFile = new Map(); room.memberProg.set(msg.memberId, byFile); }
@@ -3666,6 +3749,7 @@ function applyTombstone(room: Room, fileId: string, at: number, by?: { id: strin
   // Drop it from the persisted manifest too so it isn't re-seeded next launch.
   try { ipcRenderer.send('room-manifest-del', { roomId: room.roomId, fileId }); } catch { /* ignore */ }
   const existed = room.files.get(fileId);
+  if (existed?.update?.patch) void stopPublishedRoomUpdate(room, existed, true).catch(error => log('room update cleanup failed: ' + String(error)));
   if (existed) logEvent(room, { type: 'file-removed', actorId: by?.id || '', actorName: by?.name || '?', fileName: existed.name });
   const tr = room.transfers.get(fileId);
   const c = clients.get(room.roomId);
@@ -3673,6 +3757,11 @@ function applyTombstone(room: Room, fileId: string, at: number, by?: { id: strin
   cancelFileOperation(room, fileId);
   storageFor(room).proofs.delete(fileId);
   storageFor(room).decryptKeys.delete(fileId);
+  storageFor(room).partialPaths.delete(fileId);
+  storageFor(room).requestedReceives.delete(fileId);
+  storageFor(room).approvedReceives.delete(fileId);
+  storageFor(room).allowUnscanned.delete(fileId);
+  storageFor(room).blockedScans.delete(fileId);
   room.files.delete(fileId); room.manifestLimited = false;
   room.transfers.delete(fileId);
   for (const m of room.members.values()) m.have = m.have.filter((id) => id !== fileId);
@@ -3844,6 +3933,7 @@ function acceptRevive(room: Room, file: RoomFile): boolean {
 // ── File manifest + transfers ────────────────────────────────────────────────
 function mergeFile(room: Room, file: RoomFile): void {
   if (!file || !file.fileId) return;
+  if (file.update && !verifyRoomFileUpdate(room, file, file.update)) delete file.update;
   if (!room.files.has(file.fileId) && !roomManifestCanFit(room.files, file)) { room.manifestLimited = true; return; }
   if (room.mutes.has(file.addedBy) || room.bans.has(file.addedBy)) return; // muted locally / banned by rekey
   const tombAt = room.tombstones.get(file.fileId);
@@ -3862,9 +3952,17 @@ function mergeFile(room: Room, file: RoomFile): void {
   } else if (applyPendingTomb(room, file)) {
     return; // a pending author-deletion for this file just resolved — drop the re-seed
   }
-  if (!room.files.has(file.fileId)) {
+  const existing = room.files.get(file.fileId);
+  if (existing && !existing.update && file.update && verifyRoomFileUpdate(room, existing, file.update)
+    && roomManifestCanFit(room.files, { ...existing, update: file.update })) {
+    existing.update = file.update;
+    storeRoomManifestFile(room.files, existing);
+    persistManifest(room, existing);
+  }
+  if (!existing) {
     if (room.files.size >= ROOM_FILE_LIMIT) { log("Room manifest full: " + room.roomId); return; }
     if (!storeRoomManifestFile(room.files, file)) { room.manifestLimited = true; return; }
+    setTransfer(room, file.fileId, { phase: 'awaiting-approval' });
     persistManifest(room, file); // localPath filled in once the download lands
     logEvent(room, { type: 'file-added', actorId: file.addedBy, actorName: file.addedByName || room.members.get(file.addedBy)?.name || '?', fileName: file.name });
     // Manual mode: list the file but don't fetch — the user pulls it with an
@@ -3881,6 +3979,8 @@ function setTransfer(room: Room, fileId: string, patch: Partial<RoomTransfer>): 
   const next = { ...prev, ...patch, fileId };
   if (patch.haveLocally === true) { next.phase = 'ready'; next.error = undefined; }
   else if (patch.status === 'error') next.phase = 'error';
+  if (next.phase !== 'downloading' || next.progress < prev.progress) delete next.lastReceivedAt;
+  else if (next.progress > prev.progress) next.lastReceivedAt = Date.now();
   room.transfers.set(fileId, next);
 }
 
@@ -3893,106 +3993,352 @@ function mergeHelloFiles(room: Room, files: RoomFile[]): void {
   // Legacy peers still send a whole manifest in one HELLO. Keep persistence
   // bounded independently of their transport format so the manager accepts it.
   for (let offset = 0; offset < files.length; offset += ROOM_HELLO_ENTRIES) {
-    const batch = { files: new Map<string, PersistedRoomFile>(), events: [] as RoomEvent[] };
-    manifestBatches.set(room, batch);
-    try { for (const file of files.slice(offset, offset + ROOM_HELLO_ENTRIES)) mergeFile(room, file); }
-    finally {
-      manifestBatches.delete(room);
-      if (batch.files.size || batch.events.length) ipcRenderer.send('room-manifest-batch', {
-        roomId: room.roomId, files: [...batch.files.values()], events: batch.events,
-      });
-    }
+    withRoomManifestBatch(room, () => { for (const file of files.slice(offset, offset + ROOM_HELLO_ENTRIES)) mergeFile(room, file); });
+  }
+}
+function withRoomManifestBatch(room: Room, write: () => void): void {
+  const batch = { files: new Map<string, PersistedRoomFile>(), events: [] as RoomEvent[] };
+  manifestBatches.set(room, batch);
+  try { write(); }
+  finally {
+    manifestBatches.delete(room);
+    if (batch.files.size || batch.events.length) ipcRenderer.send('room-manifest-batch', {
+      roomId: room.roomId, files: [...batch.files.values()], events: batch.events,
+    });
   }
 }
 function persistManifest(room: Room, file: RoomFile, localPath?: string, cipherPath?: string): void {
   const tr = room.transfers.get(file.fileId);
+  const state = storageFor(room);
   const entry: PersistedRoomFile = { ...file, localPath: localPath ?? tr?.localPath, cipherPath: cipherPath ?? tr?.cipherPath,
-    localError: tr?.error, torrentFile: storageFor(room).metadata.get(file.fileId)?.toString('base64'), localOriginal: storageFor(room).originals.has(file.fileId), partialDownload: storageFor(room).partialPaths.has(file.fileId), receivePaused: tr?.receivePaused };
+    localError: tr?.error, torrentFile: state.metadata.get(file.fileId)?.toString('base64'), localOriginal: state.originals.has(file.fileId),
+    partialDownload: state.partialPaths.has(file.fileId), receiveRequested: state.requestedReceives.has(file.fileId) || undefined,
+    receiveApproved: state.approvedReceives.has(file.fileId) || undefined, allowUnscanned: state.allowUnscanned.has(file.fileId) || undefined,
+    scanBlocked: state.blockedScans.has(file.fileId) || undefined, receivePaused: tr?.receivePaused };
   const batch = manifestBatches.get(room);
   if (batch) { batch.files.set(file.fileId, entry); return; }
   try { ipcRenderer.send('room-manifest-add', { roomId: room.roomId, file: entry }); } catch { /* ignore */ }
 }
 
-/** Seed a local file the user added, returning a RoomFile manifest entry. In an
- *  E2E room we encrypt the file into the cache first and seed THAT ciphertext;
- *  the swarm never sees plaintext. localPath still points at the original so the
- *  sharer can watch/open it directly. */
-function seedLocal(room: Room, filePath: string): Promise<RoomFile> {
-  if (room.files.size >= ROOM_FILE_LIMIT) return Promise.reject(new Error("Room file limit reached (5000). Remove files before adding more."));
-  const c = ensureClient(room);
-  const releaseClient = clientReaper.hold(c);
+type PreparedRoomSeed = { filePath: string; name: string; plainSize: number; stamp: string; cipherPath?: string; secret?: string };
+
+function roomUpdateCanonical(room: Room, file: RoomFile, update: Pick<RoomFileUpdate, 'baseFileId' | 'patch'>): Buffer {
+  return Buffer.from(JSON.stringify(['room-file-update-v1', room.topic, file.addedBy, file.fileId,
+    file.name, file.size, file.keyEpoch ?? '', !!file.enc, update.baseFileId, update.patch?.infoHash ?? '',
+    update.patch?.size ?? 0, update.patch?.reused ?? 0, update.patch?.metadata ?? '']));
+}
+
+function canUpdateRoomFile(base: RoomFile, next: RoomFile): boolean {
+  return base.addedBy === next.addedBy && !!base.enc === !!next.enc;
+}
+
+function verifyRoomFileUpdate(room: Room, file: RoomFile, update: RoomFileUpdate): boolean {
+  const base = room.files.get(update.baseFileId);
+  return /^[a-f0-9]{40}$/.test(file.fileId) && file.fileId !== update.baseFileId
+    && (!base || canUpdateRoomFile(base, file))
+    && (!update.patch || (!!file.enc && !!file.keyEpoch && update.patch.size + 28 < file.size
+      && update.patch.reused <= file.size && update.patch.infoHash !== file.fileId))
+    && verifySignedBy(room, file.addedBy, update.pub, update.sig, roomUpdateCanonical(room, file, update));
+}
+
+function roomUpdateSource(room: Room, file: RoomFile): string {
+  return path.join(room.cacheDir, 'updates', 'sources', file.fileId, 'update.enc');
+}
+
+function roomUpdateBlob(file: RoomFile, patch: NonNullable<RoomFileUpdate['patch']>): RoomFile {
+  return { fileId: patch.infoHash, infoHash: patch.infoHash, name: 'update', size: patch.size,
+    magnetURI: `magnet:?xt=urn:btih:${patch.infoHash}`, addedAt: file.addedAt, addedBy: file.addedBy,
+    addedByName: file.addedByName, enc: true, keyEpoch: file.keyEpoch };
+}
+
+const roomUpdateTransports = new WeakMap<Room, RoomBlobTransport>();
+function roomUpdateTransport(room: Room): RoomBlobTransport {
+  const existing = roomUpdateTransports.get(room);
+  if (existing) return existing;
+  const directory = path.join(room.cacheDir, 'updates', 'received');
+  const transport = new RoomBlobTransport({
+    directory, current: () => rooms.get(room.roomId) === room && !netSuspended && !room.kicked,
+    find: hash => { const c = clients.get(room.roomId); return c && findTorrent(c, hash); },
+    add: (metadata, dir, hash, seed) => {
+      const c = ensureClient(room);
+      let torrent: ReturnType<typeof addKnownTorrent>;
+      torrent = addKnownTorrent(c, hash, metadata, { path: dir, announce: room.trackers,
+        store: RoomChunkStore, storeCacheSlots: 0, noPeersIntervalTime: 10,
+        getAnnounceOpts: (): { numwant: number } => ({ numwant: seed || torrent?.done ? 0 : 2 }) }, undefined);
+      if (!seed) torrent.on('wire', (wire: Parameters<typeof gateRoomFileUploads>[0]) => gateRoomFileUploads(wire, () => false));
+      let retries = 0;
+      torrent.on('noPeers', (source: string) => {
+        if (seed || source !== 'tracker' || torrent.done || torrent.destroyed || torrent.numPeers || retries >= 2
+          || netSuspended || rooms.get(room.roomId) !== room || room.kicked) return;
+        retries++;
+        try { torrent.discovery?.tracker?.update(); }
+        catch (error) { log('room update discovery retry failed: ' + String(error)); }
+      });
+      return torrent;
+    },
+    remove: async torrent => { const c = clients.get(room.roomId); if (c && findTorrent(c, torrent.infoHash) === torrent) await c.remove(torrent); },
+    // Patch downloads run inside the full publication's existing receive slot.
+    acquire: async () => () => {}, cancel: () => {}, hold: () => clientReaper.hold(ensureClient(room)),
+    reserve: bytes => diskBudget.reserve([{ root: directory, bytes }]), receiveIdleMs: 30_000,
+  });
+  roomUpdateTransports.set(room, transport);
+  return transport;
+}
+
+function contentSecretFor(room: Room, file: RoomFile): string | undefined {
+  return [room.secret, ...room.prevSecrets].find(secret => !!secret && contentKeyEpoch(secret) === file.keyEpoch);
+}
+
+async function prepareEncryptedRoomUpdate(room: Room, base: RoomFile, file: RoomFile, prepared: PreparedRoomSeed): Promise<RoomFileUpdate['patch']> {
+  const state = storageFor(room), metadata = state.metadata.get(file.fileId);
+  if (!prepared.secret || !prepared.cipherPath || !metadata) return;
+  const check = () => {
+    assertRoomSeed(room, prepared);
+    if (room.files.get(base.fileId) !== base || roomFileStamp(prepared.filePath) !== prepared.stamp) throw Error('Room update source changed');
+  };
+  const baseTransfer = room.transfers.get(base.fileId);
+  const proof = state.proofs.get(base.fileId);
+  const directBase = proof && roomFileStamp(proof.path) === proof.stamp ? proof.path : undefined;
+  const baseSecret = directBase ? undefined : contentSecretFor(room, base);
+  if (!directBase && (!baseTransfer?.cipherPath || !baseSecret)) return;
+  const directory = await fs.promises.mkdtemp(path.join(room.cacheDir, 'update-'));
+  let releaseBase: (() => void) | undefined, releaseCipher: (() => void) | undefined;
+  let retained: string | undefined;
+  try {
+    let basePath = directBase;
+    if (!basePath && baseTransfer?.cipherPath && baseSecret) {
+      releaseBase = diskBudget.reserve([{ root: directory, bytes: base.size }]);
+      basePath = path.join(directory, 'base');
+      await verifyRoomFile(baseTransfer.cipherPath, base, state.metadata.get(base.fileId), roomSeedSignal(room));
+      await decryptFile(baseTransfer.cipherPath, basePath, baseSecret, { expectedSize: base.size, isCurrent: () => { check(); return true; } });
+    }
+    if (!basePath) return;
+    const plainPatch = path.join(directory, 'delta');
+    const iv = await readRoomCipherIv(prepared.cipherPath);
+    let lastDiskCheck = 0;
+    const patchCheck = () => {
+      assertRoomSeed(room, prepared);
+      if (Date.now() - lastDiskCheck > 1000) { check(); diskBudget.assertAvailable(directory); lastDiskCheck = Date.now(); }
+    };
+    const reused = await writeRoomUpdatePatch(basePath, prepared.filePath, plainPatch, { metadata, iv, size: file.size }, patchCheck);
+    if (!reused) return;
+    const size = (await fs.promises.stat(plainPatch)).size;
+    if (size + 28 >= file.size) return;
+    const cipherPatch = path.join(directory, 'update.enc');
+    releaseCipher = diskBudget.reserve([{ root: directory, bytes: size + 28 }]);
+    await encryptFile(plainPatch, cipherPatch, prepared.secret, { signal: roomSeedSignal(room) });
+    const { default: createTorrent } = await import('create-torrent');
+    const pieceLength = Math.max(256 * 1024, 2 ** Math.ceil(Math.log2((size + 28) / 1024)));
+    const patchMetadata = await new Promise<Buffer>((resolve, reject) => createTorrent(cipherPatch,
+      { name: 'update.enc', announce: [], private: true, pieceLength }, (error, bytes) => error ? reject(error) : resolve(Buffer.from(bytes!))));
+    const encoded = patchMetadata.toString('base64');
+    if (encoded.length > ROOM_UPDATE_METADATA_CHARS) return;
+    const { infoHash } = await parseTorrent(patchMetadata);
+    const patch = { infoHash, size, reused, metadata: encoded };
+    check();
+    const source = roomUpdateSource(room, file);
+    await fs.promises.mkdir(path.dirname(source), { recursive: true });
+    await fs.promises.link(cipherPatch, source);
+    retained = source;
+    await fs.promises.unlink(cipherPatch);
+    await roomUpdateTransport(room).seed(roomUpdateBlob(file, patch), source, patchMetadata);
+    check();
+    retained = undefined;
+    return patch;
+  } finally {
+    releaseBase?.(); releaseCipher?.();
+    if (retained) await discardPreparedSeed(retained);
+    for (const name of ['base', 'delta', 'update.enc']) await fs.promises.rm(path.join(directory, name), { force: true }).catch(() => {});
+    await fs.promises.rmdir(directory).catch(() => {});
+  }
+}
+
+function restorePublishedRoomUpdate(room: Room, file: RoomFile): void {
+  const patch = file.update?.patch;
+  if (!patch || file.addedBy !== room.self.memberId) return;
+  const source = roomUpdateSource(room, file);
+  if (!roomFileStamp(source)) return;
+  void roomUpdateTransport(room).seed(roomUpdateBlob(file, patch), source, Buffer.from(patch.metadata, 'base64'))
+    .catch(error => log('room update seeding could not resume: ' + String(error)));
+}
+
+async function stopPublishedRoomUpdate(room: Room, file: RoomFile, discard = false): Promise<void> {
+  const patch = file.update?.patch;
+  if (!patch || file.addedBy !== room.self.memberId) return;
+  await roomUpdateTransports.get(room)?.release(patch.infoHash, true);
+  if (discard) await discardPreparedSeed(roomUpdateSource(room, file));
+}
+
+type RebuiltRoomUpdate = { cipherPath: string; plainPath: string; plainStamp: string; metadata: Buffer };
+async function receiveEncryptedRoomUpdate(room: Room, file: RoomFile, basePath: string, isCurrent: () => boolean,
+  signal?: AbortSignal): Promise<RebuiltRoomUpdate | undefined> {
+  const patch = file.update?.patch, secret = contentSecretFor(room, file);
+  if (!patch || !secret) return;
+  let cipherPath: string | undefined, plainPath: string | undefined, temporary: string | undefined;
+  let release: (() => void) | undefined, transport: RoomBlobTransport | undefined, keep = false;
+  const check = () => { if (!isCurrent()) throw Error('Room update receive canceled'); };
+  try {
+    fs.mkdirSync(room.cacheDir, { recursive: true });
+    fs.mkdirSync(room.folder, { recursive: true });
+    release = diskBudget.reserve([{ root: room.cacheDir, bytes: patch.size + file.size + 28 }, { root: room.folder, bytes: file.size }]);
+    setTransfer(room, file.fileId, { phase: 'downloading', status: 'downloading', updateBytes: { reused: patch.reused, download: patch.size + 28 } });
+    pushState(room, true);
+    transport = roomUpdateTransport(room);
+    const { sourcePath } = await transport.fetch(roomUpdateBlob(file, patch), Buffer.from(patch.metadata, 'base64'), isCurrent, torrent => {
+      setTransfer(room, file.fileId, { progress: torrent.progress, downSpeed: torrent.downloadSpeed, peers: torrent.numPeers });
+      maybeBroadcastProg(room, file.fileId, torrent.progress, false);
+      pushState(room);
+    });
+    check();
+    setTransfer(room, file.fileId, { phase: 'verifying', status: 'downloading', downSpeed: 0 }); pushState(room, true);
+    temporary = await fs.promises.mkdtemp(path.join(room.cacheDir, 'update-'));
+    const plainPatch = path.join(temporary, 'delta');
+    await decryptFile(sourcePath, plainPatch, secret, { isCurrent, expectedSize: patch.size });
+    plainPath = newRoomFilePath(room.folder, file.fileId, roomDiskName({ name: file.name }));
+    const target = await applyRoomUpdatePatch(basePath, plainPatch, plainPath, file.size, check);
+    const plainStamp = roomFileStamp(plainPath);
+    if (!plainStamp) throw Error('Reassembled room file disappeared');
+    const parsed = await parseTorrent(roomTorrentMetadata(file, target.metadata));
+    const metadata = Buffer.from(toTorrentFile({ info: parsed.info, infoHash: parsed.infoHash, announce: [], urlList: [] }));
+    cipherPath = newRoomFilePath(room.cacheDir, file.fileId, roomDiskName(file));
+    await rebuildRoomCiphertext(plainPath, cipherPath, secret, target.iv, signal);
+    await verifyRoomFile(cipherPath, file, metadata, signal);
+    check();
+    if (roomFileStamp(plainPath) !== plainStamp) throw Error('Reassembled room file changed');
+    keep = true;
+    return { cipherPath, plainPath, plainStamp, metadata };
+  } catch (error) {
+    if (isCurrent()) log('room update unavailable, using complete transfer: ' + String(error));
+    return;
+  } finally {
+    release?.();
+    if (temporary) await discardPreparedSeed(path.join(temporary, 'delta'));
+    if (!keep) {
+      await discardPreparedSeed(plainPath);
+      await discardPreparedSeed(cipherPath);
+    }
+    if (transport) await transport.release(patch.infoHash).catch(() => {});
+  }
+}
+const roomSeedTasks = new WeakMap<Room, Promise<void>>();
+const roomSeedControllers = new WeakMap<Room, AbortController>();
+
+function roomSeedSignal(room: Room): AbortSignal {
+  let controller = roomSeedControllers.get(room);
+  if (!controller) { controller = new AbortController(); roomSeedControllers.set(room, controller); }
+  return controller.signal;
+}
+
+function queueRoomSeed<T>(room: Room, work: () => Promise<T>): Promise<T> {
+  const result = (roomSeedTasks.get(room) ?? Promise.resolve()).then(work);
+  const tail = result.then(() => {}, () => {});
+  roomSeedTasks.set(room, tail);
+  void tail.then(() => { if (roomSeedTasks.get(room) === tail) roomSeedTasks.delete(room); });
+  return result;
+}
+
+function assertRoomSeed(room: Room, prepared?: PreparedRoomSeed): void {
+  if (rooms.get(room.roomId) !== room || netSuspended || room.kicked) throw Error('Room session ended while sharing');
+  if (prepared && (room.e2e !== !!prepared.secret || (room.e2e && room.secret !== prepared.secret))) throw Error('Room encryption changed while preparing the file. Share it again.');
+}
+
+async function discardPreparedSeed(cipherPath?: string): Promise<void> {
+  if (!cipherPath) return;
+  await fs.promises.rm(cipherPath, { force: true }).catch(() => {});
+  await fs.promises.rmdir(path.dirname(cipherPath)).catch(() => {});
+}
+
+async function prepareRoomSeed(room: Room, filePath: string): Promise<PreparedRoomSeed> {
+  assertRoomSeed(room);
+  if (room.files.size >= ROOM_FILE_LIMIT) throw Error('Room file limit reached (5000). Remove files before adding more.');
   const name = path.basename(filePath);
-  const seedSecret = room.secret;
-  const seedEpoch = room.e2e && seedSecret ? contentKeyEpoch(seedSecret) : undefined;
-  try { roomDiskName({ name, enc: room.e2e }); } catch (error) { releaseClient(); throw error; }
-  return new Promise<RoomFile>((resolve, reject) => {
-    if (!fs.existsSync(filePath)) return reject(new Error('File not found: ' + filePath));
+  const encrypted = room.e2e, secret = encrypted ? room.secret : undefined;
+  const diskName = roomDiskName({ name, enc: encrypted });
+  if (encrypted && !secret) throw Error('Room encryption key not available yet');
+  const source = await fs.promises.lstat(filePath, { bigint: true });
+  if (!source.isFile() || source.size > BigInt(Number.MAX_SAFE_INTEGER - 28)) throw Error('Unsupported room source file');
+  const prepared: PreparedRoomSeed = { filePath, name, plainSize: Number(source.size), stamp: roomFileStatStamp(source), secret };
+  assertRoomSeed(room, prepared);
+  if (!secret) return prepared;
 
-    const originalStamp = roomFileStamp(filePath);
-    const plainSize = (() => { try { return fs.statSync(filePath).size; } catch { return 0; } })();
+  fs.mkdirSync(room.cacheDir, { recursive: true });
+  const release = diskBudget.reserve([{ root: room.cacheDir, bytes: prepared.plainSize + 28 }]);
+  try {
+    // WebTorrent opens the seed by its metadata name. Keep the basename and
+    // use a unique directory for each IV-fresh ciphertext.
+    prepared.cipherPath = path.join(fs.mkdtempSync(path.join(room.cacheDir, 'share-')), diskName);
+    await encryptFile(filePath, prepared.cipherPath, secret, { signal: roomSeedSignal(room) });
+    assertRoomSeed(room, prepared);
+    return prepared;
+  } catch (error) {
+    await discardPreparedSeed(prepared.cipherPath);
+    throw error;
+  } finally { release(); }
+}
 
-    const doSeed = (seedPath: string, seedName: string, cipherPath?: string) => {
+/** Hash and register a single seed at a time on the room's shared WebTorrent client. */
+async function seedPreparedRoomFile(room: Room, prepared: PreparedRoomSeed): Promise<RoomFile> {
+  const { filePath, name, plainSize, stamp, secret, cipherPath } = prepared;
+  const seedPath = cipherPath ?? filePath;
+  try {
+    assertRoomSeed(room, prepared);
+    if (room.files.size >= ROOM_FILE_LIMIT) throw Error('Room file limit reached (5000). Remove files before adding more.');
+    if (roomFileStamp(filePath) !== stamp) throw Error('Source changed while preparing the room file');
+    const c = ensureClient(room);
+    const releaseClient = clientReaper.hold(c);
+    const signal = roomSeedSignal(room);
+    return await new Promise<RoomFile>((resolve, reject) => {
       let settled = false;
-      const onErr = (e: any) => { c.removeListener('error', onErr); if (!settled) { settled = true; reject(e instanceof Error ? e : new Error(String(e))); } };
+      const settle = () => {
+        settled = true;
+        c.removeListener('error', onErr);
+        signal.removeEventListener('abort', onAbort);
+      };
+      const onErr = (error: unknown) => {
+        if (settled) return;
+        settle(); reject(error instanceof Error ? error : new Error(String(error)));
+      };
+      const onAbort = () => onErr(new Error('Room session ended while sharing'));
+      if (signal.aborted) { onAbort(); return; }
+      signal.addEventListener('abort', onAbort, { once: true });
       c.once('error', onErr);
       try {
-        c.seed(seedPath, { announce: room.trackers, name: seedName, store: RoomChunkStore, storeCacheSlots: 0 } as any, (torrent: any) => {
+        // A complete seed answers incoming WebRTC offers. Generating offers for
+        // every published file exhausts Chromium's connections on large batches.
+        c.seed(seedPath, { announce: room.trackers, name: path.basename(seedPath), store: RoomChunkStore, storeCacheSlots: 0,
+          getAnnounceOpts: () => ({ numwant: 0 }) } as any, (torrent: any) => {
           if (settled) return;
           void (async () => {
-          const file: RoomFile = {
-            fileId: torrent.infoHash,
-            name,
-            size: room.e2e ? plainSize : (torrent.length || 0),
-            infoHash: torrent.infoHash,
-            magnetURI: torrent.magnetURI,
-            addedBy: room.self.memberId,
-            addedByName: publicRoomName(room.self.name, room.self.memberId),
-            addedAt: Date.now(),
-            ...(room.e2e ? { enc: true, keyEpoch: seedEpoch } : {}),
-          };
-          const metadata = await verifyRoomFile(seedPath, file, torrent.torrentFile);
-          if (roomFileStamp(filePath) !== originalStamp || rooms.get(room.roomId) !== room || netSuspended || room.kicked) {
-            void Promise.resolve(c.remove(torrent)).catch(() => {});
-            throw new Error('Room session ended or source changed while sharing');
-          }
-          if (settled) return;
-          settled = true; c.removeListener('error', onErr);
-          storageFor(room).metadata.set(file.fileId, metadata);
-          storageFor(room).originals.add(file.fileId);
-          rememberPlaintext(room, file.fileId, filePath, originalStamp);
-          setTransfer(room, file.fileId, { progress: 1, status: 'seeding', haveLocally: true, localPath: filePath, ...(cipherPath ? { cipherPath, cipherReady: true } : {}) });
-          wireTorrentStats(room, torrent);
-          resolve(file);
+            const file: RoomFile = {
+              fileId: torrent.infoHash,
+              name,
+              size: plainSize,
+              infoHash: torrent.infoHash,
+              magnetURI: torrent.magnetURI,
+              addedBy: room.self.memberId,
+              addedByName: publicRoomName(room.self.name, room.self.memberId),
+              addedAt: Date.now(),
+              ...(secret ? { enc: true, keyEpoch: contentKeyEpoch(secret) } : {}),
+            };
+            const metadata = await verifyRoomFile(seedPath, file, torrent.torrentFile, signal);
+            assertRoomSeed(room, prepared);
+            if (roomFileStamp(filePath) !== stamp) throw Error('Source changed while sharing');
+            if (settled) return;
+            rememberPlaintext(room, file.fileId, filePath, stamp);
+            storageFor(room).metadata.set(file.fileId, metadata);
+            storageFor(room).originals.add(file.fileId);
+            setTransfer(room, file.fileId, { progress: 1, status: 'seeding', haveLocally: true, localPath: filePath, ...(cipherPath ? { cipherPath, cipherReady: true } : {}) });
+            wireTorrentStats(room, torrent);
+            settle();
+            resolve(file);
           })().catch(error => {
             void Promise.resolve(c.remove(torrent)).catch(() => {});
             onErr(error);
           });
         });
       } catch (e) { onErr(e); }
-    };
-
-    if (room.e2e) {
-      if (!room.secret) { reject(new Error('Room encryption key not available yet')); return; }
-      // The cipher's on-disk basename MUST equal the torrent name: webtorrent
-      // resolves a seed's read-back store from the METADATA name, so a name
-      // override over a differently-named file yields a seed that hashes fine
-      // but errors 'Not opened' on every piece read — a seeder that serves
-      // nothing. (Same bug class as the native engine's custom-name seed.)
-      // Uniqueness therefore lives in the DIRECTORY: encryption is IV-fresh per
-      // share, so a same-named re-share writing to a fixed path would truncate
-      // the ciphertext backing the still-registered previous seed.
-      fs.mkdirSync(room.cacheDir, { recursive: true });
-      const cipherDir = fs.mkdtempSync(path.join(room.cacheDir, 'share-'));
-      const cipherPath = path.join(cipherDir, `${name}.enc`);
-      const release = diskBudget.reserve([{ root: room.cacheDir, bytes: plainSize + 28 }]);
-      encryptFile(filePath, cipherPath, seedSecret)
-        .finally(release)
-        .then(() => doSeed(cipherPath, `${name}.enc`, cipherPath))
-        .catch((e) => reject(e instanceof Error ? e : new Error(String(e))));
-    } else {
-      doSeed(filePath, name);
-    }
-  }).finally(releaseClient);
+    }).finally(releaseClient);
+  } catch (error) { await discardPreparedSeed(cipherPath); throw error; }
 }
 
 /** Make sure a manifest file exists locally — seed it if already on disk,
@@ -4004,14 +4350,28 @@ function ensureLocal(room: Room, file: RoomFile, allowDownload = true): Promise<
   if (pending) return pending;
   if (state.receives.has(file.fileId)) return Promise.resolve();
   const tr = room.transfers.get(file.fileId);
+  if (allowDownload && !canDownloadRoomFile(room, file.fileId)) {
+    const phase = state.blockedScans.has(file.fileId) ? 'scan-blocked' : 'awaiting-approval';
+    if (!tr?.haveLocally && tr?.phase !== phase) {
+      setTransfer(room, file.fileId, { phase, status: phase === 'scan-blocked' ? 'done' : 'queued' });
+      pushState(room);
+    }
+    return Promise.resolve();
+  }
+  if (allowDownload && waitingForFileScan(tr)) return Promise.resolve();
   const client = clients.get(room.roomId);
   if (client && findTorrent(client, file.infoHash) && !tr?.error && (tr?.haveLocally || (!file.enc && tr?.status !== 'error'))) return Promise.resolve();
   const epoch = state.epochs.get(file.fileId) ?? 0;
-  setTransfer(room, file.fileId, { status: 'queued', phase: 'queued', downSpeed: 0, haveLocally: false }); pushState(room, true);
+  setTransfer(room, file.fileId, { status: 'queued', phase: 'queued', downSpeed: 0, haveLocally: false }); pushState(room);
+  if (!receiveQueue.hasCapacity) {
+    deferredReceives.set(file, { room, file, allowDownload });
+    return Promise.resolve();
+  }
   const job = (async () => {
     const slot = await receiveQueue.acquire(room, file.fileId);
     if (!currentFile(room, file, epoch)) { slot(); return; }
-    const lease: ReceiveLease = { holding: false, release: () => {
+    const lease: ReceiveLease = { holding: false, abort: new AbortController(), release: () => {
+      lease.abort.abort();
       if (lease.timer) clearTimeout(lease.timer); lease.disk?.(); lease.disk = undefined;
       if (state.receives.get(file.fileId) === lease) state.receives.delete(file.fileId);
       slot();
@@ -4028,6 +4388,16 @@ function ensureLocal(room: Room, file: RoomFile, allowDownload = true): Promise<
   state.pending.set(file.fileId, job);
   void job.finally(() => { if (state.pending.get(file.fileId) === job) state.pending.delete(file.fileId); });
   return job;
+}
+
+function requestRoomFile(room: Room, file: RoomFile): void {
+  const state = storageFor(room), tr = room.transfers.get(file.fileId);
+  if (state.blockedScans.has(file.fileId) || tr?.haveLocally || tr?.cipherReady || waitingForFileScan(tr) || tr?.phase === 'scanning') return;
+  state.approvedReceives.add(file.fileId);
+  state.requestedReceives.add(file.fileId);
+  setTransfer(room, file.fileId, { receivePaused: false });
+  persistManifest(room, file);
+  void ensureLocal(room, file);
 }
 
 async function prepareLocal(room: Room, file: RoomFile, isCurrent: () => boolean, allowDownload: boolean): Promise<void> {
@@ -4052,6 +4422,10 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
   if (room.e2e && !file.enc) throw new Error('An encrypted room cannot transfer a plaintext torrent');
   roomDiskName(file); // reject unsupported names before allocating a download
   const known = room.transfers.get(file.fileId);
+  const root = file.enc ? room.cacheDir : room.folder;
+  const lease = state.receives.get(file.fileId);
+  const partial = state.partialPaths.get(file.fileId);
+  const canResume = !!partial && isWritableRoomPartial(root, file, partial);
   let candidate = file.enc ? known?.cipherPath : known?.localPath;
   // Legacy plaintext is a candidate for hash verification, never proof of readiness.
   if (!candidate && !file.enc) {
@@ -4060,7 +4434,9 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
     candidate = path.join(room.folder, segment || '', file.name);
   }
   let verified: string | undefined;
-  if (candidate && fs.existsSync(candidate)) {
+  // WebTorrent verifies individual completed pieces from the retained slot.
+  // A full-file precheck here would reread the same partial data before that pass.
+  if (candidate && !(allowDownload && canResume && candidate === partial) && fs.existsSync(candidate)) {
     setTransfer(room, file.fileId, { phase: 'verifying', status: 'queued', haveLocally: false }); pushState(room, true);
     try {
       const metadata = await verifyRoomFile(candidate, file, state.metadata.get(file.fileId));
@@ -4084,25 +4460,49 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
     }
   }
   if (!isCurrent()) return;
-  if (!verified && !allowDownload) {
-    setTransfer(room, file.fileId, { phase: known?.error ? 'error' : 'queued', status: known?.error ? 'error' : 'queued', progress: 0, cipherReady: false, haveLocally: false }); pushState(room, true); return;
+  const base = file.update && room.files.get(file.update.baseFileId);
+  const basePath = base && canUpdateRoomFile(base, file) ? room.transfers.get(base.fileId)?.localPath : undefined;
+  let rebuilt: RebuiltRoomUpdate | undefined;
+  if (!verified && allowDownload && !canResume && file.enc && basePath && roomFileStamp(basePath)) {
+    rebuilt = await receiveEncryptedRoomUpdate(room, file, basePath, isCurrent, lease?.abort.signal);
+    if (!isCurrent()) {
+      await discardPreparedSeed(rebuilt?.cipherPath);
+      await discardPreparedSeed(rebuilt?.plainPath);
+      return;
+    }
+    if (rebuilt) {
+      verified = rebuilt.cipherPath;
+      state.metadata.set(file.fileId, rebuilt.metadata);
+    } else setTransfer(room, file.fileId, { updateBytes: undefined });
   }
-  const root = file.enc ? room.cacheDir : room.folder;
-  const partial = state.partialPaths.get(file.fileId);
-  const canResume = partial && isManagedRoomPath(root, file.fileId, partial) && path.basename(partial) === roomDiskName(file);
+  if (!verified && !allowDownload) {
+    const phase = state.blockedScans.has(file.fileId) ? 'scan-blocked' : !canDownloadRoomFile(room, file.fileId) ? 'awaiting-approval' : known?.error ? 'error' : 'queued';
+    setTransfer(room, file.fileId, { phase, status: phase === 'error' ? 'error' : phase === 'scan-blocked' ? 'done' : 'queued', progress: 0, cipherReady: false, haveLocally: false }); pushState(room, true); return;
+  }
   if (!verified) {
     fs.mkdirSync(root, { recursive: true }); fs.mkdirSync(room.folder, { recursive: true });
-    const lease = state.receives.get(file.fileId);
     if (lease) lease.disk = diskBudget.reserve([{ root, bytes: file.size + (file.enc ? 28 : 0) }, ...(file.enc ? [{ root: room.folder, bytes: file.size }] : [])]);
   }
   const target = verified ?? (canResume ? partial : newRoomFilePath(root, file.fileId, roomDiskName(file)));
+  let stagedBase = false;
+  if (!verified && !canResume && !file.enc && file.size > 0 && basePath && roomFileStamp(basePath)) {
+    setTransfer(room, file.fileId, { phase: 'verifying', status: 'queued' }); pushState(room, true);
+    try {
+      await pipeline(fs.createReadStream(basePath, { end: file.size - 1 }), fs.createWriteStream(target, { flags: 'wx' }),
+        { signal: lease?.abort.signal });
+      stagedBase = true;
+    } catch (error) {
+      await fs.promises.rm(target, { force: true }).catch(() => {});
+      if (isCurrent()) log('previous room file could not be staged: ' + String(error));
+    }
+    if (!isCurrent()) { await discardPreparedSeed(target); return; }
+  }
   if (verified) state.partialPaths.delete(file.fileId);
   else state.partialPaths.set(file.fileId, target);
   setTransfer(room, file.fileId, { phase: verified ? 'verifying' : 'downloading', status: 'downloading', progress: 0, haveLocally: false, cipherReady: false, error: undefined,
-    ...(file.enc ? { cipherPath: target, localPath: known?.localPath } : { localPath: target }) });
+    ...(file.enc ? { cipherPath: target, localPath: rebuilt?.plainPath ?? known?.localPath } : { localPath: target }) });
   persistManifest(room, file, file.enc ? undefined : target, file.enc ? target : undefined);
   const source = state.metadata.get(file.fileId) ?? file.magnetURI;
-  const lease = state.receives.get(file.fileId);
   let completing: Promise<void> | undefined;
   const finish = (torrent: any) => {
     if (completing) return;
@@ -4116,21 +4516,22 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
       if (!verifiedStamp || roomFileStamp(target) !== verifiedStamp) throw new Error('Room file changed after verification');
       state.metadata.set(file.fileId, raw);
       state.partialPaths.delete(file.fileId);
+      state.requestedReceives.delete(file.fileId);
       if (file.enc) {
         setTransfer(room, file.fileId, { progress: 1, status: 'done', phase: 'ciphertext-ready', cipherReady: true, downSpeed: 0, cipherPath: target });
         persistManifest(room, file, undefined, target);
-        if (known?.error?.stage === 'decryption') {
+        if (rebuilt) {
+          if (!await checkIncomingRoomFile(room, file, rebuilt.plainPath, rebuilt.plainStamp, isCurrent)) return;
+          publishVerifiedRoomPlaintext(room, file, rebuilt.plainPath, rebuilt.plainStamp);
+        } else if (known?.error?.stage === 'decryption') {
           // A persisted failure stays reviewable after restart; an explicit
           // retry or newly received key can clear it using these same bytes.
           setTransfer(room, file.fileId, { status: 'error', phase: 'error', error: known.error });
           persistManifest(room, file); pushState(room, true);
         } else await decryptOne(room, file, target, { metadata: raw, stamp: verifiedStamp });
       } else {
-        rememberPlaintext(room, file.fileId, target, verifiedStamp);
-        setTransfer(room, file.fileId, { progress: 1, status: 'seeding', downSpeed: 0, haveLocally: true, localPath: target });
-        persistManifest(room, file, target);
-        broadcast(room, { t: 'have', memberId: room.self.memberId, fileId: file.fileId });
-        pushState(room, true);
+        if (!await checkIncomingRoomFile(room, file, target, verifiedStamp, isCurrent)) return;
+        publishVerifiedRoomPlaintext(room, file, target, verifiedStamp);
       }
     })().catch(error => {
       if (!isCurrent()) return;
@@ -4142,14 +4543,18 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
   };
   if (lease) lease.holding = true;
   const torrent = addKnownTorrent(c, file.infoHash, source,
-    { path: path.dirname(target), announce: room.trackers, skipVerify: false, storeCacheSlots: 0,
+    { path: path.dirname(target), announce: room.trackers, skipVerify: false, deselect: !allowDownload, storeCacheSlots: 0, noPeersIntervalTime: 20,
+      getAnnounceOpts: () => ({ numwant: verified || completing ? 0 : 2 }),
       store: class {
         constructor(chunkLength: number, options: any) {
           try {
             if (!isCurrent()) throw new Error('Room file operation canceled');
             const raw = roomTorrentMetadata(file, options.torrent.torrentFile);
-            state.metadata.set(file.fileId, raw);
             const store = new RoomChunkStore(chunkLength, options);
+            if (!state.metadata.has(file.fileId)) {
+              state.metadata.set(file.fileId, raw);
+              persistManifest(room, file);
+            }
             if (verified) store.put = (_index: number, _data: unknown, cb: (error: Error) => void) => cb(new Error('Verified room source changed; refusing to overwrite it'));
             else {
               const put = store.put.bind(store); let checkedAt = 0;
@@ -4180,11 +4585,17 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
         cancelFileOperation(room, file.fileId);
         log('room torrent metadata rejected: ' + String(error)); lease?.release(); pushState(room, true); return;
       }
+      if (stagedBase) {
+        const reused = Math.min(file.size, Math.max(0, t.downloaded - t.received));
+        setTransfer(room, file.fileId, { updateBytes: { reused, download: file.size - reused } });
+      }
       wireTorrentStats(room, t);
       persistManifest(room, file, file.enc ? undefined : target, file.enc ? target : undefined);
       t.once('done', () => finish(t));
       if (t.done || t.progress >= 1) finish(t);
     });
+  torrent.on?.('wire', (wire: Parameters<typeof gateRoomFileUploads>[0]) => gateRoomFileUploads(wire,
+    () => isCurrent() && room.transfers.get(file.fileId)?.haveLocally === true));
   torrent.on?.('error', (error: unknown) => {
     if (!isCurrent()) return;
     // Ciphertext seeding errors must not interrupt a local decrypt pipeline or
@@ -4205,7 +4616,19 @@ async function prepareLocalWithClient(room: Room, file: RoomFile, isCurrent: () 
   };
   arm(torrent.torrentFile ? 180_000 : 60_000);
   torrent.on?.('metadata', () => arm(180_000));
-  torrent.on?.('download', () => arm(180_000));
+  let discoveryRetries = 0;
+  torrent.on?.('download', () => { discoveryRetries = 0; arm(180_000); });
+  // A lost WebRTC offer can leave a fetch waiting until after its metadata deadline.
+  // Retry only while its existing receive slot is active and no wire has connected.
+  torrent.on?.('noPeers', (source: string) => {
+    if (source !== 'tracker' || verified || completing || torrent.done || torrent.destroyed || torrent.numPeers > 0
+      || !lease || state.receives.get(file.fileId) !== lease || !isCurrent() || discoveryRetries >= 2) return;
+    const tracker = torrent.discovery?.tracker;
+    if (!tracker) return;
+    discoveryRetries++;
+    try { tracker.update(); }
+    catch (error) { log('room file peer discovery retry failed: ' + String(error)); }
+  });
 }
 
 /** Restored paths are candidates until their original torrent hashes agree. */
@@ -4218,6 +4641,8 @@ function restoreManifestFile(room: Room, pf: PersistedRoomFile): void {
     ...(pf.folderId ? { folderId: pf.folderId } : {}),
     ...(Number.isFinite(pf.folderAt) ? { folderAt: pf.folderAt } : {}),
   };
+  const update = pf.update && readRoomFileUpdate(pf.update);
+  if (update && verifyRoomFileUpdate(room, file, update)) file.update = update;
   if (room.files.size >= ROOM_FILE_LIMIT) throw new Error("Room manifest exceeds 5000 files");
   if (!storeRoomManifestFile(room.files, file)) throw new Error("Saved room manifest exceeds its metadata budget");
   const state = storageFor(room);
@@ -4232,9 +4657,18 @@ function restoreManifestFile(room: Room, pf: PersistedRoomFile): void {
     || (pf.localOriginal === undefined && pf.addedBy === room.self.memberId && !isManagedRoomPath(room.folder, file.fileId, pf.localPath)))) {
     state.originals.add(file.fileId);
   }
-  setTransfer(room, file.fileId, { phase: pf.receivePaused ? 'paused' : pf.localError ? 'error' : 'queued', status: pf.localError ? 'error' : 'queued', error: pf.localError, receivePaused: pf.receivePaused === true,
+  if (pf.receiveApproved === true || pf.receiveRequested === true) state.approvedReceives.add(file.fileId);
+  if (pf.scanBlocked === true && state.approvedReceives.has(file.fileId)) state.blockedScans.add(file.fileId);
+  if (pf.allowUnscanned === true && state.approvedReceives.has(file.fileId)) state.allowUnscanned.add(file.fileId);
+  const approved = canDownloadRoomFile(room, file.fileId);
+  const phase = state.blockedScans.has(file.fileId) ? 'scan-blocked'
+    : pf.receivePaused ? (pf.localError ? 'error' : 'paused') : !approved ? 'awaiting-approval' : pf.localError ? 'error' : 'queued';
+  setTransfer(room, file.fileId, { phase, status: phase === 'scan-blocked' ? 'done' : pf.localError ? 'error' : 'queued', error: pf.localError, receivePaused: pf.receivePaused === true,
     haveLocally: false, cipherReady: false, localPath: pf.localPath, cipherPath: pf.cipherPath });
-  if ((file.enc ? pf.cipherPath : pf.localPath) || effectiveAutoFetch(room, file.folderId)) void ensureLocal(room, file, effectiveAutoFetch(room, file.folderId));
+  if (pf.receiveRequested === true && !pf.receivePaused) state.requestedReceives.add(file.fileId);
+  const download = approved && (state.requestedReceives.has(file.fileId) || effectiveAutoFetch(room, file.folderId));
+  if (file.update?.patch) restorePublishedRoomUpdate(room, file);
+  if (download || (pendingPath && (!pf.partialDownload || approved))) void ensureLocal(room, file, download);
 }
 
 function wireTorrentStats(room: Room, torrent: any): void {
@@ -4252,7 +4686,7 @@ function wireTorrentStats(room: Room, torrent: any): void {
     }
     setTransfer(room, fileId, {
       progress: torrent.progress || (done ? 1 : 0),
-      status: prior?.status === 'error' ? 'error' : prior?.haveLocally ? 'seeding' : prior?.cipherReady ? 'done' : 'downloading',
+      status: prior?.status === 'error' ? 'error' : prior?.haveLocally ? 'seeding' : prior?.cipherReady || waitingForFileScan(prior) ? 'done' : 'downloading',
       phase: prior?.phase && prior.phase !== 'queued' ? prior.phase : 'downloading',
       downSpeed: torrent.downloadSpeed || 0,
       peers: torrent.numPeers || 0,
@@ -4417,7 +4851,9 @@ function applyLocalRekey(room: Room, newCode: string, kickedId: string, kickedNa
 function suspendAllNetworking(): void {
   let n = 0;
   for (const room of Array.from(rooms.values())) {
+    roomSeedControllers.get(room)?.abort();
     void room.fileSyncBlobs?.close();
+    void roomUpdateTransports.get(room)?.close();
     room.pendingServerCommands.cancel();
     try { room.voice.suspend(); } catch { /* ignore */ } // voice leaks the real IP too — tear it down
     teardownLan(room); // the LAN adapter holds a real interface too — revert it with the rest
@@ -4448,7 +4884,9 @@ function suspendAllNetworking(): void {
 function markKicked(room: Room, byName: string): void {
   clearKeyRotationTimer(room);
   if (room.kicked) return;
+  roomSeedControllers.get(room)?.abort();
   room.kicked = true; cancelReceives(room);
+  void roomUpdateTransports.get(room)?.close();
   room.kickedBy = byName;
   logEvent(room, { type: 'kicked', actorId: room.ownerId, actorName: byName, targetName: publicRoomName(room.self.name, room.self.memberId) });
   try { room.voice.suspend(); } catch { /* ignore */ }
@@ -4782,8 +5220,10 @@ function startRoom(p: { roomId: string; name: string; code: string; folder: stri
             const full = path.join(scanRoom.folder, entry);
             try {
               if (fs.statSync(full).isFile()) {
-                const file = await seedLocal(scanRoom, full);
-                if (rooms.get(p.roomId) === scanRoom && !netSuspended && !scanRoom.kicked) mergeFileLocal(scanRoom, file, full);
+                await queueRoomSeed(scanRoom, async () => {
+                  const file = await seedPreparedRoomFile(scanRoom, await prepareRoomSeed(scanRoom, full));
+                  if (rooms.get(p.roomId) === scanRoom && !netSuspended && !scanRoom.kicked) mergeFileLocal(scanRoom, file, full);
+                });
               }
             } catch { /* unreadable files do not stop the room */ }
             await new Promise<void>(resolve => setTimeout(resolve, 20));
@@ -4848,9 +5288,20 @@ function mergeFileLocal(room: Room, file: RoomFile, localPath?: string): void {
   }
 }
 
-async function addFiles(roomId: string, paths: string[], opts?: { folderId?: string; folderName?: string }): Promise<RoomState> {
+async function addFiles(roomId: string, paths: string[], opts: RoomFileAddOptions | undefined,
+  progress: (value: Omit<RoomFileAddProgress, 'roomId'>) => void): Promise<RoomState & { fileAdd: RoomFileAddCounts }> {
   const room = rooms.get(roomId);
   if (!room) throw new Error('Room not active');
+  return queueRoomSeed(room, () => publishRoomFiles(room, paths, opts, progress));
+}
+
+async function publishRoomFiles(room: Room, paths: string[], opts: RoomFileAddOptions | undefined,
+  progress: (value: Omit<RoomFileAddProgress, 'roomId'>) => void): Promise<RoomState & { fileAdd: RoomFileAddCounts }> {
+  assertRoomSeed(room);
+  const updateBase = opts?.updateOf ? room.files.get(opts.updateOf) : undefined;
+  if (opts?.updateOf && (paths.length !== 1 || !updateBase || updateBase.addedBy !== room.self.memberId || !!updateBase.enc !== room.e2e)) {
+    throw Error('Only the original publisher can update this room file');
+  }
   // Track per-file outcomes: resolving with a state while NOTHING was shared
   // used to read as success upstream ("Shared to <room>" with an empty room).
   let added = 0;
@@ -4860,49 +5311,85 @@ async function addFiles(roomId: string, paths: string[], opts?: { folderId?: str
   // carries its folderId — receivers with a per-folder auto-fetch override need
   // the folder known at merge time (the separate 'assign' below is a late
   // belt-and-braces for reordered deliveries, not the primary signal).
-  let targetId = opts?.folderId;
+  let targetId = updateBase?.folderId ?? opts?.folderId;
   if (!targetId && opts?.folderName && paths.length > 0) {
     const existing = Array.from(room.folders.values()).find((f) => f.name === opts.folderName);
     targetId = (existing ?? makeFolder(room, opts.folderName, 'folder', '')).id;
   }
   if (targetId && !room.folders.has(targetId)) targetId = undefined;
-  for (const p of paths) {
-    try {
-      const file = await seedLocal(room, p);
-      if (targetId) applyAssignment(file, targetId, nextAt(file.folderAt ?? 0));
-      // Re-sharing previously deleted content is an explicit revive: lift the
-      // tombstone and stamp the add strictly after the deletion, so the 'add'
-      // we broadcast (and our HELLOs) beat every peer's stored tombstone —
-      // including peers currently offline, once they reconnect.
-      const tombAt = room.tombstones.get(file.fileId);
-      if (tombAt !== undefined) {
-        // Stamp strictly after the deletion so the revive ranks ahead of it, but
-        // never in the future (peers clamp addedAt to now). The revive SIGNATURE is
-        // over tombAt, not addedAt, so it stays valid regardless of this clamp.
-        file.addedAt = Math.min(Math.max(file.addedAt, tombAt + 1), Date.now());
-        const proof = room.tombSigs.get(file.fileId);
-        if (proof) {
-          // Authenticated deletion: only the owner or the member who deleted it may
-          // bring it back, and they sign the revive so peers accept the resurrection.
-          const by = room.self.memberId;
-          const authorized = (!!room.ownerId && by === room.ownerId) || proof.by === by;
-          if (!authorized) throw new Error('This file was removed and can only be restored by the room owner or whoever removed it.');
-          file.revBy = by;
-          file.revPub = room.self.pub;
-          file.revAt = tombAt; // the deletion this revive lifts — makes it self-describing
-          file.revSig = signBytes(room, reviveCanonical(room.topic, { fileId: file.fileId, tombAt, by }));
-          recordRevive(room, file.fileId, tombAt); // our own signed revive — trusted, guards re-deletion
-        }
-        clearTombstone(room, file.fileId);
+  progress({ processed: 0, total: paths.length });
+  const prepare = (filePath: string) => prepareRoomSeed(room, filePath).then(file => ({ file }), error => ({ error }));
+  let ahead: ReturnType<typeof prepare> | undefined;
+  try {
+    for (const [index, p] of paths.entries()) {
+      if (rooms.get(room.roomId) !== room || room.kicked || netSuspended) {
+        firstError ??= 'Room session ended while sharing';
+        break;
       }
-      mergeFileLocal(room, file, p);
-      // Already present (same content shared before) counts as success too.
-      if (room.files.has(file.fileId)) { added++; addedIds.push(file.fileId); }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (!firstError) firstError = msg;
-      log('addFile failed: ' + msg);
+      try {
+        const prepared = await (ahead ?? prepare(p));
+        // While WebTorrent hashes and registers this file, prepare at most one
+        // encrypted successor. The shared client still seeds and publishes in order.
+        ahead = room.e2e && paths[index + 1] && room.files.size + 1 < ROOM_FILE_LIMIT ? prepare(paths[index + 1]) : undefined;
+        if ('error' in prepared) throw prepared.error;
+        const file = await seedPreparedRoomFile(room, prepared.file);
+        if (targetId) applyAssignment(file, targetId, nextAt(file.folderAt ?? 0));
+        if (updateBase) {
+          if (file.fileId === updateBase.fileId || room.files.has(file.fileId)) throw Error('This version is already shared');
+          const update: RoomFileUpdate = { baseFileId: updateBase.fileId, pub: room.self.pub, sig: '' };
+          if (file.enc) {
+            try { update.patch = await prepareEncryptedRoomUpdate(room, updateBase, file, prepared.file); }
+            catch (error) { log('room update patch could not be prepared: ' + String(error)); }
+          }
+          assertRoomSeed(room, prepared.file);
+          update.sig = signBytes(room, roomUpdateCanonical(room, file, update));
+          file.update = update;
+          if (update.patch && !roomManifestCanFit(room.files, file)) {
+            await stopPublishedRoomUpdate(room, file, true).catch(error => log('room update cleanup failed: ' + String(error)));
+            delete update.patch;
+            update.sig = signBytes(room, roomUpdateCanonical(room, file, update));
+          }
+        }
+        // Re-sharing previously deleted content is an explicit revive: lift the
+        // tombstone and stamp the add strictly after the deletion, so the 'add'
+        // we broadcast (and our HELLOs) beat every peer's stored tombstone —
+        // including peers currently offline, once they reconnect.
+        const tombAt = room.tombstones.get(file.fileId);
+        if (tombAt !== undefined) {
+          // Stamp strictly after the deletion so the revive ranks ahead of it, but
+          // never in the future (peers clamp addedAt to now). The revive SIGNATURE is
+          // over tombAt, not addedAt, so it stays valid regardless of this clamp.
+          file.addedAt = Math.min(Math.max(file.addedAt, tombAt + 1), Date.now());
+          const proof = room.tombSigs.get(file.fileId);
+          if (proof) {
+            // Authenticated deletion: only the owner or the member who deleted it may
+            // bring it back, and they sign the revive so peers accept the resurrection.
+            const by = room.self.memberId;
+            const authorized = (!!room.ownerId && by === room.ownerId) || proof.by === by;
+            if (!authorized) throw new Error('This file was removed and can only be restored by the room owner or whoever removed it.');
+            file.revBy = by;
+            file.revPub = room.self.pub;
+            file.revAt = tombAt; // the deletion this revive lifts — makes it self-describing
+            file.revSig = signBytes(room, reviveCanonical(room.topic, { fileId: file.fileId, tombAt, by }));
+            recordRevive(room, file.fileId, tombAt); // our own signed revive — trusted, guards re-deletion
+          }
+          clearTombstone(room, file.fileId);
+        }
+        mergeFileLocal(room, file, p);
+        // Already present (same content shared before) counts as success too.
+        if (room.files.has(file.fileId)) { added++; addedIds.push(file.fileId); }
+        else firstError ??= 'Room capacity reached';
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!firstError) firstError = msg;
+        log('addFile failed: ' + msg);
+      } finally {
+        progress({ processed: index + 1, total: paths.length });
+      }
     }
+  } finally {
+    const unused = await ahead;
+    if (unused && 'file' in unused) await discardPreparedSeed(unused.file.cipherPath);
   }
   if (paths.length > 0 && added === 0) {
     throw new Error(firstError || 'No files could be shared');
@@ -4924,7 +5411,7 @@ async function addFiles(roomId: string, paths: string[], opts?: { folderId?: str
     }
     pushState(room, true);
   }
-  return buildState(room);
+  return { ...buildState(room), fileAdd: { added, failed: paths.length - added } };
 }
 
 // ── Folders / sections (local commands) ───────────────────────────────────────
@@ -5088,6 +5575,7 @@ const closingRooms = new Map<string, Promise<void>>();
 
 async function disposeRoom(room: Room, graceful: boolean): Promise<void> {
   const roomId = room.roomId; receiveQueue.cancelWaiting(room);
+  roomSeedControllers.get(room)?.abort();
   resetHelloSync(room);
   try { room.voice?.suspend(); } catch { /* release pending capture too */ }
   try { teardownLan(room); } catch { /* continue closing other resources */ }
@@ -5113,11 +5601,15 @@ async function disposeRoom(room: Room, graceful: boolean): Promise<void> {
       try { client.destroy((error?: Error | null) => error ? reject(error) : resolve()); }
       catch (error) { reject(error); }
     });
-  } finally { removeFileClient(roomId); refreshFileBudget(); cancelReceives(room); pushResourceStates(); }
+  } finally {
+    await roomSeedTasks.get(room);
+    removeFileClient(roomId); refreshFileBudget(); cancelReceives(room); pushResourceStates();
+  }
 }
 
 async function closeRoom(room: Room, graceful: boolean): Promise<void> {
   void room.fileSyncBlobs?.close();
+  void roomUpdateTransports.get(room)?.close();
   room.pendingServerCommands.cancel();
   const roomId = room.roomId;
   const closing = closingRooms.get(roomId);
@@ -5153,6 +5645,8 @@ async function releaseFile(roomId: string, fileId: string): Promise<void> {
   if (!room) return;
   cancelFileOperation(room, fileId);
   const tr = room.transfers.get(fileId);
+  const file = room.files.get(fileId);
+  if (file && storageFor(room).requestedReceives.delete(fileId)) persistManifest(room, file);
   if (tr) { tr.status = 'done'; tr.released = true; tr.downSpeed = 0; tr.peers = 0; }
   const c = clients.get(roomId), t = c && findTorrent(c, fileId);
   if (t) {
@@ -5163,6 +5657,7 @@ async function releaseFile(roomId: string, fileId: string): Promise<void> {
       } catch (error) { reject(error); }
     });
   }
+  if (file?.update?.patch) await stopPublishedRoomUpdate(room, file);
   if (rooms.get(roomId) === room) pushState(room, true);
 }
 
@@ -5239,20 +5734,12 @@ function reseedFile(roomId: string, fileId: string): void {
   if (storageFor(room).stopping.has(fileId)) throw new Error('File cleanup is in progress');
   if (tr) { tr.released = false; tr.receivePaused = false; }
   persistManifest(room, file);
+  if (file.update?.patch) restorePublishedRoomUpdate(room, file);
   ensureLocal(room, file); // idempotent — re-seeds from disk or re-downloads
   pushState(room, true);
 }
 
-/**
- * Watch-while-downloading: start (or reuse) WebTorrent's own HTTP stream server
- * for one non-E2E room file and hand the renderer a 127.0.0.1 URL to play. The
- * server serves Range requests straight off the live torrent — it blocks on and
- * prioritizes the not-yet-downloaded pieces the player asks for — so a directly-
- * playable file plays before the download finishes. Auto-starts the download if
- * the file isn't being fetched yet (manual mode), and waits for metadata so the
- * torrent's file index actually resolves. Refused for E2E rooms: the swarm
- * carries ciphertext, so there is no plaintext to stream until decrypt.
- */
+/** Serve a verified local plaintext room file to the in-app player. */
 async function watchStream(roomId: string, fileId: string): Promise<{ port: number; index: number }> {
   const startedAt = Date.now();
   if (netSuspended) throw new Error('Rooms are paused: the VPN is down (kill-switch)');
@@ -5261,6 +5748,7 @@ async function watchStream(roomId: string, fileId: string): Promise<{ port: numb
   if (room.e2e) throw new Error('Encrypted room files can only be watched once fully downloaded');
   const file = room.files.get(fileId);
   if (!file) throw new Error('File not found in this room');
+  verifiedLocalFile(roomId, fileId);
   const key = `${roomId}:${fileId}`;
   const existing = streamServers.get(key);
   if (existing) return { port: existing.port, index: 0 };
@@ -5269,7 +5757,7 @@ async function watchStream(roomId: string, fileId: string): Promise<{ port: numb
     let t = findTorrent(c, file.infoHash);
     if (!t) {
       if (room.transfers.get(fileId)?.receivePaused) throw new Error('Receiving is paused. Resume this file before starting playback.');
-      const job = ensureLocal(room, file);
+      const job = ensureLocal(room, file, false);
       receiveQueue.prioritize(room, fileId);
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -5471,6 +5959,7 @@ function updateProfile(p: { name?: string; avatarSeed?: string; color?: string; 
 }
 
 const pendingJoinEpochs = new Map<string, number>();
+const roomsAddingFiles = new Set<string>();
 const pendingScreenEpochs = new Map<string, number>();
 function cancelScreenCapture(roomId: string): void { pendingScreenEpochs.set(roomId, (pendingScreenEpochs.get(roomId) ?? 0) + 1); }
 let joinNetworkEpoch = 0;
@@ -5489,7 +5978,36 @@ ipcRenderer.on('room-cmd', async (_e, msg: any) => {
       if ((pendingJoinEpochs.get(id) ?? 0) !== epoch || networkEpoch !== joinNetworkEpoch) throw new Error('Room join was cancelled');
       data = startRoom(msg.payload);
     }
-    else if (type === 'addFiles') data = await addFiles(msg.roomId, msg.paths, msg.opts);
+    else if (type === 'addFiles') {
+      if (roomsAddingFiles.has(msg.roomId)) throw new Error('A file selection is already being added to this room');
+      roomsAddingFiles.add(msg.roomId);
+      try {
+        data = await addFiles(msg.roomId, msg.paths, msg.opts, fileProgress => {
+          ipcRenderer.send('room-add-files-progress', { reqId, ...fileProgress });
+        });
+      } finally { roomsAddingFiles.delete(msg.roomId); }
+    }
+    else if (type === 'browserTracker') {
+      const room = rooms.get(msg.roomId);
+      if (!room || room.kicked || netSuspended) throw Error('Room not active');
+      const tracker = String(msg.tracker || '');
+      if (!tracker.startsWith('wss://') && !tracker.startsWith('ws://127.0.0.1:')) throw Error('Invalid browser tracker');
+      const turn = msg.turn as RTCIceServer | undefined;
+      const previousTurn = room.browserTurn;
+      const iceChanged = turn?.username !== previousTurn?.username;
+      if (iceChanged) {
+        const pos = previousTurn ? room.iceServers.indexOf(previousTurn) : -1;
+        if (pos >= 0) room.iceServers.splice(pos, 1);
+        if (turn) room.iceServers.unshift(turn);
+        room.browserTurn = turn;
+      }
+      if (room.browserTracker !== tracker || iceChanged) {
+        room.trackers = [tracker, ...room.trackers.filter(address => address !== tracker && address !== room.browserTracker)];
+        room.browserTracker = tracker;
+        restartTracker(room, true);
+      }
+      data = room.trackers;
+    }
     else if (type === 'createFolder') data = createFolder(msg.roomId, msg.name, msg.icon, msg.color, msg.parentId ? String(msg.parentId) : undefined);
     else if (type === 'updateFolder') data = updateFolder(msg.roomId, msg.folderId, msg.patch || {});
     else if (type === 'rename') data = renameRoom(msg.roomId, msg.name);
@@ -5587,6 +6105,12 @@ ipcRenderer.on('room-cmd', async (_e, msg: any) => {
     else if (type === 'releaseFile') { await releaseFile(msg.roomId, msg.fileId); data = { ok: true }; }
     else if (type === 'reseedFile') { reseedFile(msg.roomId, msg.fileId); data = { ok: true }; }
     else if (type === 'verifiedFile') data = verifiedLocalFile(msg.roomId, msg.fileId);
+    else if (type === 'verifiedGuestFile') {
+      const r = rooms.get(msg.roomId);
+      if (!r || r.kicked || netSuspended || r.self.memberId !== r.ownerId || msg.stamp !== JSON.stringify([r.ownerId, r.topic])) throw Error('Guest room unavailable');
+      const filename = verifiedLocalFile(msg.roomId, msg.fileId);
+      data = { filename, proof: storageFor(r).proofs.get(msg.fileId)!.stamp };
+    }
     else if (type === 'watchStream') data = await watchStream(msg.roomId, String(msg.fileId || ''));
     else if (type === 'removeFile') {
       const r = rooms.get(msg.roomId);
@@ -5710,6 +6234,16 @@ ipcRenderer.on('room-cmd', async (_e, msg: any) => {
       }
     }
     else if (type === 'chat') { data = await sendChat(msg.roomId, String((msg.payload || {}).text || ''), (msg.payload || {}).replyTo ? String((msg.payload || {}).replyTo) : undefined, msg.payload?.id); }
+    else if (type === 'guestChat') {
+      const r = rooms.get(msg.roomId);
+      const message = chatEnvelope(msg.message);
+      if (!r || r.kicked || netSuspended || r.self.memberId !== r.ownerId || msg.stamp !== JSON.stringify([r.ownerId, r.topic])
+        || !message || r.members.has(message.memberId) || message.chatV !== 2 || !verifyChat(r, message)) throw Error('Guest chat unavailable');
+      const saved = { ...message, receivedAt: msg.message.receivedAt, signedTopic: r.topic };
+      addChat(r, saved, false, true);
+      broadcast(r, { t: 'chat', ...message, pub: message.pub!, sig: message.sig! });
+      data = { ok: true };
+    }
     else if (type === 'editChat') { await editChat(msg.roomId, String((msg.payload || {}).msgId || ''), String((msg.payload || {}).text || '')); data = { ok: true }; }
     else if (type === 'typing') {
       // Fire-and-forget liveness: tell peers we're composing. Rate-limited so a
@@ -5983,14 +6517,34 @@ ipcRenderer.on('room-cmd', async (_e, msg: any) => {
     }
     else if (type === 'fetchFile') {
       const r = rooms.get(msg.roomId);
-      if (!r) throw new Error('Room not active');
+      if (!r || r.kicked || netSuspended) throw new Error('Room not active');
       const f = r.files.get(String(msg.fileId || ''));
       if (!f) throw new Error('File not found in this room');
       await storageFor(r).stopping.get(f.fileId);
       if (rooms.get(r.roomId) !== r || r.files.get(f.fileId) !== f) throw new Error('Room file session ended');
-      setTransfer(r, f.fileId, { receivePaused: false }); persistManifest(r, f);
-      ensureLocal(r, f);
+      requestRoomFile(r, f);
       pushState(r, true);
+      data = buildState(r);
+    }
+    else if (type === 'approveRoomFiles') {
+      const r = rooms.get(msg.roomId);
+      if (!r || r.kicked || netSuspended) throw Error('Room not active');
+      if (!Array.isArray(msg.fileIds) || msg.fileIds.length > ROOM_FILE_LIMIT) throw Error('Invalid file approval selection');
+      const ids = [...new Set<string>(msg.fileIds)];
+      for (let offset = 0; offset < ids.length; offset += ROOM_HELLO_ENTRIES) {
+        withRoomManifestBatch(r, () => {
+          for (const id of ids.slice(offset, offset + ROOM_HELLO_ENTRIES)) {
+            const file = r.files.get(id);
+            if (file && r.transfers.get(id)?.phase === 'awaiting-approval') requestRoomFile(r, file);
+          }
+        });
+      }
+      pushState(r, true); data = buildState(r);
+    }
+    else if (type === 'reviewRoomFileScan') {
+      const r = rooms.get(msg.roomId), file = r?.files.get(String(msg.fileId || ''));
+      if (!r || !file || r.kicked || netSuspended) throw Error('Room file unavailable');
+      reviewIncomingRoomFile(r, file, msg.allowUnscanned === true);
       data = buildState(r);
     }
     else if (type === 'pauseReceive') {
@@ -6000,17 +6554,21 @@ ipcRenderer.on('room-cmd', async (_e, msg: any) => {
       let stop = state.stopping.get(f.fileId);
       if (!stop) {
         const tr = r.transfers.get(f.fileId);
-        if (tr?.haveLocally || tr?.cipherReady || tr?.phase === 'verifying' || tr?.phase === 'decrypting') throw new Error('This file is no longer receiving network data');
+        if (tr?.haveLocally || tr?.cipherReady || tr?.phase === 'verifying' || tr?.phase === 'decrypting' || tr?.phase === 'scanning'
+          || tr?.phase === 'awaiting-approval' || waitingForFileScan(tr)) throw new Error('This file is no longer receiving network data');
         const lease = state.receives.get(f.fileId);
+        const preparation = state.pending.get(f.fileId);
         closeStreamServers(r.roomId, f.fileId);
         cancelFileOperation(r, f.fileId, true);
+        lease?.abort.abort();
+        state.requestedReceives.delete(f.fileId);
         setTransfer(r, f.fileId, { receivePaused: true, phase: 'paused', status: 'queued', error: undefined, downSpeed: 0, peers: 0 });
         persistManifest(r, f);
         const c = clients.get(r.roomId), torrent = c && findTorrent(c, f.infoHash);
         stop = (torrent ? new Promise<void>((resolve, reject) => {
           try { void Promise.resolve(c.remove(torrent, (error?: Error) => error ? reject(error) : resolve())).catch(reject); }
           catch (error) { reject(error); }
-        }) : Promise.resolve()).finally(() => lease?.release());
+        }) : (preparation ?? Promise.resolve())).finally(() => lease?.release());
         state.stopping.set(f.fileId, stop);
       }
       try { await stop; }

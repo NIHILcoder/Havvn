@@ -5,6 +5,7 @@ import type { RoomState } from '../../../shared/types';
 import { validKeyRotationPlan } from '../../../shared/room-key-rotation';
 import { Button, Modal } from '../../components';
 import { NumberInput } from '../../components/NumberInput';
+import { OperationProgress } from '../../components/OperationProgress';
 import { useTranslation } from '../../utils/i18nContext';
 import { useHostWindow } from '../../utils/hostWindow';
 import './RoomKeyRotationModal.css';
@@ -13,7 +14,9 @@ export function RoomKeyRotationModal({ room, onClose }: { room: RoomState; onClo
   const { t } = useTranslation(), host = useHostWindow();
   const [intervalDraft, setIntervalDraft] = useState(String(room.keyRotation?.intervalMinutes ?? 60));
   const [repetitions, setRepetitions] = useState(String(room.keyRotation ? room.keyRotation.remaining ?? 0 : 1));
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [actionInProgress, setActionInProgress] = useState<'now' | 'start' | 'stop' | null>(null);
+  const [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const busy = actionInProgress !== null;
   const [current, setCurrent] = useState(room), operation = useRef(false);
   // A command's confirmed result stays useful until the corresponding live push arrives.
   useEffect(() => setCurrent(room), [room]);
@@ -22,14 +25,14 @@ export function RoomKeyRotationModal({ room, onClose }: { room: RoomState; onClo
   const disabled = busy || !room.canManage || !!room.kicked;
   async function run(action: 'now' | 'start' | 'stop') {
     if (operation.current) return;
-    operation.current = true; setBusy(true); setError(''); setNotice('');
+    operation.current = true; setActionInProgress(action); setError(''); setNotice('');
     try {
       const state = action === 'now' ? await window.api.rooms.rotateKey(room.roomId)
         : await window.api.rooms.setKeyRotation(room.roomId, action === 'stop' ? null : plan);
       setCurrent(state);
       setNotice(t(action === 'now' ? 'rooms.keys.rotated' : action === 'stop' ? 'rooms.keys.stopped' : 'rooms.keys.scheduled'));
     } catch (e) { setError(String(e instanceof Error ? e.message : e)); }
-    finally { operation.current = false; setBusy(false); }
+    finally { operation.current = false; setActionInProgress(null); }
   }
   return createPortal(<Modal title={t('rooms.keys.title')} icon="lock" size="md" onClose={onClose} busy={busy}
     footer={<Button variant="secondary" onClick={onClose} disabled={busy}>{t('common.close')}</Button>}>
@@ -51,6 +54,7 @@ export function RoomKeyRotationModal({ room, onClose }: { room: RoomState; onClo
         <Button variant="secondary" disabled={disabled} onClick={() => void run('stop')}>{t('rooms.keys.stop')}</Button>
       </div>}
       <small>{t('rooms.keys.runtime')}</small>
+      {actionInProgress && <OperationProgress label={t(`rooms.keys.working.${actionInProgress}`)} value={null} />}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="room-key-rotation-error" role="alert"><ErrorMessage error={error} /></p>}
     </div>

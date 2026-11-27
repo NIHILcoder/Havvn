@@ -1,11 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial Electron IPC doubles intentionally accept mixed event/command shapes. */
 import { EventEmitter } from 'node:events';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROOM_RESOURCES } from '../../shared/room-resources';
 import { RoomConnectionMonitor } from '../../shared/room-diagnostics';
 import type { RoomState } from '../../shared/types';
 import { RoomStateEncoder, RoomStateDecoder } from '../../shared/room-state-ipc';
 import type { RoomDocuments } from './room-documents';
+import { chatCanonical, chatContextCanonical } from '../../shared/room-canonicals';
+import { guestRoomStamp } from './room-guest-access';
 
 const env = vi.hoisted(() => ({
   windows: [] as any[], listeners: new Map<string, (...args: any[]) => void>(), handlers: new Map<string, (...args: any[]) => any>(),
@@ -451,6 +454,51 @@ async function joinRoom() {
   env.autoReady = true; env.autoReply = true;
   return manager.getRoom('room-A');
 }
+
+it('uses the confirmed local owner and a separate signing identity for guest chat', async () => {
+  await joinRoom();
+  const win = env.windows[0];
+  const state = { ...roomState(), ownerId: 'A', canManage: true };
+  const encoder = new RoomStateEncoder();
+  const publish = () => emit(win, 'room-state', structuredClone(encoder.encode(state)));
+  const stamp = guestRoomStamp(state);
+  const keys = generateKeyPairSync('ed25519', { publicKeyEncoding: { format: 'pem', type: 'spki' },
+    privateKeyEncoding: { format: 'pem', type: 'pkcs8' } });
+  const guest = { label: 'Reader', pub: keys.publicKey, priv: keys.privateKey };
+  publish();
+  await expect(manager.postGuestChat(state.roomId, guest, 'hello', stamp)).rejects.toThrow('Guest chat unavailable');
+  expect(env.committed).not.toHaveBeenCalled();
+  env.rooms[0].ownerId = 'A';
+  await expect(manager.postGuestChat(state.roomId, guest, 'hello', 'stale')).rejects.toThrow('Guest chat unavailable');
+  await manager.postGuestChat(state.roomId, guest, 'hello', stamp);
+  const message = env.committed.mock.calls[0][0];
+  expect(message).toMatchObject({ name: 'Guest · Reader', text: 'hello', pub: guest.pub, chatV: 2 });
+  expect(message.memberId).not.toBe(state.ownerId);
+  expect(verify(null, chatCanonical(state.topicHash, message), guest.pub, Buffer.from(message.sig, 'base64'))).toBe(true);
+  expect(verify(null, chatContextCanonical(state.topicHash, message), guest.pub, Buffer.from(message.contextSig, 'base64'))).toBe(true);
+  expect(commands(win).at(-1)).toMatchObject({ type: 'guestChat', roomId: state.roomId, stamp, message });
+  env.rooms[0].code = 'rotated';
+  expect(manager.guestAccessState(state.roomId)).toBeNull();
+});
+
+it('keeps a large file add alive while the engine reports progress', async () => {
+  await joinRoom();
+  env.autoReply = false;
+  const win = env.windows[0];
+  const main = { isDestroyed: () => false, webContents: { send: vi.fn() } };
+  manager.setMainWindow(main as any);
+  const paths = Array.from({ length: 117 }, (_, i) => `D:/source/file-${i}.txt`);
+  const pending = manager.addFiles('room-A', paths, { folderId: 'folder' });
+  await flush();
+  const command = commands(win).findLast(c => c.type === 'addFiles');
+  expect(command).toMatchObject({ paths, opts: { folderId: 'folder' } });
+  await vi.advanceTimersByTimeAsync(6 * 60_000);
+  emit(win, 'room-add-files-progress', { reqId: command.reqId, processed: 42, total: 117 });
+  await vi.advanceTimersByTimeAsync(6 * 60_000);
+  expect(main.webContents.send).toHaveBeenCalledWith('rooms:addFilesProgress', { roomId: 'room-A', processed: 42, total: 117 });
+  reply(win, 'addFiles', { ...roomState(), fileAdd: { added: 116, failed: 1 } });
+  expect(await pending).toEqual({ state: roomState(), added: 116, failed: 1 });
+});
 
 describe('chat and settings acknowledgments', () => {
   it('persists rotation schedules only from the trusted engine and includes them when restoring a room', async () => {
