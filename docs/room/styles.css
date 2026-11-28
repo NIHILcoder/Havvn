@@ -34,6 +34,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 }
 
 .shell { min-height: 100%; display: flex; flex-direction: column; }
+.shell.room {
+  padding-inline-start: env(safe-area-inset-left);
+  padding-inline-end: env(safe-area-inset-right);
+  padding-block-start: env(safe-area-inset-top);
+  padding-block-end: env(safe-area-inset-bottom);
+}
 .shell.gate { align-items: center; justify-content: center; padding: 24px; }
 
 .top {
@@ -56,6 +62,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 }
 .top h1 .wmh { height: 11px; width: auto; display: block; }
 .top h1 .hsep { font-family: var(--mono); color: var(--blaze-hot); font-weight: 400; }
+.room-title { min-width: 0; overflow-wrap: anywhere; }
 .room-id { flex: 1; min-width: 0; }
 .room-id .topic {
   margin: 4px 0 0; font-size: 11px; color: var(--muted);
@@ -255,8 +262,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   padding: 2px 0 2px 8px; margin-bottom: 4px;
   min-width: 0; overflow: hidden; overflow-wrap: anywhere;
 }
-.acts { display: none; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-.msg:hover .acts, .msg:focus-within .acts { display: flex; }
+.acts { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+@media (hover: hover) and (pointer: fine) {
+  .msg:not(:hover):not(:focus-within) .acts { opacity: 0; }
+}
+@media (pointer: coarse) {
+  .acts button, .pill { min-height: 44px; min-width: 40px; }
+}
 .acts button, .pill {
   border: 1px solid var(--line0); background: var(--elev); color: var(--text-2);
   font-size: 11px; padding: 2px 6px; cursor: pointer;
@@ -291,7 +303,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   .shell.room[data-tab="people"] .col.people,
   .shell.room[data-tab="watch"] .col.stage,
   .shell.room[data-tab="chat"] .col.chat { display: flex; }
-  .top .status { display: none; }
+  .room .top { flex-wrap: wrap; }
+  .room .top .status { order: 1; flex: 0 0 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .room .top h1 .wmh, .room .top h1 .hsep { display: none; }
   .top h1 { font-size: 12px; }
 }
 

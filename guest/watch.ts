@@ -3,7 +3,7 @@
  * Together-sync is applied by the UI against GuestRoom.sendSync / onSync.
  */
 
-import { PUBLIC_STUN_SERVERS } from '../shared/room-guest-url';
+import { PUBLIC_STUN_SERVERS, type BrowserTurn } from '../shared/room-guest-url';
 
 export interface WatchHandle {
   fileId: string;
@@ -13,7 +13,9 @@ export interface WatchHandle {
 interface WtFile {
   name: string;
   renderTo?(el: HTMLMediaElement, opts?: { autoplay?: boolean; controls?: boolean }): void;
-  getBlobURL(cb: (err: Error | null, url: string) => void): void;
+  streamTo?(el: HTMLMediaElement): void;
+  blob?(): Promise<Blob>;
+  getBlobURL?(cb: (err: Error | null, url: string) => void): void;
 }
 
 interface WtTorrent {
@@ -24,6 +26,7 @@ interface WtClient {
   add(magnet: string, opts: unknown, cb: (t: WtTorrent) => void): void;
   remove(t: WtTorrent): void;
   destroy(): void;
+  createServer?(opts: { controller: ServiceWorkerRegistration }): void;
 }
 
 declare const WebTorrent: { new (opts?: unknown): WtClient; WEBRTC_SUPPORT?: boolean } | undefined;
@@ -38,10 +41,11 @@ export function playMagnet(
   fileName: string,
   media: HTMLMediaElement,
   trackers: string[],
+  turn?: BrowserTurn,
 ): WatchHandle {
   if (typeof WebTorrent === 'undefined') throw new Error('no-wt');
   const client = new WebTorrent({
-    tracker: { rtcConfig: { iceServers: [...PUBLIC_STUN_SERVERS] } },
+    tracker: { rtcConfig: { iceServers: turn ? [turn] : [...PUBLIC_STUN_SERVERS] } },
   });
   let torrent: WtTorrent | null = null;
   let destroyed = false;
@@ -55,12 +59,29 @@ export function playMagnet(
     if (typeof file.renderTo === 'function') {
       file.renderTo(media, { autoplay: false, controls: true });
     } else {
-      file.getBlobURL((err, url) => {
+      const applyBlob = (err: Error | null, url: string) => {
         if (err || !url) return;
         if (destroyed) { URL.revokeObjectURL(url); return; }
         blobUrl = url;
         media.src = url;
-      });
+      };
+      void (async () => {
+        if (file.streamTo && client.createServer && 'serviceWorker' in navigator) {
+          try {
+            const controller = await navigator.serviceWorker.register('./sw.js');
+            const ready = await navigator.serviceWorker.ready;
+            if (destroyed) return;
+            if (controller.scope !== ready.scope) throw Error('Unexpected player scope');
+            client.createServer({ controller: ready });
+            file.streamTo(media);
+            return;
+          } catch { /* use a downloaded blob if workers are unavailable */ }
+        }
+        if (destroyed) return;
+        if (file.blob) {
+          try { applyBlob(null, URL.createObjectURL(await file.blob())); } catch { /* transfer stopped */ }
+        } else file.getBlobURL?.(applyBlob);
+      })();
     }
   });
   return {

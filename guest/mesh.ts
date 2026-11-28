@@ -675,7 +675,7 @@ export class GuestRoom {
       }
     }
     if ((msg.t === 'hello' || msg.t === 'ping') && !this.members.has(msg.memberId) && this.members.size >= ROOM_MEMBER_LIMIT) return;
-    if (['have', 'bye', 'typing', 'react-file', 'react-chat', 'prog'].includes(msg.t) && !this.members.has(msg.memberId)) return;
+    if (['have', 'typing', 'react-file', 'react-chat', 'prog'].includes(msg.t) && !this.members.has(msg.memberId)) return;
     if (msg.t === 'transfer' && !this.ownerId && (!this.ownerPin || this.ownerPin === msg.by)) this.ownerId = msg.by;
     if (msg.t === 'transfer' && this.ownerId && msg.by !== this.ownerId) return;
     if (msg.t === 'transfer' && msg.banState && (msg.banState.ownerId !== msg.by || msg.banState.bans.includes(msg.newOwnerId) || !(await this.adoptBanState(msg.banState)))) return;
@@ -829,11 +829,6 @@ export class GuestRoom {
         this.onChange();
         break;
       }
-      case 'bye':
-        this.members.delete(msg.memberId);
-        this.voice.onMemberGone(msg.memberId);
-        this.onChange();
-        break;
       case 'rename':
         await this.applyRename(msg);
         break;

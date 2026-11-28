@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Havvn</title>
+  <link rel="stylesheet" href="./guest-access.css">
+  <script type="module" src="./guest-access.js"></script>
+</head>
+<body>
+  <div class="brand-bar">
+    <div class="frame brand">
+      <img src="./guest-mark.svg" width="34" height="20" alt="">
+      <img src="./guest-wordmark.svg" width="77" height="18" alt="Havvn">
+    </div>
+  </div>
+  <main class="frame">
+    <header class="room-header">
+      <div class="room-heading">
+        <h1 id="name">Havvn</h1>
+        <span id="role" class="room-role" hidden></span>
+      </div>
+      <p id="topic" hidden></p>
+      <p id="status" role="status"></p>
+      <noscript>Enable JavaScript to open this guest link.</noscript>
+    </header>
+    <div id="room" class="room-grid" hidden>
+      <section aria-labelledby="files-title">
+        <h2 id="files-title"></h2>
+        <ul id="files" class="panel-content" tabindex="0" aria-labelledby="files-title"></ul>
+      </section>
+      <section aria-labelledby="chat-title">
+        <h2 id="chat-title"></h2>
+        <div class="panel-content">
+          <ol id="chat" tabindex="0" aria-labelledby="chat-title"></ol>
+          <form id="compose" hidden>
+            <label for="message" id="message-label"></label>
+            <div class="compose-row">
+              <textarea id="message" rows="2" maxlength="2000" required></textarea>
+              <button type="submit" id="send"></button>
+            </div>
+          </form>
+          <p id="action" role="status" hidden></p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

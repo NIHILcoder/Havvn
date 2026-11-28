@@ -100,7 +100,15 @@
   .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line2); clip-path: none; }
   .btn.ghost:hover { background: var(--blaze-bg); border-color: var(--blaze); color: var(--blaze-hot); filter: none; }
   .btn[disabled] { opacity: .5; cursor: default; }
-  .btn:focus-visible { outline: 2px solid var(--blaze-hot); outline-offset: 2px; }
+  .btn:focus-visible { clip-path: none; outline: 2px solid var(--blaze-hot); outline-offset: 2px; }
+
+  @media (max-width: 460px) {
+    body { padding: 16px; }
+    .file { flex-wrap: wrap; gap: 8px; }
+    .file .name { white-space: normal; overflow-wrap: anywhere; }
+    .file .actions:not(:empty) { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }
+    .file .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
+  }
 
   .hint { margin-top: 18px; font-size: 11.5px; color: var(--muted); line-height: 1.6; font-family: var(--mono); }
   .hint.error { color: var(--danger); }

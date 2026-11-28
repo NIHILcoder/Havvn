@@ -11,7 +11,7 @@ import { classifyMediaKind } from '../shared/media';
 import { GuestRoom, type GuestSnapshot, type GuestFile, type SyncEvent } from './mesh';
 import { identiconSvg, makeAvatarSeed, randomAvatarBase } from './identicon';
 import { t, detectLang, persistLang, type GuestLang, type GuestKey } from './i18n';
-import { parseGuestLocation, PUBLIC_STUN_SERVERS } from '../shared/room-guest-url';
+import { parseGuestLocation, PUBLIC_STUN_SERVERS, roomGuestHash } from '../shared/room-guest-url';
 import { generateIdentityWeb, type GuestIdentity } from '../shared/room-web-crypto';
 import { parseChatSegments, splitLinks, isCopyworthy } from '../shared/chat-format';
 import { CHAT_REACT_EMOJIS } from '../shared/reactions';
@@ -245,7 +245,7 @@ export class GuestApp {
       const loc = this.loc();
       const room = new GuestRoom({
         identity, name: chosenName, avatarSeed: seed,
-        iceServers: [...PUBLIC_STUN_SERVERS],
+        iceServers: loc.turn ? [loc.turn] : [...PUBLIC_STUN_SERVERS],
         trackers: loc.trackers,
         onChange: () => this.queuePaint(),
       });
@@ -253,7 +253,7 @@ export class GuestApp {
       if (hint) hint.textContent = this.L('connecting');
       await room.join(invite);
       try {
-        const hash = '#' + encodeURIComponent(invite);
+        const hash = roomGuestHash(invite, loc.turn);
         if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
       } catch { /* ignore */ }
       this.room = room;
@@ -290,7 +290,7 @@ export class GuestApp {
       <div class="shell room" data-tab="${this.tab}">
         <header class="top" id="hdr"></header>
         <div class="banner" id="banner" hidden></div>
-        <nav class="tabs" role="tablist">
+        <nav class="tabs" aria-label="${esc(this.L('roomNavigation'))}">
           <button type="button" data-tab="people">${this.L('people')}</button>
           <button type="button" data-tab="watch">${this.L('watch')}</button>
           <button type="button" data-tab="chat">${this.L('chat')}</button>
@@ -342,8 +342,10 @@ export class GuestApp {
     this.patchTyping(s);
     this.patchReply(s);
     this.root.querySelector('.shell.room')?.setAttribute('data-tab', this.tab);
-    this.root.querySelectorAll('[data-tab]').forEach((b) => {
-      (b as HTMLElement).classList.toggle('on', (b as HTMLElement).dataset.tab === this.tab);
+    this.root.querySelectorAll<HTMLButtonElement>('.tabs [data-tab]').forEach(button => {
+      const active = button.dataset.tab === this.tab;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-pressed', String(active));
     });
   }
 
@@ -358,10 +360,10 @@ export class GuestApp {
     hdr.innerHTML = `
       ${MARK}
       <div class="room-id">
-        <h1>${WORDMARK}<span class="hsep">//</span> ${esc(s.roomName || hudTitle(this.lang))}</h1>
+        <h1>${WORDMARK}<span class="hsep">//</span><span class="room-title">${esc(s.roomName || hudTitle(this.lang))}</span></h1>
         ${s.topic ? `<p class="topic">${esc(s.topic)}</p>` : ''}
       </div>
-      <div class="status ${s.connected ? 'ok' : ''}"><span class="dot ${s.connected ? 'live' : ''}"></span>${esc(conn)} · ${this.L('peers', { n: s.peerCount })}${esc(wait)}</div>
+      <div class="status ${s.connected ? 'ok' : ''}" role="status"><span class="dot ${s.connected ? 'live' : ''}"></span><span>${esc(conn)} · ${this.L('peers', { n: s.peerCount })}${esc(wait)}</span></div>
       ${langButtons(this.lang)}
       <button type="button" class="ghost" data-act="leave">${this.L('leave')}</button>`;
   }
@@ -511,7 +513,7 @@ export class GuestApp {
     this.watch?.destroy();
     const loc = this.loc();
     try {
-      this.watch = playMagnet(f.magnetURI, f.fileId, f.name, media, loc.trackers);
+      this.watch = playMagnet(f.magnetURI, f.fileId, f.name, media, loc.trackers, loc.turn);
     } catch {
       this.watch = null; this.reportReadiness('error');
     }

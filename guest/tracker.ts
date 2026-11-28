@@ -5,6 +5,7 @@
  */
 
 import { hexToBinary, binaryToHex, randomHex } from '../shared/room-web-crypto';
+export { parseBrowserTurn } from '../shared/room-guest-url';
 
 export interface MeshWire {
   readonly connected: boolean;
@@ -19,6 +20,7 @@ export class DataWire implements MeshWire {
   connected = false;
   private channel: RTCDataChannel | null = null;
   private dataFn: DataFn | null = null;
+  private binaryFn: ((data: Uint8Array) => void) | null = null;
   private closeFn: CloseFn | null = null;
   private closed = false;
 
@@ -36,13 +38,14 @@ export class DataWire implements MeshWire {
     ch.onopen = () => { this.connected = true; };
     ch.onclose = () => this.destroy();
     ch.onmessage = (e) => {
-      if (!this.dataFn) return;
-      if (typeof e.data === 'string') this.dataFn(e.data);
-      else this.dataFn(new TextDecoder().decode(e.data as ArrayBuffer));
+      if (typeof e.data === 'string') this.dataFn?.(e.data);
+      else if (this.binaryFn) this.binaryFn(new Uint8Array(e.data as ArrayBuffer));
+      else this.dataFn?.(new TextDecoder().decode(e.data as ArrayBuffer));
     };
   }
 
   onData(fn: DataFn): void { this.dataFn = fn; }
+  onBinary(fn: (data: Uint8Array) => void): void { this.binaryFn = fn; }
   onClose(fn: CloseFn): void { this.closeFn = fn; }
 
   send(data: string): void {

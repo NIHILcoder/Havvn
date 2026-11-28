@@ -1,12 +1,13 @@
 const path = require('path');
 
 module.exports = {
-  entry: './guest/index.ts',
+  entry: { guest: './guest/index.ts', rendezvous: './guest/tracker.ts', 'guest-access': './guest/guest-access.ts' },
   target: 'web',
   output: {
-    path: path.resolve(__dirname, 'docs/room'),
-    filename: 'guest.js',
+    path: path.resolve(__dirname, 'dist/guest'),
+    filename: '[name].js',
     iife: true,
+    library: { name: 'HavvnBrowser', type: 'window' },
   },
   resolve: {
     extensions: ['.ts', '.js'],
