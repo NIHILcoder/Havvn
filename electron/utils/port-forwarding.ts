@@ -341,6 +341,15 @@ export function getPortForwarding(): PortForwardingService {
   return service;
 }
 
+/** A read-only IGD query. Never acquires or changes a port lease. */
+export async function readRouterExternalIp(): Promise<string | null> {
+  const { default: Client } = await import('@silentbot1/nat-api/lib/upnp/index.js');
+  const client = new Client({ permanentFallback: false });
+  try { return await bounded(client.externalIp()); }
+  catch { return null; }
+  finally { await bounded(client.destroy()).catch(() => {}); }
+}
+
 /**
  * (Re)start or stop forwarding based on the persisted setting and the torrent
  * client's current listening port. Called on startup and whenever the relevant

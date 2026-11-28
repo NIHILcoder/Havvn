@@ -8,7 +8,7 @@ vi.mock('@silentbot1/nat-api/lib/upnp/index.js', () => ({ default: class { const
 vi.mock('nat-pmp', () => ({ connect: () => mocks.pmp }));
 vi.mock('./logger', () => ({ logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn() }) } }));
 vi.mock('../db/store', () => ({ getSettings: async () => ({ portForwarding: true }) }));
-import { getPortForwarding, stopPortForwarding } from './port-forwarding';
+import { getPortForwarding, readRouterExternalIp, stopPortForwarding } from './port-forwarding';
 
 describe('port forwarding callback adapters', () => {
   beforeEach(() => {
@@ -26,6 +26,13 @@ describe('port forwarding callback adapters', () => {
     mocks.pmp.externalIp.mockImplementation(cb => cb(null, { ip: [203, 0, 113, 2] }));
   });
   afterEach(async () => { await stopPortForwarding(); vi.useRealTimers(); });
+
+  it('asks for the WAN address without acquiring or changing a port lease', async () => {
+    expect(await readRouterExternalIp()).toBe('203.0.113.1');
+    expect(mocks.upnp.portMapping).not.toHaveBeenCalled();
+    expect(mocks.upnp.portUnmapping).not.toHaveBeenCalled();
+    expect(mocks.upnp.destroy).toHaveBeenCalledOnce();
+  });
 
   it('maps and removes using the UPnP promise API', async () => {
     await getPortForwarding().start(51413);
