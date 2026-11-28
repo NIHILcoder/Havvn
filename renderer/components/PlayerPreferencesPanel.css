@@ -4,8 +4,8 @@
 .player-preferences[open] > summary svg { transform: rotate(90deg); }
 .player-preferences[open] { max-height: min(40vh, 290px); overflow-y: auto; }
 .player-preferences-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px 16px; margin-top: 12px; }
-.player-preferences-grid label { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; }
-.player-preferences-grid .custom-select-trigger, .player-preferences-grid input:not([type=color]) { min-width: 0; width: 100%; min-height: 36px; background: var(--color-bg-primary); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 6px 10px; font-size: inherit; }
+.player-preferences-grid > label, .player-subtitle-setting { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; }
+.player-preferences-grid .custom-select-trigger, .player-preferences-grid .number-input input { min-width: 0; width: 100%; min-height: 36px; background: var(--color-bg-primary); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 6px 10px; font-size: inherit; }
 .player-preferences-grid .number-input { width: 100%; }
 .player-preferences-grid .number-input input { padding-right: 28px; }
 .player-subtitle-color { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 5px 10px; background: var(--color-bg-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text-primary); }

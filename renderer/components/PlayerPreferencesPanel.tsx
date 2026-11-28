@@ -5,6 +5,7 @@ import { Select } from './Select';
 import { NumberInput } from './NumberInput';
 import { Button } from './Button';
 import { Icon } from './Icon';
+import { ColorPicker } from './ColorPicker';
 import './PlayerPreferencesPanel.css';
 interface Props { prefs: PlayerPreferences; onChange(prefs: PlayerPreferences): void; onResetFile(): void }
 const LANGUAGES = ['ru', 'en', 'uk', 'ja', 'ko', 'zh', 'fr', 'de', 'es', 'it', 'pt', 'pl', 'tr'] as const;
@@ -29,7 +30,7 @@ export function PlayerPreferencesPanel({ prefs, onChange, onResetFile }: Props) 
         ariaLabel={t('player.preferences.subMode')} options={(['off', 'auto', 'on'] as const).map(value => ({ value, label: t(`player.preferences.${value}`) }))} /></label>
       <label>{t('player.preferences.size')}<Select value={String(prefs.subtitleSize)} onChange={value => update({ subtitleSize: Number(value) })}
         ariaLabel={t('player.preferences.size')} options={[75, 100, 125, 150, 175, 200, ...(![75, 100, 125, 150, 175, 200].includes(prefs.subtitleSize) ? [prefs.subtitleSize] : [])].map(size => ({ value: String(size), label: `${size}%` }))} /></label>
-      <label>{t('player.preferences.color')}<span className="player-subtitle-color"><input className="accent-swatch" type="color" value={prefs.subtitleColor} onChange={e => update({ subtitleColor: e.target.value })} /><span>{prefs.subtitleColor.toUpperCase()}</span></span></label>
+      <div className="player-subtitle-setting"><span>{t('player.preferences.color')}</span><div className="player-subtitle-color"><ColorPicker value={prefs.subtitleColor} onChange={subtitleColor => update({ subtitleColor })} label={t('player.preferences.color')} /><span>{prefs.subtitleColor.toUpperCase()}</span></div></div>
       <label>{t('player.preferences.background')}<Select value={prefs.subtitleBackground} onChange={value => update({ subtitleBackground: value as PlayerPreferences['subtitleBackground'] })}
         ariaLabel={t('player.preferences.background')} options={(['dark', 'none'] as const).map(value => ({ value, label: t(`player.preferences.${value}`) }))} /></label>
       <label>{t('player.preferences.delay')}<NumberInput className="form-input" min={-60} max={60} step={0.1} value={prefs.subtitleDelay} onValueChange={value => update({ subtitleDelay: Number(value) })} /></label>

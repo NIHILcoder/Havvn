@@ -90,6 +90,7 @@ import { discardRoomChatComposer } from '../utils/useRoomChatComposer';
 import { classifyMediaKind, isDirectlyPlayable, isImage } from '../../shared/media';
 import { PLAYER_ROOM_FRAME } from '../../shared/player-windows';
 import { AudioSettings, AudioOutputDevice } from './rooms/AudioSettings';
+import { FieldPicker } from '../components/FieldPicker';
 import { WindowControls } from '../layout/WindowControls';
 import { useDockWindowMaximized, minimizeDockWindow, toggleMaximizeDockWindow } from './rooms/dock/dockWindowChrome';
 import {
@@ -1993,15 +1994,16 @@ interface StageProps {
   onForeground: () => void;
   /** The player moved between the room and its own window. */
   onPlayerDetached: (detached: boolean) => void;
+  onTrackChange: (file: RoomFile) => void;
 }
-const RoomStage: React.FC<StageProps> = ({ room, stageView, onCloseStage, zone, homeLabel, homeIcon, theater, onToggleTheater, background, onBackground, onForeground, onPlayerDetached }) => {
+const RoomStage: React.FC<StageProps> = ({ room, stageView, onCloseStage, zone, homeLabel, homeIcon, theater, onToggleTheater, background, onBackground, onForeground, onPlayerDetached, onTrackChange }) => {
   const { t } = useTranslation();
   const self = room.members.find((m) => m.isSelf) || { memberId: 'self', name: t('rooms.you'), avatarSeed: 'self' };
   const shareName = stageView.kind === 'screen'
     ? (() => { const m = room.members.find((mm) => mm.memberId === stageView.memberId); return m?.isSelf ? t('rooms.you') : (m?.name || '?'); })()
     : '';
   const tabs = [{ id: 'files', label: homeLabel, icon: homeIcon }];
-  if (stageView.kind === 'watch') tabs.push({ id: 'watch', label: stageView.file.name, icon: <Icon name="film" size={13} /> });
+  if (stageView.kind === 'watch') tabs.push({ id: 'watch', label: stageView.file.name, icon: <Icon name={classifyMediaKind(stageView.file.name) === 'audio' ? 'music' : 'film'} size={13} /> });
   if (stageView.kind === 'screen') tabs.push({ id: 'screen', label: shareName, icon: <Icon name="screen-share" size={13} /> });
   // Leaving the tab means leaving the tab. For WATCH that no longer ends the
   // session: a strip that looks like tabs but stops the music when you click the
@@ -2027,7 +2029,7 @@ const RoomStage: React.FC<StageProps> = ({ room, stageView, onCloseStage, zone, 
       )}
       {stageView.kind === 'watch' ? (
         <div className="room-stage-live" hidden={background}>
-            <RoomPlayer room={room} roomId={room.roomId} file={stageView.file} self={self} initialTogether={stageView.together === true} onClose={onCloseStage} theater={theater} onToggleTheater={onToggleTheater} onDetachedChange={onPlayerDetached} />
+            <RoomPlayer room={room} roomId={room.roomId} file={stageView.file} self={self} initialTogether={stageView.together === true} onClose={onCloseStage} theater={theater} onToggleTheater={onToggleTheater} onDetachedChange={onPlayerDetached} onTrackChange={onTrackChange} />
         </div>
       ) : stageView.kind === 'screen' ? (
         <div className="room-stage-live" hidden={background}>
@@ -2163,6 +2165,9 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
   // screen viewer. Single-slot: opening one supersedes the other. Both the file-row
   // Watch and the voice LIVE-badge feed this.
   const [stageView, setStageView] = useState<StageView>({ kind: 'files' });
+  const changeStageTrack = useCallback((file: RoomFile) => {
+    setStageView(view => view.kind === 'watch' && view.file !== file ? { ...view, file } : view);
+  }, []);
   // A running watch session the user has stepped away from: still playing, still in
   // the room's sync, just not the thing on screen. Every entry into the stage clears
   // it, so a newly opened file is never born hidden.
@@ -3260,6 +3265,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
           // A player in its own window means the column goes back to Files, and
           // bringing it home puts the stage back on screen — one flag, both ways.
           onPlayerDetached={setStageBg}
+          onTrackChange={changeStageTrack}
           zone={renderDockZone('centre', 'room-col-centre', t(DOCK_ZONE_TABS.centre))}
           // The "back to the column" tab names what the centre is actually showing,
           // so it cannot promise Files after the user has moved Files elsewhere.
@@ -4239,7 +4245,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
 // queue with auto-advance, and track changes broadcast so everyone advances.
 interface Watcher { memberId: string; fileId: string; name: string; avatarSeed: string; playing: boolean; together: boolean; readiness?: WatchReadiness; lastSeen: number; }
 
-const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; self: { memberId: string; name: string; avatarSeed: string }; initialTogether?: boolean; onClose: () => void; theater: boolean; onToggleTheater: () => void; onDetachedChange?: (detached: boolean) => void }> = ({ room, roomId, file, self, initialTogether = false, onClose, theater, onToggleTheater, onDetachedChange }) => {
+const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; self: { memberId: string; name: string; avatarSeed: string }; initialTogether?: boolean; onClose: () => void; theater: boolean; onToggleTheater: () => void; onDetachedChange?: (detached: boolean) => void; onTrackChange: (file: RoomFile) => void }> = ({ room, roomId, file: current, self, initialTogether = false, onClose, theater, onToggleTheater, onDetachedChange, onTrackChange }) => {
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -4308,9 +4314,7 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
   togetherRef.current = together;
   watchersRef.current = watchers;
 
-  // The track on stage — starts at the file that opened the player; the music
-  // queue and remote 'track' commands switch it without remounting the player.
-  const [current, setCurrent] = useState<RoomFile>(file);
+  // The stage owns the current file so track changes also rename its tab.
   const currentRef = useRef(current);
   currentRef.current = current;
   const roomRef = useRef(room);
@@ -4429,11 +4433,11 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
     }
     playback.chooseSource(f.fileId);
     currentRef.current = f;
-    setCurrent(f);
+    onTrackChange(f);
     if (broadcastIt) {
       window.api.rooms.broadcastSync(roomId, { fileId: f.fileId, action: 'track', position: 0, rate: playback.rate, playing: true, together: true }).catch(() => {});
     }
-  }, [roomId, playback, t, sendPlayback]);
+  }, [roomId, playback, onTrackChange, sendPlayback]);
 
   // Music queue: when a track ends, move on (and take the room along in sync).
   useEffect(() => {
@@ -4834,7 +4838,7 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
         if (f && playback.receive(msg)) {
           setWatchers(w => ({ ...w, [msg.memberId]: { memberId: msg.memberId, fileId: msg.fileId, name: msg.name,
             avatarSeed: msg.avatarSeed || msg.memberId, playing: msg.playing, together: msg.together, readiness: msg.v === 3 ? msg.readiness : undefined, lastSeen: Date.now() } }));
-          setController(msg.name); currentRef.current = f; setCurrent(f);
+          setController(msg.name); currentRef.current = f; onTrackChange(f);
         }
         return;
       }
@@ -4852,7 +4856,7 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
       if (msg.action === 'react' && msg.emoji) spawnReaction(msg.emoji);
       else if (togetherRef.current && msg.together && ['play', 'pause', 'seek', 'rate', 'state'].includes(msg.action)) setController(msg.name);
     });
-  }, [roomId, self.memberId, playback, spawnReaction]);
+  }, [roomId, self.memberId, playback, spawnReaction, onTrackChange]);
 
   const toggleTogether = async () => {
     if (syncBusy) return;
@@ -4947,27 +4951,15 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
               )}
             </span>
           )}
-          {isAudio && (
-            <span className="room-sub-wrap">
-              <button
-                className={`room-player-sync room-sub-btn${audioSettingsOpen ? ' on' : ''}`}
-                onClick={() => { setAudioSettingsOpen((o) => !o); setSubOpen(false); }}
-                title={t('audio.title')}
-                aria-label={t('audio.title')}
-                aria-expanded={audioSettingsOpen}
-              >
-                <Icon name="sliders" size={14} />
-              </button>
-              {audioSettingsOpen && (
-                <AudioSettings
-                  prefs={audioPrefs}
-                  onChange={patchAudioPrefs}
-                  devices={outputs}
-                  canEq={canEq}
-                />
-              )}
-            </span>
-          )}
+          {isAudio && <FieldPicker
+            className={`room-player-sync room-sub-btn${audioSettingsOpen ? ' on' : ''}`}
+            label={t('audio.title')}
+            trigger={<Icon name="sliders" size={14} />}
+            panelClassName="field-picker--audio"
+            onOpenChange={setAudioSettingsOpen}
+          >
+            {() => <AudioSettings prefs={audioPrefs} onChange={patchAudioPrefs} devices={outputs} canEq={canEq} />}
+          </FieldPicker>}
           <button className={`room-player-sync ${together ? 'on' : ''}`} onClick={() => { void toggleTogether(); }} disabled={syncBusy || !together && !syncCheck.canAttempt} title={t('rooms.together.hint')}>
             <Icon name="users" size={14} /> <span className="room-player-sync-label">{together ? t('rooms.together.on') : t('rooms.together.off')}</span>
           </button>
@@ -5073,54 +5065,54 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
                 </>
               )}
             </PlayerControls>
-            {/* Presence + reactions on ONE horizontal row. The watchers used to be
-                a 260px fixed COLUMN beside the video, which is what made the player
-                unusable in the stage: the column is roughly `room − 592px`, so the
-                sidebar ate most of it and the video got the remainder. A strip of
-                26px identicons never needed a column, and laying it out this way
-                removes the constraint instead of re-tuning the threshold that used
-                to paper over it. */}
-            <div className="room-watch-host-panel">
-              <RoomActionHint check={syncCheck} />
-              <div className="room-watch-host-choice">
-                <label>{t('rooms.watchHost.mode')}</label>
-                {room.canManage ? <Select disabled={hostBusy} value={hostId} options={[
-                  { value: '', label: t('rooms.watchHost.shared') },
-                  ...(hostId && !room.members.some(m => m.memberId === hostId && m.online) ? [{ value: hostId, label: t('rooms.watchHost.absent') }] : []),
-                  ...room.members.filter(m => m.online && m.capabilities?.includes('watch-host-v1')).map(m => ({ value: m.memberId, label: publicRoomName(m.name, m.memberId) })),
-                ]} onChange={async id => {
-                  setHostBusy(true);
-                  try { await window.api.rooms.setWatchHost(roomId, id); }
-                  catch (e) { toast.error(cleanError(e)); }
-                  finally { setHostBusy(false); }
-                }} /> : <span>{hostId ? room.members.find(m => m.memberId === hostId)?.name || t('rooms.watchHost.absent') : t('rooms.watchHost.shared')}</span>}
+            <details className="room-watch-options" open={together}>
+              <summary>
+                <Icon name="users" size={14} />
+                {t('rooms.watchSettings')}
+                <Icon name="chevron-down" size={14} className="room-watch-options-chevron" />
+              </summary>
+              <div className="room-watch-host-panel">
+                <RoomActionHint check={syncCheck} />
+                <div className="room-watch-host-choice">
+                  <label>{t('rooms.watchHost.mode')}</label>
+                  {room.canManage ? <Select disabled={hostBusy} value={hostId} options={[
+                    { value: '', label: t('rooms.watchHost.shared') },
+                    ...(hostId && !room.members.some(m => m.memberId === hostId && m.online) ? [{ value: hostId, label: t('rooms.watchHost.absent') }] : []),
+                    ...room.members.filter(m => m.online && m.capabilities?.includes('watch-host-v1')).map(m => ({ value: m.memberId, label: publicRoomName(m.name, m.memberId) })),
+                  ]} onChange={async id => {
+                    setHostBusy(true);
+                    try { await window.api.rooms.setWatchHost(roomId, id); }
+                    catch (e) { toast.error(cleanError(e)); }
+                    finally { setHostBusy(false); }
+                  }} /> : <span>{hostId ? room.members.find(m => m.memberId === hostId)?.name || t('rooms.watchHost.absent') : t('rooms.watchHost.shared')}</span>}
+                </div>
+                {hostId && <p className="room-watch-host-hint" role="status">{!watchers[hostId] || watchers[hostId].fileId !== current.fileId || !watchers[hostId].together ? t('rooms.watchHost.absent') : hostId === self.memberId ? t('rooms.watchHost.youLead') : t('rooms.watchHost.followHint')}</p>}
+                {hostId && room.members.some(m => m.online && !m.isSelf && !m.capabilities?.includes('watch-host-v1')) && <p className="room-watch-host-hint" role="status">{t('rooms.watchHost.legacy')}</p>}
+                <div className="room-watch-readiness">
+                  {Object.values(watchers).filter(w => w.fileId === current.fileId).map(w => <span key={w.memberId} className={`room-watch-viewer ${w.readiness || 'unknown'}`}>
+                    <strong>{w.name}{w.memberId === hostId ? ` · ${t('rooms.watchHost.host')}` : ''}</strong>
+                    <span>{t(`rooms.watchHost.${!w.together ? 'local' : w.readiness || 'unknown'}`)}</span>
+                    {hostId && w.together && w.memberId !== hostId && <span>{t('rooms.watchHost.following')}</span>}
+                  </span>)}
+                </div>
+                <WatchReadyGate fileId={current.fileId} enabled={together && (!hostId || hostId === self.memberId) && !watchers[self.memberId]?.playing}
+                  participants={Object.values(watchers).filter(w => w.fileId === current.fileId && w.together && Date.now() - w.lastSeen < 24000).map(w => ({ memberId: w.memberId, ready: w.readiness === 'ready' }))}
+                  onStart={async () => { const video = videoRef.current; if (video) await video.play(); }} />
+                {hostId === self.memberId && requests.length > 0 && <div className="room-watch-requests">
+                  {requests.map(r => <div key={r.memberId} className="room-watch-request">
+                    <span>{r.name}: {t(`rooms.watchHost.request.${r.requested || 'state'}`)}{r.requested === 'track' ? ` — ${room.files.find(f => f.fileId === r.fileId)?.name || '?'}` : r.requested === 'seek' ? ` — ${Math.floor(r.position)}s` : r.requested === 'rate' ? ` — ${r.rate}×` : ''}</span>
+                    <Button size="sm" variant="secondary" disabled={!together} onClick={() => {
+                      if (Date.now() - r.receivedAt < 20_000 && r.policyBy === room.watchPolicy?.by && r.policyAt === room.watchPolicy?.at && r.policyOwnerAt === room.watchPolicy?.ownerAt && r.requested) {
+                        if (r.requested === 'track') { const f = room.files.find(x => x.fileId === r.fileId); if (f) playTrack(f, true); }
+                        else if (r.fileId === current.fileId) playback.execute({ ...r, action: r.requested });
+                      }
+                      setRequests(items => items.filter(x => x !== r));
+                    }}>{t('rooms.watchHost.accept')}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setRequests(items => items.filter(x => x !== r))}>{t('rooms.watchHost.dismiss')}</Button>
+                  </div>)}
+                </div>}
               </div>
-              {hostId && <p className="room-watch-host-hint" role="status">{!watchers[hostId] || watchers[hostId].fileId !== current.fileId || !watchers[hostId].together ? t('rooms.watchHost.absent') : hostId === self.memberId ? t('rooms.watchHost.youLead') : t('rooms.watchHost.followHint')}</p>}
-              {hostId && room.members.some(m => m.online && !m.isSelf && !m.capabilities?.includes('watch-host-v1')) && <p className="room-watch-host-hint" role="status">{t('rooms.watchHost.legacy')}</p>}
-              <div className="room-watch-readiness">
-                {Object.values(watchers).filter(w => w.fileId === current.fileId).map(w => <span key={w.memberId} className={`room-watch-viewer ${w.readiness || 'unknown'}`}>
-                  <strong>{w.name}{w.memberId === hostId ? ` · ${t('rooms.watchHost.host')}` : ''}</strong>
-                  <span>{t(`rooms.watchHost.${!w.together ? 'local' : w.readiness || 'unknown'}`)}</span>
-                  {hostId && w.together && w.memberId !== hostId && <span>{t('rooms.watchHost.following')}</span>}
-                </span>)}
-              </div>
-              <WatchReadyGate fileId={current.fileId} enabled={together && (!hostId || hostId === self.memberId) && !watchers[self.memberId]?.playing}
-                participants={Object.values(watchers).filter(w => w.fileId === current.fileId && w.together && Date.now() - w.lastSeen < 24000).map(w => ({ memberId: w.memberId, ready: w.readiness === 'ready' }))}
-                onStart={async () => { const video = videoRef.current; if (video) await video.play(); }} />
-              {hostId === self.memberId && requests.length > 0 && <div className="room-watch-requests">
-                {requests.map(r => <div key={r.memberId} className="room-watch-request">
-                  <span>{r.name}: {t(`rooms.watchHost.request.${r.requested || 'state'}`)}{r.requested === 'track' ? ` — ${room.files.find(f => f.fileId === r.fileId)?.name || '?'}` : r.requested === 'seek' ? ` — ${Math.floor(r.position)}s` : r.requested === 'rate' ? ` — ${r.rate}×` : ''}</span>
-                  <Button size="sm" variant="secondary" disabled={!together} onClick={() => {
-                    if (Date.now() - r.receivedAt < 20_000 && r.policyBy === room.watchPolicy?.by && r.policyAt === room.watchPolicy?.at && r.policyOwnerAt === room.watchPolicy?.ownerAt && r.requested) {
-                      if (r.requested === 'track') { const f = room.files.find(x => x.fileId === r.fileId); if (f) playTrack(f, true); }
-                      else if (r.fileId === current.fileId) playback.execute({ ...r, action: r.requested });
-                    }
-                    setRequests(items => items.filter(x => x !== r));
-                  }}>{t('rooms.watchHost.accept')}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setRequests(items => items.filter(x => x !== r))}>{t('rooms.watchHost.dismiss')}</Button>
-                </div>)}
-              </div>}
-            </div>
+            </details>
             <div className="room-player-social">
               <div className="room-player-watchers">
                 <span className="room-player-watchers-label"><Icon name="users" size={13} /> {isAudio ? t('rooms.listening') : t('rooms.watching')}</span>

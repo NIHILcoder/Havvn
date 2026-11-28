@@ -78,6 +78,7 @@ if (!process.versions.electron) {
         PlayerControls:load(path.join(root,'renderer/components/PlayerControls.tsx')).PlayerControls,
         Select:load(path.join(root,'renderer/components/Select.tsx')).Select,Button:load(path.join(root,'renderer/components/Button.tsx')).Button,cleanError:e=>String(e),
         Icon:load(path.join(root,'renderer/components/Icon.tsx')).default,Identicon:()=>null,AudioSettings:()=>null,WindowControls:()=>null,
+        FieldPicker:load(path.join(root,'renderer/components/FieldPicker.tsx')).FieldPicker,
         useTranslation:()=>({t:translate}),usePopout:()=>({popout:null,portal:()=>null,openPopout:()=>false,closePopout:()=>{}}),
         useDockWindowMaximized:()=>false,minimizeDockWindow:()=>{},toggleMaximizeDockWindow:()=>{},isModalOpen:()=>false,
         PLAYER_ROOM_FRAME:'smoke',formatBytes:n=>String(n),toast:Object.assign(()=>{},{error:()=>{}})};
@@ -87,10 +88,13 @@ if (!process.versions.electron) {
       var exports={};new Function('deps','exports','const {'+Object.keys(deps).join(',')+'}=deps;'+body)(deps,exports);
       var view=ReactDOM.createRoot(document.getElementById('root'));
       var room={files,transfers:Object.fromEntries(files.map(f=>[f.fileId,{haveLocally:true}])),members:[{memberId:'Z',name:'Self',isSelf:true,online:true,capabilities:['watch-v2','watch-host-v1']},{memberId:'A',name:'Peer',online:true,capabilities:['watch-v2','watch-host-v1']}]};
-      window.renderPlayer=()=>view.render(React.createElement(exports.RoomPlayer,{room,roomId:'smoke',file:files[0],self:{memberId:'Z',name:'Self',avatarSeed:'Z'},initialTogether:true,onClose:()=>{},theater:false,onToggleTheater:()=>{}}));renderPlayer();
+      var activeFile=files[0], onTrackChange=file=>{activeFile=file;renderPlayer()};
+      window.renderPlayer=()=>view.render(React.createElement(exports.RoomPlayer,{room,roomId:'smoke',file:activeFile,self:{memberId:'Z',name:'Self',avatarSeed:'Z'},initialTogether:true,onClose:()=>{},theater:false,onToggleTheater:()=>{},onTrackChange}));renderPlayer();
       void 0;
     `);
     await wait(`document.querySelector('#root video')?.readyState>=3`);
+    assert.equal(await run(`document.querySelector('.room-watch-options summary').dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',bubbles:true,cancelable:true}))`), true,
+      'the playback shortcut leaves native keyboard activation on the settings disclosure');
     await wait(`!!document.querySelector('.room-sub-btn')`);
     await run(`document.querySelector('.room-sub-btn').click();void 0`);await wait(`document.querySelectorAll('.room-sub-item').length===2`);
     await run(`document.querySelectorAll('.room-sub-item')[1].click();void 0`);
@@ -112,6 +116,7 @@ if (!process.versions.electron) {
     await wait(`document.querySelector('.room-player-name').textContent==='song1.wav'&&document.querySelector('#root video').readyState>=3`);
     await run(`[...document.querySelectorAll('#root button')].find(b=>b.title===translate('audio.next')).click();void 0`);
     await wait(`document.querySelector('.room-player-name').textContent==='song2.wav'&&document.querySelector('#root video').readyState>=3`);
+    assert.equal(await run(`activeFile.fileId`), 'song2', 'the room stage owns the track displayed in its tab');
     assert.equal(await run(`document.querySelector('#root video').playbackRate`), 1.5);
     assert.equal(await run(`calls.filter(c=>c.action==='track').length`), 1);
     assert.equal(await run(`calls.filter(c=>c.action==='join').length`), 1);
@@ -126,6 +131,7 @@ if (!process.versions.electron) {
     // Host selection and viewer readiness in the actual desktop player.
     await run(`room={...room,canManage:true,members:[{memberId:'Z',name:'Self',isSelf:true,online:true,capabilities:['watch-v2','watch-host-v1']},{memberId:'A',name:'Peer',online:true,capabilities:['watch-v2','watch-host-v1']}]};renderPlayer();void 0`);
     await wait(`!!document.querySelector('.room-watch-host-choice .custom-select-trigger')`);
+    assert.equal(await run(`document.querySelector('.room-watch-options').open`), true, 'synced viewers see the session controls directly');
     await run(`document.querySelector('.room-watch-host-choice .custom-select-trigger').click();void 0`);
     await wait(`document.querySelector('.custom-select-dropdown')?.matches(':popover-open')`);
     await run(`[...document.querySelectorAll('.custom-select-option')].find(e=>e.textContent.trim()==='Peer').click();void 0`);

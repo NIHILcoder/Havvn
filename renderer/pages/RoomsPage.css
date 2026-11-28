@@ -3263,7 +3263,7 @@
 .popout-root .room-player-top select,
 .popout-root .room-player-top .room-sub-wrap,
 .popout-root .room-player-top .room-sub-pop,
-.popout-root .room-player-top .room-audio-settings { -webkit-app-region: no-drag; }
+.popout-root .room-player-top .field-picker--audio { -webkit-app-region: no-drag; }
 /* The window controls sit flush with the header's right edge, the way a caption's
    do — the header's own padding would otherwise leave them floating. */
 .popout-root .room-player-top { padding-right: 0; }
@@ -3285,16 +3285,20 @@
   overflow-wrap: normal;
 }
 .room-receive-summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  color: var(--color-text-secondary);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   background: var(--color-bg-secondary);
+  margin-bottom: var(--space-2);
+}
+.room-approval-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-primary);
   font-size: 12px;
-  margin-bottom: 8px;
 }
 .rooms-new-fetch {
   padding: 14px;
@@ -3304,6 +3308,13 @@
   border-radius: var(--radius-md);
 }
 .rooms-new-fetch p { margin: 8px 0 0; color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
+.room-watch-options { min-width: 0; flex: none; border-bottom: 1px solid var(--color-border); background: var(--color-bg-secondary); }
+.room-watch-options summary { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: var(--space-1) var(--space-3); color: var(--color-text-secondary); font-size: var(--font-size-sm); cursor: pointer; }
+.room-watch-options summary::-webkit-details-marker { display: none; }
+.room-watch-options summary:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.room-watch-options summary svg { flex: none; }
+.room-watch-options-chevron { margin-inline-start: auto; }
+.room-watch-options[open] .room-watch-options-chevron { transform: rotate(180deg); }
 .room-watch-host-panel { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg-secondary); }
 .room-watch-host-choice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
 .room-watch-host-choice .custom-select-container { flex: 1; min-width: min(200px, 100%); max-width: 100%; }

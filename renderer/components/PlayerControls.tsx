@@ -66,6 +66,10 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   const [rate, setRate] = useState(1);
   const [rateOpen, setRateOpen] = useState(false);
   const [pip, setPip] = useState(false);
+  const mediaDocument = media?.ownerDocument;
+  const mediaWindow = mediaDocument?.defaultView;
+  // Portaled media belongs to the child window and has different constructors.
+  const video = media && 'videoWidth' in media ? media : null;
   // True once the element decoded an actual video stream. Gates PiP: rooms
   // plays MUSIC through a CSS-hidden <video>, where a PiP window would be a
   // black rectangle — instanceof alone can't tell the difference.
@@ -90,13 +94,13 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       setVolume(media.volume);
       setMuted(media.muted);
       setRate(media.playbackRate);
-      setHasVideo(media instanceof HTMLVideoElement && media.videoWidth > 0);
+      setHasVideo(!!video && video.videoWidth > 0);
     };
     sync();
     const evs = ['play', 'pause', 'timeupdate', 'durationchange', 'progress', 'volumechange', 'loadedmetadata', 'ended', 'ratechange', 'seeking', 'seeked', 'emptied'];
     for (const ev of evs) media.addEventListener(ev, sync);
     return () => { for (const ev of evs) media.removeEventListener(ev, sync); };
-  }, [media]);
+  }, [media, video]);
 
   // A fresh element starts at 1× (remount per stream URL) — re-apply the chosen
   // rate so speed survives auto-advance / track switches within the session.
@@ -110,23 +114,24 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
   // PiP state mirrors the element (video only; <audio> has no PiP API).
   useEffect(() => {
-    if (!(media instanceof HTMLVideoElement)) { setPip(false); return; }
+    if (!video) { setPip(false); return; }
     const on = () => setPip(true);
     const off = () => setPip(false);
-    setPip(document.pictureInPictureElement === media);
-    media.addEventListener('enterpictureinpicture', on);
-    media.addEventListener('leavepictureinpicture', off);
+    setPip(video.ownerDocument.pictureInPictureElement === video);
+    video.addEventListener('enterpictureinpicture', on);
+    video.addEventListener('leavepictureinpicture', off);
     return () => {
-      media.removeEventListener('enterpictureinpicture', on);
-      media.removeEventListener('leavepictureinpicture', off);
+      video.removeEventListener('enterpictureinpicture', on);
+      video.removeEventListener('leavepictureinpicture', off);
     };
-  }, [media]);
+  }, [video]);
 
   useEffect(() => {
-    const onFs = () => setFs(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
-  }, []);
+    const onFs = () => setFs(!!mediaDocument?.fullscreenElement);
+    onFs();
+    mediaDocument?.addEventListener('fullscreenchange', onFs);
+    return () => mediaDocument?.removeEventListener('fullscreenchange', onFs);
+  }, [mediaDocument]);
 
   const toggle = useCallback(() => {
     if (!media) return;
@@ -182,7 +187,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   const toggleFullscreen = useCallback(() => {
     const el = fullscreenTarget?.current;
     if (!el) return;
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    const doc = el.ownerDocument;
+    if (doc.fullscreenElement) void doc.exitFullscreen().catch(() => {});
     else void el.requestFullscreen().catch(() => {});
   }, [fullscreenTarget]);
 
@@ -195,19 +201,20 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   // PiP: HTMLVideoElement with a real video stream only (hasVideo hides it for
   // <audio> AND for audio played through a hidden <video>, e.g. rooms music);
   // works on the live fmp4 transcode too.
-  const canPip = media instanceof HTMLVideoElement && hasVideo && document.pictureInPictureEnabled && !media.disablePictureInPicture;
+  const canPip = video && hasVideo && mediaDocument?.pictureInPictureEnabled && !video.disablePictureInPicture;
   const togglePip = useCallback(() => {
-    if (!(media instanceof HTMLVideoElement)) return;
-    if (document.pictureInPictureElement === media) void document.exitPictureInPicture().catch(() => {});
-    else void media.requestPictureInPicture().catch(() => {});
-  }, [media]);
+    if (!video) return;
+    const doc = video.ownerDocument;
+    if (doc.pictureInPictureElement === video) void doc.exitPictureInPicture().catch(() => {});
+    else void video.requestPictureInPicture().catch(() => {});
+  }, [video]);
 
   // Keyboard: Space / ←→ / M / F / P — never while typing (chat, inputs).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tgt = e.target as HTMLElement | null;
       // Window is also a valid event target; elements may belong to a popout realm.
-      if (e.defaultPrevented || (typeof tgt?.closest === 'function' && (tgt.matches('input,textarea') || tgt.isContentEditable || tgt.closest('button,[role="slider"],[role="combobox"]')))) return;
+      if (e.defaultPrevented || (typeof tgt?.closest === 'function' && (tgt.matches('input,textarea') || tgt.isContentEditable || tgt.closest('button,summary,[role="slider"],[role="combobox"]')))) return;
       if (!media) return;
       if (e.code === 'Space') { e.preventDefault(); toggle(); }
       else if (e.code === 'ArrowLeft' && canSeek) { e.preventDefault(); seek(absoluteTime - 5); }
@@ -218,9 +225,9 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       // is the global pause-all hotkey — both keep listening under the player.
       else if (e.code === 'KeyP' && canPip && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { togglePip(); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [media, toggle, toggleMute, toggleFullscreen, canSeek, absoluteTime, seek, fullscreenTarget, canPip, togglePip]);
+    mediaWindow?.addEventListener('keydown', onKey);
+    return () => mediaWindow?.removeEventListener('keydown', onKey);
+  }, [media, mediaWindow, toggle, toggleMute, toggleFullscreen, canSeek, absoluteTime, seek, fullscreenTarget, canPip, togglePip]);
 
   const pct = Number.isFinite(totalDuration) ? Math.min(100, displayTime / totalDuration * 100) : 100;
 

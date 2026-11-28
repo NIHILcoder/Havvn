@@ -953,6 +953,7 @@
   "rooms.server.backup.contentPinned": "The restored assembly is kept as saved. Use Content → Sync, or enable automatic sync, to adopt the current room files.",
   "rooms.server.err.update-rolled-back": "The update failed. The previous assembly has been restored; the server remains stopped.",
   "rooms.watchHost.following": "Following the host",
+  "rooms.watchSettings": "Watch together settings",
   "rooms.watchHost.mode": "Playback control",
   "rooms.watchHost.shared": "Shared control",
   "rooms.watchHost.host": "Host",

@@ -142,6 +142,12 @@ if (!process.versions.electron) {
     assert.equal(await run(`calls.length`), callCount, 'Truncated transcode must not advance to another episode');
     await run(`button('player.detach').click()`);
     await wait(`window.testPopout?.document.querySelector('video')?.readyState>=3`);
+    await wait(`current().paused`);
+    await run(`testPopout.dispatchEvent(new testPopout.KeyboardEvent('keydown',{code:'Space',key:' '}))`);
+    await wait(`!current().paused`);
+    await run(`testPopout.dispatchEvent(new testPopout.KeyboardEvent('keydown',{code:'Space',key:' '}))`);
+    await wait(`current().paused`);
+    await wait(`!testPopout.document.pictureInPictureEnabled || !!button('player.pip',testPopout.document)`);
     await run(`playerExternal(testPopout.document).click()`);
     await wait(`!!testPopout.document.querySelector('.external-player-backdrop')`);
     assert.equal(await run(`!!document.querySelector('.external-player-backdrop')`), false);
@@ -188,7 +194,7 @@ if (!process.versions.electron) {
     await run(`current().play()`); await run(`playerExternal().click()`);
     await wait(`!!document.querySelector('.external-player-backdrop')&&current().paused`);
     await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
-    await wait(`!document.querySelector('.external-player-backdrop')&&!current().paused`);
+    await wait(`!document.querySelector('.external-player-backdrop')&&current()?.paused===false`);
     await run(`document.querySelector('.player-close').click()`);
     await wait(`!document.querySelector('video')`);
     await run(`button('history.markWatched').click()`);

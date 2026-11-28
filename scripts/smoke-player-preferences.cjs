@@ -37,7 +37,7 @@ if (!process.versions.electron) {
       () => ffmpeg, async (_id, i) => fs.statSync(disk[i]).size, 'test-token');
     const port = await server.ensure();
     const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/StreamPlayerModal.css',
-      'renderer/components/PlayerControls.css', 'renderer/components/MediaBufferStatus.css', 'renderer/components/EpisodePrefetchControl.css', 'renderer/components/PlayerPreferencesPanel.css', 'renderer/components/Select.css', 'renderer/components/NumberInput.css']
+      'renderer/components/PlayerControls.css', 'renderer/components/MediaBufferStatus.css', 'renderer/components/EpisodePrefetchControl.css', 'renderer/components/PlayerPreferencesPanel.css', 'renderer/components/Select.css', 'renderer/components/NumberInput.css', 'renderer/components/FieldPicker.css']
       .map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const page = path.join(out, 'preview.html'); fs.writeFileSync(page, '<html><style>' + css + 'body{background:#101114}</style><div id="root"></div></html>');
     const win = new BrowserWindow({ show: false, width: 1000, height: 700, webPreferences: { nodeIntegration: true, contextIsolation: false, offscreen: true, backgroundThrottling: false } });
@@ -126,7 +126,9 @@ if (!process.versions.electron) {
     assert.ok(Math.abs(await run(`[...document.querySelector('video').textTracks[0].cues].find(c=>c.text.includes('Later caption')).startTime`) - cueBefore + 0.5) < 0.01);
     assert.ok(await run(`[...document.querySelectorAll('style')].some(s=>s.textContent.includes('::cue')&&s.textContent.includes('transparent'))`));
     assert.equal(await run(`[...document.querySelector('video').textTracks[0].activeCues||[]].some(c=>c.text.includes('Early caption'))`), false);
-    await run(`var color=document.querySelector('.player-preferences input[type=color]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(color,'#ffee00');color.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.player-preferences').open=false;document.querySelector('video').play();`);
+    await run(`document.querySelector('.player-preferences .color-picker-trigger').click();`);
+    await wait(`!!document.querySelector('.field-picker--color:popover-open')`);
+    await run(`var color=document.querySelector('.field-picker--color input[aria-label="HEX"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(color,'#ffee00');color.dispatchEvent(new Event('input',{bubbles:true}));color.closest('[popover]').hidePopover();document.querySelector('.player-preferences').open=false;document.querySelector('video').play();`);
     await wait(`document.querySelector('video')?.textTracks[0]?.activeCues?.[0]?.text.includes('Later caption')&&JSON.parse(localStorage.getItem('havvn.player.preferences.v1')).subtitleColor==='#ffee00'`);
     fs.writeFileSync(path.join(out, 'styled-cue.png'), (await win.webContents.capturePage()).toPNG());
     await run(`document.querySelector('video').pause();document.querySelector('.player-preferences').open=true;setSelect('player.preferences.subLanguage','ru');setSelect('player.preferences.subMode','auto');`);
