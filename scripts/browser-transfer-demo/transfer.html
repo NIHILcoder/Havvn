@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Тест передачи Havvn</title>
+  <script src="/transfer.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <h1>Тест передачи Havvn</h1>
+    <section id="sender" hidden>
+      <label for="file">Файл до 4 МиБ</label>
+      <input id="file" type="file">
+      <button id="publish" type="button">Создать ссылку</button>
+      <p><a id="invite" target="_blank" rel="noopener noreferrer" hidden>Открыть ссылку получателя</a></p>
+      <button id="revoke" type="button" hidden>Закрыть ссылку</button>
+    </section>
+    <section id="receiver" hidden>
+      <button id="download" type="button">Скачать файл</button>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>
