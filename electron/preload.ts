@@ -209,6 +209,28 @@ const api: IpcApi = {
   prefetchEpisode: (id: string, request: import('../shared/episode-prefetch').EpisodePrefetchRequest) => ipcRenderer.invoke('downloads:prefetchEpisode', id, request),
   stopEpisodePrefetch: (id: string, lease: string) => ipcRenderer.invoke('downloads:stopEpisodePrefetch', id, lease),
 
+  directShare: {
+    discover: () => ipcRenderer.invoke('directShare:discover'),
+    status: () => ipcRenderer.invoke('directShare:status'),
+    start: (input: import('../shared/direct-share').DirectShareRequest, downloadId?: string) => ipcRenderer.invoke('directShare:start', input, downloadId),
+    stop: () => ipcRenderer.invoke('directShare:stop'),
+  },
+  browserAccess: {
+    status: () => ipcRenderer.invoke('browserAccess:status'),
+    start: (input: import('../shared/direct-share').BrowserAccessRequest) => ipcRenderer.invoke('browserAccess:start', input),
+    stop: () => ipcRenderer.invoke('browserAccess:stop'),
+    enableRelay: () => ipcRenderer.invoke('browserAccess:enableRelay'),
+    disableRelay: () => ipcRenderer.invoke('browserAccess:disableRelay'),
+    voiceRelay: (enabled: boolean) => ipcRenderer.invoke('browserAccess:voiceRelay', enabled),
+    roomLink: (roomId: string) => ipcRenderer.invoke('browserAccess:roomLink', roomId),
+  },
+  roomGuest: {
+    list: (roomId: string) => ipcRenderer.invoke('roomGuest:list', roomId),
+    create: (roomId: string, label: string, permissions: import('../shared/room-guest-access').RoomGuestPermissions) => ipcRenderer.invoke('roomGuest:create', roomId, label, permissions),
+    update: (roomId: string, id: string, permissions: import('../shared/room-guest-access').RoomGuestPermissions) => ipcRenderer.invoke('roomGuest:update', roomId, id, permissions),
+    revoke: (roomId: string, id: string) => ipcRenderer.invoke('roomGuest:revoke', roomId, id),
+    open: (url: string) => ipcRenderer.invoke('roomGuest:open', url),
+  },
   shareStart: (downloadId: string): Promise<ShareInfo> => {
     return ipcRenderer.invoke('share:start', downloadId);
   },

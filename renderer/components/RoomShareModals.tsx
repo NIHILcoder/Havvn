@@ -159,7 +159,7 @@ export const ShareToRoomModal: React.FC<ShareToRoomModalProps> = ({
       busy={!!busyRoomId}
       footer={onShareLink && !pickFor ? (
         <Button variant="ghost" size="sm" disabled={!!busyRoomId} icon={<Icon name="link" size={13} />} onClick={onShareLink}>
-          {t('share.toRoom.linkInstead')}
+          {t(PUBLIC_BROWSER_SHARING_ENABLED ? 'share.toRoom.linkInstead' : 'direct.lanTitle')}
         </Button>
       ) : undefined}
     >

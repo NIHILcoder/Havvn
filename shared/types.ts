@@ -1282,6 +1282,28 @@ export interface IpcApi {
   prefetchEpisode: (id: string, request: import('./episode-prefetch').EpisodePrefetchRequest) => Promise<import('./episode-prefetch').EpisodePrefetchResult>;
   stopEpisodePrefetch: (id: string, lease: string) => Promise<void>;
   shareStart: (downloadId: string) => Promise<ShareInfo>;
+  directShare: {
+    discover(): Promise<string | null>;
+    status(): Promise<import('./direct-share').DirectShareStatus>;
+    start(input: import('./direct-share').DirectShareRequest, downloadId?: string): Promise<import('./direct-share').DirectShareLink | null>;
+    stop(): Promise<void>;
+  };
+  browserAccess: {
+    status(): Promise<import('./direct-share').BrowserAccessStatus>;
+    start(input: import('./direct-share').BrowserAccessRequest): Promise<import('./direct-share').BrowserAccessStatus>;
+    stop(): Promise<void>;
+    enableRelay(): Promise<string>;
+    disableRelay(): Promise<void>;
+    voiceRelay(enabled: boolean): Promise<import('./direct-share').BrowserAccessStatus>;
+    roomLink(roomId: string): Promise<string>;
+  };
+  roomGuest: {
+    list(roomId: string): Promise<import('./room-guest-access').RoomGuestGrant[]>;
+    create(roomId: string, label: string, permissions: import('./room-guest-access').RoomGuestPermissions): Promise<{ grant: import('./room-guest-access').RoomGuestGrant; url: string }>;
+    update(roomId: string, id: string, permissions: import('./room-guest-access').RoomGuestPermissions): Promise<import('./room-guest-access').RoomGuestGrant>;
+    revoke(roomId: string, id: string): Promise<void>;
+    open(url: string): Promise<void>;
+  };
   shareStop: (downloadId: string) => Promise<{ ok: boolean }>;
   shareGet: (downloadId: string) => Promise<(ShareInfo & { peers: number }) | null>;
   shareList: () => Promise<ShareInfo[]>;

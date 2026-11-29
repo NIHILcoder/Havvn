@@ -6,6 +6,7 @@ import path from 'path';
 import { logger } from '../utils';
 import { ShareInfo } from '../../shared/types';
 import { HiddenEngine } from './hidden-engine';
+import type { BrowserTurn } from '../../shared/room-guest-url';
 
 const log = logger.child('ShareManager');
 export class ShareManager {
@@ -13,9 +14,10 @@ export class ShareManager {
     message => log.info('Seeder', { msg: message }));
 
   share(downloadId: string, contentPath: string, name: string, useTurn: boolean,
-    turnServers: { urls: string; username?: string; credential?: string }[] = [], trackers: string[] = []): Promise<ShareInfo> {
+    turnServers: { urls: string; username?: string; credential?: string }[], trackers: string[], origin: string, receiverTracker: string,
+    receiverTurn?: BrowserTurn): Promise<ShareInfo> {
     // Hashing a large source has no command timeout; it keeps the window alive.
-    return this.engine.call('share', { downloadId, contentPath, name, useTurn, turnServers, trackers }, 0);
+    return this.engine.call('share', { downloadId, contentPath, name, useTurn, turnServers, trackers, origin, receiverTracker, receiverTurn }, 0);
   }
   stop(downloadId: string): Promise<{ ok: boolean }> {
     return this.engine.hasWindow ? this.engine.call('stop', { downloadId }) : Promise.resolve({ ok: true });

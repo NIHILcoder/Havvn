@@ -9,6 +9,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useStore } from 'zustand';
 import { CompletionAction, type DownloadDefaults } from '../../shared/types';
 import { canPause, canResume } from '../../shared/state-machine';
+import { PUBLIC_BROWSER_SHARING_ENABLED } from '../../shared/direct-share';
 import {
   Button,
   Icon,
@@ -51,6 +52,7 @@ import { Modal } from '../components/Modal';
 import { EffectiveLimits } from './settings/EffectiveLimits';
 import { activeDownloadConditions, clearDownloadCondition } from '../../shared/download-filter-chips';
 import { DownloadHelpModal } from '../components/DownloadHelpModal';
+import { DirectShareModal } from '../components/DirectShareModal';
 import type { ErrorRecoveryContext } from '../components/RecoveryError';
 import type { SettingSearchEntry } from './settings/settingsSearch';
 import { SeedingLibraryPanel } from './SeedingLibraryPanel';
@@ -191,6 +193,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
   const streamModalDownload = streamModalId ? downloadsById.get(streamModalId) : null;
   const handledStream = useRef(0);
   const [shareModalId, setShareModalId] = useState<string | null>(null);
+  const [directFile, setDirectFile] = useState<{ downloadId?: string; accessOnly?: boolean } | null>(null);
   const shareModalDownload = shareModalId ? downloadsById.get(shareModalId) : null;
   // "Share to room" — the row's Share button + context menu
   const [shareRoomId, setShareRoomId] = useState<string | null>(null);
@@ -947,6 +950,8 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
           </Button>}
           <DropdownMenu portal renderTrigger={({ open, toggle }) => <Button variant="secondary" size="sm" icon={<Icon name="more-horizontal" size={16} />} onClick={toggle} aria-haspopup="menu" aria-expanded={open}>{t('downloads.tools')}</Button>} items={[
             { key: 'file', label: t('downloads.addTorrent'), onSelect: handleAddTorrentFile, disabled: isAddingTorrent || showFileSelector || showAddLink },
+            { key: 'direct', label: t(PUBLIC_BROWSER_SHARING_ENABLED ? 'direct.title' : 'direct.lanTitle'), onSelect: () => setDirectFile({}) },
+            ...(PUBLIC_BROWSER_SHARING_ENABLED ? [{ key: 'browser-access', label: t('direct.browserTitle'), onSelect: () => setDirectFile({ accessOnly: true }) }] : []),
             { key: 'compact', label: t('downloads.compactView'), onSelect: () => handleChangeViewMode('compact') },
             { key: 'detailed', label: t('downloads.detailedView'), onSelect: () => handleChangeViewMode('detailed') },
             { key: 'pause', label: t('downloads.pauseAll'), onSelect: () => { void handlePauseAll(); } },
@@ -1312,10 +1317,10 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
               }
             },
             {
-              label: t('downloads.shareLink'),
+              label: t(PUBLIC_BROWSER_SHARING_ENABLED ? 'downloads.shareLink' : 'direct.lanTitle'),
               icon: 'share-2',
               onClick: () => {
-                setShareModalId(contextMenu.downloadId);
+                setDirectFile({ downloadId: contextMenu.downloadId });
                 setContextMenu(null);
               }
             },
@@ -1452,7 +1457,9 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       )}
 
       {/* Share link */}
-      {shareModalDownload && (
+      {directFile && <DirectShareModal accessOnly={directFile.accessOnly} downloadId={directFile.downloadId} onClose={() => setDirectFile(null)}
+        onPeerLink={directFile.downloadId ? () => { setShareModalId(directFile.downloadId!); setDirectFile(null); } : undefined} />}
+      {PUBLIC_BROWSER_SHARING_ENABLED && shareModalDownload && (
         <ShareLinkModal
           downloadId={shareModalDownload.id}
           downloadName={shareModalDownload.name}
@@ -1471,7 +1478,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
           }
           onClose={() => setShareRoomId(null)}
           onShareLink={() => {
-            setShareModalId(shareRoomDownload.id);
+            setDirectFile({ downloadId: shareRoomDownload.id });
             setShareRoomId(null);
           }}
         />

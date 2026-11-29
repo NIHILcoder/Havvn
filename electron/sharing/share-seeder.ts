@@ -22,11 +22,7 @@ import type WebTorrentType from 'webtorrent';
 let WebTorrent: typeof WebTorrentType;
 let ShareChunkStore: ReturnType<typeof sharePieceCache.store>;
 
-// GitHub Pages receiver path. The repo was renamed TorrentHunt → Havvn, so Pages
-// now serves at /Havvn/ and NEW links must use it. Links shared under the old
-// /TorrentHunt/ path stop resolving once the rename lands (Pages project paths
-// don't auto-redirect) — an accepted one-time cost of the rebrand.
-const RECEIVER_BASE = 'https://nihilcoder.github.io/Havvn/share/';
+import { buildReceiverUrl, type BrowserTurn } from '../../shared/room-guest-url';
 
 // ICE servers + rendezvous trackers come from the shared module (see
 // ice-servers.ts). This preload runs with sandbox:false, so require() works.
@@ -54,11 +50,11 @@ function releaseEmptyClient(): void {
   try { old.destroy(); } catch (error) { log('share client cleanup failed: ' + String(error)); }
 }
 function doShare(downloadId: string, contentPath: string, name: string, useTurn: boolean,
-  turnServers: any[] = [], trackers: string[] = RENDEZVOUS_TRACKERS): Promise<ShareEntry> {
+  turnServers: any[], trackers: string[], origin: string, receiverTracker: string, receiverTurn?: BrowserTurn): Promise<ShareEntry> {
   const pending = shareJobs.get(downloadId);
   if (pending) return pending;
   const epoch = shareEpochs.get(downloadId) ?? 0;
-  const job = seedShare(downloadId, contentPath, name, useTurn, turnServers, trackers, epoch)
+  const job = seedShare(downloadId, contentPath, name, useTurn, turnServers, trackers, epoch, origin, receiverTracker, receiverTurn)
     .finally(() => {
       if (shareJobs.get(downloadId) === job) { shareJobs.delete(downloadId); shareEpochs.delete(downloadId); }
       releaseEmptyClient();
@@ -96,9 +92,14 @@ function toInfo(e: ShareEntry) {
   return { downloadId: e.downloadId, name: e.name, infoHash: e.infoHash, magnetURI: e.magnetURI, link: e.link, createdAt: e.createdAt };
 }
 
-async function seedShare(downloadId: string, contentPath: string, name: string, useTurn: boolean, turnServers: any[], trackers: string[], epoch: number): Promise<ShareEntry> {
+async function seedShare(downloadId: string, contentPath: string, name: string, useTurn: boolean, turnServers: any[], trackers: string[], epoch: number, origin: string, receiverTracker: string, receiverTurn?: BrowserTurn): Promise<ShareEntry> {
+  const receiverLink = (hash: string) => buildReceiverUrl(origin, 'share', hash + (clientUseTurn ? '' : '|nt'),
+    receiverTracker ? [receiverTracker] : trackers, clientUseTurn ? receiverTurn : undefined);
   const existing = shares.get(downloadId);
-  if (existing) return Promise.resolve(existing);
+  if (existing) {
+    existing.link = receiverLink(existing.infoHash);
+    return existing;
+  }
   if (!fs.existsSync(contentPath)) {
     return Promise.reject(new Error('File not found on disk — the download must be complete to share'));
   }
@@ -139,7 +140,7 @@ async function seedShare(downloadId: string, contentPath: string, name: string, 
           // reconstructs the magnet with its (matching) tracker list. When TURN
           // is off we tag the link ("|nt") so the receiver also skips TURN —
           // otherwise the receiver could still pull us onto a relay.
-          link: RECEIVER_BASE + '#' + torrent.infoHash + (clientUseTurn ? '' : '|nt'),
+          link: receiverLink(torrent.infoHash),
           createdAt: Date.now(),
         };
         shares.set(downloadId, entry);
@@ -182,7 +183,8 @@ ipcRenderer.on('share-cmd', async (_e, msg: any) => {
   const { type, reqId } = msg;
   try {
     let data: any;
-    if (type === 'share') data = toInfo(await doShare(msg.downloadId, msg.contentPath, msg.name, msg.useTurn !== false, msg.turnServers || [], msg.trackers?.length ? msg.trackers : RENDEZVOUS_TRACKERS));
+    if (type === 'share') data = toInfo(await doShare(msg.downloadId, msg.contentPath, msg.name, msg.useTurn !== false,
+      msg.turnServers || [], msg.trackers?.length ? msg.trackers : RENDEZVOUS_TRACKERS, msg.origin, msg.receiverTracker, msg.receiverTurn));
     else if (type === 'stop') { await doStop(msg.downloadId); data = { ok: true }; }
     else if (type === 'get') data = getInfo(msg.downloadId);
     else if (type === 'list') data = Array.from(shares.values()).map(toInfo).sort((a, b) => b.createdAt - a.createdAt);

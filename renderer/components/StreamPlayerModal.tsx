@@ -24,8 +24,11 @@ import { preferredAudio, preferredSubtitle, effectiveAudioLanguage, playerFileKe
 import { PLAYER_PREFS_KEY, loadPlayerPreferences, savePlayerPreferences, loadFileTrackChoice, saveFileTrackChoice, clearFileTrackChoice } from '../utils/playerPreferences';
 import { useSubtitlePresentation } from '../utils/useSubtitlePresentation';
 import { useTranslation } from '../utils/i18nContext';
+import { DirectShareModal } from './DirectShareModal';
+import { Button } from './Button';
 import { classifyMediaKind, MediaKind } from '../../shared/media';
 import { playerFrameName } from '../../shared/player-windows';
+import { PUBLIC_BROWSER_SHARING_ENABLED } from '../../shared/direct-share';
 import { usePopout } from '../utils/popout';
 import { WindowControls } from '../layout/WindowControls';
 import { useDockWindowMaximized, minimizeDockWindow, toggleMaximizeDockWindow } from '../pages/rooms/dock/dockWindowChrome';
@@ -89,6 +92,7 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
   const [remoteInfo, setRemoteInfo] = useState<{ url: string; sessionId: string } | null>(null);
   const [remoteBusy, setRemoteBusy] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [browserSetup, setBrowserSetup] = useState(false);
   // Cast to TV (Chromecast)
   const [tvDevices, setTvDevices] = useState<Array<{ name: string; host: string }>>([]);
   const [tvError, setTvError] = useState<string | null>(null);
@@ -547,7 +551,9 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
       const info = await window.api.cast.remoteStart(downloadId, activeIndex);
       setRemoteInfo(info);
     } catch (err: unknown) {
-      setRemoteError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('DIRECT_ACCESS')) setBrowserSetup(true);
+      else setRemoteError(message);
     } finally {
       setRemoteBusy(false);
     }
@@ -555,7 +561,7 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
 
   // Switching to the "anywhere" tab lazily starts the remote session.
   useEffect(() => {
-    if (castOpen && castMode === 'remote' && !remoteInfo && !remoteBusy) handleRemote();
+    if (PUBLIC_BROWSER_SHARING_ENABLED && castOpen && castMode === 'remote' && !remoteInfo && !remoteBusy) handleRemote();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [castMode, castOpen]);
 
@@ -947,9 +953,9 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
               <button className={`player-cast-tab ${castMode === 'tv' ? 'active' : ''}`} onClick={() => setCastMode('tv')}>
                 <Icon name="tv" size={13} /> {t('player.castTv')}
               </button>
-              <button className={`player-cast-tab ${castMode === 'remote' ? 'active' : ''}`} onClick={() => setCastMode('remote')}>
+              {PUBLIC_BROWSER_SHARING_ENABLED && <button className={`player-cast-tab ${castMode === 'remote' ? 'active' : ''}`} onClick={() => setCastMode('remote')}>
                 <Icon name="globe" size={13} /> {t('player.castRemote')}
-              </button>
+              </button>}
             </div>
 
             {castMode === 'tv' ? (
@@ -1011,7 +1017,7 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
                   </button>
                   <div className="player-cast-hint"><Icon name="info" size={12} /> {t('player.castRemoteHint')}</div>
                 </>
-              ) : null
+              ) : <Button variant="secondary" size="sm" onClick={handleRemote}>{t('direct.browserStart')}</Button>
             )}
           </div>
         )}
@@ -1046,6 +1052,8 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
           <Icon name="info" size={12} />
           <span>{transcoded ? t('player.transcodingNote') : t('player.note')}</span>
         </div>
+        {PUBLIC_BROWSER_SHARING_ENABLED && browserSetup && <DirectShareModal accessOnly onClose={() => setBrowserSetup(false)}
+          onReady={() => { setBrowserSetup(false); void handleRemote(); }} />}
         {external && <ExternalPlayerModal downloadId={downloadId} relativePath={external.path} position={external.position}
           onClose={() => { if (!externalLaunched.current && external.wasPlaying) void mediaEl?.play().catch(() => {}); setExternal(null); }}
           onOpened={() => { externalLaunched.current = true; mediaEl?.pause(); onClose(); }} />}

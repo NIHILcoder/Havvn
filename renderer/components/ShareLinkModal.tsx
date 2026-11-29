@@ -18,6 +18,7 @@ import './ShareLinkModal.css';
 import { useClipboardCopy } from '../utils/useClipboardCopy';
 import { useHostWindow } from '../utils/hostWindow';
 import { writeClipboardText } from '../utils/clipboard';
+import { DirectShareModal } from './DirectShareModal';
 
 interface ShareLinkModalProps {
   downloadId: string;
@@ -30,7 +31,10 @@ const ShareLinkSession: React.FC<ShareLinkModalProps> = ({ downloadId, downloadN
   const host = useHostWindow();
   const [share, setShare] = useState<ShareInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [setup, setSetup] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [ended, setEnded] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [stopFailed, setStopFailed] = useState(false);
   const [peers, setPeers] = useState(0);
@@ -44,6 +48,10 @@ const ShareLinkSession: React.FC<ShareLinkModalProps> = ({ downloadId, downloadN
   // Start sharing as soon as the modal opens.
   useEffect(() => {
     let cancelled = false;
+    setShare(null);
+    setEnded(false);
+    setLoading(true);
+    setError(null);
     (async () => {
       try {
         const info = await window.api.shareStart(downloadId);
@@ -53,12 +61,13 @@ const ShareLinkSession: React.FC<ShareLinkModalProps> = ({ downloadId, downloadN
       } catch (err: any) {
         if (cancelled) return;
         const msg = String(err?.message || err);
+        if (msg.includes('DIRECT_ACCESS')) { setSetup(true); return; }
         setError(/NOT_COMPLETE|must be complete/i.test(msg) ? t('share.notComplete') : msg);
         setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [downloadId, t]);
+  }, [downloadId, t, attempt]);
 
   // Poll the peer count while the share is live.
   useEffect(() => {
@@ -67,7 +76,9 @@ const ShareLinkSession: React.FC<ShareLinkModalProps> = ({ downloadId, downloadN
     const tick = async () => {
       try {
         const info = await window.api.shareGet(downloadId);
-        if (!cancelled && info) setPeers(info.peers);
+        if (cancelled) return;
+        if (info) setPeers(info.peers);
+        else { setShare(null); setEnded(true); }
       } catch { /* ignore */ }
     };
     tick();
@@ -96,6 +107,8 @@ const ShareLinkSession: React.FC<ShareLinkModalProps> = ({ downloadId, downloadN
       if (alive.current) setStopping(false);
     }
   }, [downloadId, onClose]);
+
+  if (setup) return <DirectShareModal accessOnly onClose={onClose} onReady={() => { setSetup(false); setAttempt(value => value + 1); }} />;
 
   return (
     <Modal
@@ -134,12 +147,14 @@ const ShareLinkSession: React.FC<ShareLinkModalProps> = ({ downloadId, downloadN
         </div>
       )}
 
+      {ended && <p className="direct-hint" role="status">{t('share.ended')}</p>}
+
       {share && !error && (
         <>
           {stopFailed && <p className="share-action-error" role="alert">{t('share.stopFailed')}</p>}
-          <label className="share-label">{t('share.linkLabel')}</label>
+          <label className="share-label" htmlFor="torrent-share-link">{t('share.linkLabel')}</label>
           <div className="share-link-row">
-            <input className="share-link-input" readOnly value={share.link} onFocus={(e) => e.target.select()} />
+            <input id="torrent-share-link" className="share-link-input" readOnly value={share.link} onFocus={(e) => e.target.select()} />
             <button className={`share-copy-btn ${copied ? 'copied' : ''}`} onClick={handleCopy} disabled={copying || stopping}>
               <Icon name="copy" size={14} />
               {copied ? t('share.copied') : t('share.copy')}

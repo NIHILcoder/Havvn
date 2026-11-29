@@ -244,7 +244,7 @@ export const SharingSection: React.FC = () => {
         </div>
       </SettingsCard>
 
-      {/* ── TURN relay for share links ───────────────────────────────────── */}
+      {/* ── TURN relay for WebRTC connections ─────────────────────────────── */}
       <SettingsCard title={t('settings.card.turnRelay')} icon="server">
         <SettingRow
           label={t('settings.shareTurn')}

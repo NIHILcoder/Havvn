@@ -25,6 +25,7 @@ vi.mock('./ice-servers', () => ({ customTurnToIce: () => [], resolveTrackers: ()
 import { HiddenEngine } from './hidden-engine';
 import { ShareManager } from './share-manager';
 import { RemoteCastManager } from './remote-cast-manager';
+import type { BrowserAccess } from './browser-access';
 let engine: HiddenEngine;
 const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
 const event = (win: any) => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
@@ -101,6 +102,10 @@ describe('hidden sharing engine lifecycle', () => {
 });
 
 describe('lazy managers', () => {
+  const access = {
+    origin: 'https://192.0.2.1', announceTracker: 'ws://127.0.0.1/tracker', tracker: 'wss://192.0.2.1/tracker',
+    usingRelay: false, roomTurn: async () => ({}),
+  } as BrowserAccess;
   it('does not create a share window just to list, query, or stop empty shares', async () => {
     const manager = new ShareManager();
     expect(await manager.list()).toEqual([]); expect(await manager.get('download')).toBeNull();
@@ -108,21 +113,21 @@ describe('lazy managers', () => {
   });
   it('does not create a remote-cast window for an empty stop, and republishes after idle retirement', async () => {
     const manager = new RemoteCastManager(); await manager.stop('absent'); expect(env.windows).toHaveLength(0);
-    const start = manager.start('download', 0); await flush(); const win = env.windows[0];
+    const start = manager.start('download', 0, access); await flush(); const win = env.windows[0];
     env.ipc.emit('rcast-ready', event(win)); await flush(); respond(win, 'start', 1, { ok: true }, true, 'rcast');
     const link = await start;
     const stop = manager.stop(link.sessionId); await flush(); respond(win, 'stop', 0, { ok: true }, true, 'rcast'); await stop;
     vi.advanceTimersByTime(5000); expect(win.destroyed).toBe(true);
-    const next = manager.start('download', 0); await flush(); const newWin = env.windows[1];
+    const next = manager.start('download', 0, access); await flush(); const newWin = env.windows[1];
     env.ipc.emit('rcast-ready', event(newWin)); await flush(); respond(newWin, 'start', 1, {}, true, 'rcast');
     expect((await next).sessionId).not.toBe(link.sessionId); manager.destroy();
   });
   it('coalesces remote starts and does not resurrect a host after shutdown during metadata lookup', async () => {
     const manager = new RemoteCastManager();
-    const first = manager.start('download', 0), second = manager.start('download', 0);
+    const first = manager.start('download', 0, access), second = manager.start('download', 0, access);
     expect(first).toBe(second); manager.destroy();
     await expect(first).rejects.toThrow('canceled'); expect(env.windows).toHaveLength(0);
-    const start = manager.start('download', 0); await flush(); const win = env.windows[0];
+    const start = manager.start('download', 0, access); await flush(); const win = env.windows[0];
     env.ipc.emit('rcast-ready', event(win)); await flush(); respond(win, 'start', 1, {}, true, 'rcast'); await start;
     expect(win.webContents.send).toHaveBeenCalledOnce(); manager.destroy();
   });

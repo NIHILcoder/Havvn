@@ -1,0 +1,25 @@
+.room-guest-access, .room-guest-form, .room-guest-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.room-guest-form > label, .room-guest-issued > span {
+  color: var(--color-text-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.room-guest-issued, .room-guest-grant {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.room-guest-list h3 { margin: 0; font-size: 0.9rem; }
+.room-guest-grant { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.room-guest-grant-head, .room-guest-permissions { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.room-guest-grant-head { align-items: center; justify-content: space-between; }
+.room-guest-grant-head > div { flex: 1 1 9rem; min-width: 0; }
+.room-guest-grant-head strong { overflow-wrap: anywhere; }

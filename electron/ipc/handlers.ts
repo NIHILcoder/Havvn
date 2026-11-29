@@ -34,7 +34,7 @@ import { promisify } from 'util';
 import { logger, detectVPN } from '../utils';
 import { getRSSService } from '../services/rss-service';
 import { getShareManager, downloadContentPath } from '../sharing/share-manager';
-import { customTurnToIce, resolveTrackers } from '../sharing/ice-servers';
+import { customTurnToIce } from '../sharing/ice-servers';
 import { getRoomManager } from '../sharing/room-manager';
 import { collectRoomSharePaths } from '../sharing/room-share-paths';
 import { ROOM_FILE_LIMIT } from '../../shared/room-manifest-sync';
@@ -45,6 +45,7 @@ import { registerRoomDocumentsIpc } from './room-documents';
 import { registerSettingsTransferIpc, notifyCategoriesChanged } from './settings-transfer';
 import { registerAppEventsIpc } from './app-events';
 import { registerAutomationIpc } from './automation-rules';
+import { getBrowserAccess, registerDirectShare } from './direct-share';
 import { getAppEvents } from '../services/app-events';
 import { AppEventSources } from '../services/app-event-sources';
 import { serverManager } from '../gameserver/server-manager';
@@ -322,6 +323,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   });
   eventSources = new AppEventSources(getAppEvents());
   registerAutomationIpc(() => mainWindow);
+  registerDirectShare(() => mainWindow);
   registerAppEventsIpc(() => mainWindow, {
     getDownload: db.getDownloadById,
     getRoomIds: async () => db.getPersistedRooms().map(room => room.roomId),
@@ -642,6 +644,8 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   // ── Share links (torrent → browser via WebRTC) ──────────────────────────
   ipcMain.handle('share:start', wrapHandler('share:start',
     async (_event, downloadId: string) => {
+      const access = getBrowserAccess();
+      const origin = access.origin;
       const download = await db.getDownloadById(downloadId);
       if (!download) throw new TorrentError('Download not found', 'NOT_FOUND', downloadId);
       const isComplete = download.progress >= 1 || download.status === 'completed' || download.status === 'seeding';
@@ -656,8 +660,9 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       const settings = await db.getSettings();
       const useTurn = settings.shareUseTurn !== false; // default on
       const turnServers = customTurnToIce(settings.customTurnUrl, settings.customTurnUsername, settings.customTurnCredential);
-      const trackers = resolveTrackers(settings.customTrackers);
-      return getShareManager().share(downloadId, contentPath, download.name, useTurn, turnServers, trackers);
+      const { desktop, guest } = useTurn ? await access.roomTurn() : {};
+      if (desktop) turnServers.unshift(desktop);
+      return getShareManager().share(downloadId, contentPath, download.name, useTurn, turnServers, [access.announceTracker], origin, access.tracker, guest);
     }
   ));
 
@@ -696,7 +701,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   ipcMain.handle('cast:remoteStart', wrapHandler('cast:remoteStart',
     async (_event, id: string, fileIndex: number) => {
       const { getRemoteCastManager } = await import('../sharing/remote-cast-manager.js');
-      return getRemoteCastManager().start(id, fileIndex);
+      return getRemoteCastManager().start(id, fileIndex, getBrowserAccess());
     }
   ));
 

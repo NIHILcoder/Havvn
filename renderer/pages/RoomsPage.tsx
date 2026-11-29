@@ -6,6 +6,9 @@ import { useRoomPlaybackSender } from '../utils/useRoomPlaybackSender';
 import { writeClipboardText } from '../utils/clipboard';
 import { useResourceEconomy } from '../utils/resource-mode';
 import { RoomDataModal } from './rooms/RoomDataModal';
+import { RoomGuestAccessModal } from './rooms/RoomGuestAccessModal';
+import { parseRoomGuestLink } from '../../shared/room-guest-access';
+import { PUBLIC_BROWSER_SHARING_ENABLED } from '../../shared/direct-share';
 import { RoomKeyRotationModal } from './rooms/RoomKeyRotationModal';
 import { RoomSyncModal } from './rooms/RoomSyncModal';
 import { RoomWorkspaceTools } from './rooms/RoomWorkspaceTools';
@@ -83,8 +86,7 @@ import { avatarCandidates } from '../components/Identicon';
 import { groupFilesByHierarchy, wantAutoFetch, FOLDER_ICONS } from '../../shared/room-folders';
 import { sanitizeProfileColor, sanitizeProfileStatus, PROFILE_COLOR_RE, PROFILE_NAME_MAX, publicRoomName } from '../../shared/profile';
 import { isRoomInvite } from '../../shared/room-invite';
-import { buildGuestUrl } from '../../shared/room-guest-url';
-import { parseTrackers } from '../../shared/trackers';
+import { DirectShareModal } from '../components/DirectShareModal';
 import { roomTransferView } from '../../shared/room-transfer';
 import { discardRoomChatComposer } from '../utils/useRoomChatComposer';
 import { classifyMediaKind, isDirectlyPlayable, isImage } from '../../shared/media';
@@ -222,7 +224,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   // Lightweight inline dialogs
-  const [dialog, setDialog] = useState<null | 'create' | 'join' | 'profile' | 'invite' | 'leave'>(null);
+  const [dialog, setDialog] = useState<null | 'create' | 'join' | 'profile' | 'invite' | 'guests' | 'leave'>(null);
   const [entryName, setEntryName] = useState('');
   useEffect(() => {
     if (dialog === 'create' || dialog === 'join') setEntryName(profile?.name ?? '');
@@ -254,6 +256,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   const [createAutoFetch, setCreateAutoFetch] = useState(false);
   const [joinAutoFetch, setJoinAutoFetch] = useState(false);
   const [joinCode, setJoinCode] = useState('');
+  const guestJoinLink = PUBLIC_BROWSER_SHARING_ENABLED && dialog === 'join' ? parseRoomGuestLink(joinCode.trim()) : null;
   const [joinError, setJoinError] = useState('');
   const joinErrorId = React.useId();
   const [profileName, setProfileName] = useState('');
@@ -263,7 +266,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   const [profileStatus, setProfileStatus] = useState('');
   // Browser-join URL for the invite dialog (public trackers omitted from the
   // query so the common link stays short; custom trackers are encoded when set).
-  const [guestUrl, setGuestUrl] = useState('');
+  const [browserSetup, setBrowserSetup] = useState(false);
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selectedId;
@@ -467,11 +470,11 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   }, [pendingJoinInvite]);
 
   const handleJoin = async () => {
-    if (busy || dialogPending.current || !profile) return;
+    if (busy || dialogPending.current || (!profile && !guestJoinLink)) return;
     if (!joinCode.trim()) return;
     // Share the invite parser with clipboard/deep-link validation so generated
     // codes and historical rooms follow the same copy/paste rules.
-    if (!isRoomInvite(joinCode)) {
+    if (!guestJoinLink && !isRoomInvite(joinCode)) {
       setJoinError(t('rooms.joinBadFormat'));
       return;
     }
@@ -479,6 +482,12 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
     setJoinError('');
     setBusy(true);
     try {
+      if (guestJoinLink) {
+        await window.api.roomGuest.open(guestJoinLink);
+        setDialog(null);
+        setJoinCode('');
+        return;
+      }
       await saveEntryName();
       const state = await window.api.rooms.join(joinCode.trim(), joinAutoFetch);
       await refreshList();
@@ -487,7 +496,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
       setDialog(null);
       setJoinCode('');
       toast.success(t('rooms.joined'));
-    } catch (e) { setJoinError(t(joinErrorKey(e))); }
+    } catch (e) { setJoinError(t(guestJoinLink ? 'rooms.guestAccess.openError' : joinErrorKey(e))); }
     finally { dialogPending.current = false; setBusy(false); }
   };
 
@@ -791,11 +800,11 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
           title={t('rooms.joinTitle')} icon="link" busy={busy} onClose={() => setDialog(null)}
           footer={<>
             <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>{t('common.cancel')}</Button>
-            <Button variant="primary" onClick={handleJoin} loading={busy} disabled={!joinCode.trim() || !profile}>{t('rooms.join')}</Button>
+            <Button variant="primary" onClick={handleJoin} loading={busy} disabled={!joinCode.trim() || (!profile && !guestJoinLink)}>{t(guestJoinLink ? 'rooms.guestAccess.open' : 'rooms.join')}</Button>
           </>}
         >
           <p className="rooms-modal-desc">{t('rooms.joinDesc')}</p>
-          <RoomPublicNameField value={entryName} memberId={profile?.memberId ?? ''} disabled={busy || !profile} onChange={setEntryName} onSubmit={() => { void handleJoin(); }} />
+          {!guestJoinLink && <RoomPublicNameField value={entryName} memberId={profile?.memberId ?? ''} disabled={busy || !profile} onChange={setEntryName} onSubmit={() => { void handleJoin(); }} />}
           <input
             className="rooms-input rooms-input-code" data-autofocus
             placeholder="swift-amber-calm-otter-comet-48219"
@@ -807,11 +816,11 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
             onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat && handleJoin()}
           />
           {joinError && <p id={joinErrorId} role="alert"><ErrorMessage error={joinError} /></p>}
-          <p className="rooms-join-hint">{t('rooms.joinServerlessHint')}</p>
-          <div className="rooms-new-fetch">
+          <p className="rooms-join-hint">{t(guestJoinLink ? 'rooms.guestAccess.openHint' : 'rooms.joinServerlessHint')}</p>
+          {!guestJoinLink && <div className="rooms-new-fetch">
             <Toggle checked={joinAutoFetch} disabled={busy} onChange={setJoinAutoFetch} label={t('rooms.newAutoFetch')} />
             <p>{t('rooms.newAutoFetchHint')} {t('rooms.existingAutoFetchHint')}</p>
-          </div>
+          </div>}
         </Modal>
       )}
 
@@ -926,7 +935,10 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
           title={t('rooms.inviteTitle')} icon="share-2" onClose={() => setDialog(null)}
           footer={<Button variant="primary" onClick={() => setDialog(null)}>{t('common.done')}</Button>}
         >
-          <p className="rooms-modal-desc">{t('rooms.inviteDesc')}</p>
+          <p className="rooms-modal-desc">{t(PUBLIC_BROWSER_SHARING_ENABLED ? 'rooms.inviteDesc' : 'rooms.inviteAppDesc')}</p>
+          {PUBLIC_BROWSER_SHARING_ENABLED && room.canManage && <button type="button" className="rooms-invite-link" onClick={() => setDialog('guests')}>
+            <Icon name="shield" size={15} /> {t('rooms.guestAccess.title')}
+          </button>}
           {/* A preview of what you're inviting people INTO (a QR is useless on a
               desktop-only app). The invite string PINS the owner so a joiner
               can't be tricked into adopting an impostor. The chip below shows the
@@ -961,18 +973,22 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
             );
           })()}
           <p className="rooms-invite-browser-hint">{t('rooms.inviteFeatures')}</p>
-          {guestUrl && (
-            <div className="rooms-invite-browser">
+          {PUBLIC_BROWSER_SHARING_ENABLED && <div className="rooms-invite-browser">
               <button
                 type="button"
                 className="rooms-invite-copy"
-                onClick={() => copy(guestUrl, t('rooms.browserLinkCopied'))}
+                onClick={async () => {
+                  try { copy(await window.api.browserAccess.roomLink(room.roomId), t('rooms.browserLinkCopied')); }
+                  catch (error) {
+                    if (String(error).includes('DIRECT_ACCESS')) setBrowserSetup(true);
+                    else toast.error(t('direct.error.generic'));
+                  }
+                }}
               >
                 <Icon name="globe" size={15} /> {t('rooms.copyBrowserLink')}
               </button>
               <p className="rooms-invite-browser-hint">{t('rooms.inviteBrowserHint')}</p>
-            </div>
-          )}
+          </div>}
           <button
             type="button"
             className="rooms-invite-link"
@@ -996,6 +1012,14 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
           <p className="rooms-invite-browser-hint">{t('rooms.inviteAccess')}</p>
         </Modal>
       )}
+      {PUBLIC_BROWSER_SHARING_ENABLED && dialog === 'guests' && room?.canManage && <RoomGuestAccessModal key={room.roomId} roomId={room.roomId} onClose={() => setDialog('invite')} />}
+      {PUBLIC_BROWSER_SHARING_ENABLED && browserSetup && room && dialog === 'invite' && <DirectShareModal accessOnly
+        onClose={() => setBrowserSetup(false)}
+        onReady={async () => {
+          setBrowserSetup(false);
+          try { copy(await window.api.browserAccess.roomLink(room.roomId), t('rooms.browserLinkCopied')); }
+          catch { toast.error(t('direct.error.generic')); }
+        }} />}
     </div>
   );
 };
