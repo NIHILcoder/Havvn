@@ -111,6 +111,18 @@ if (process.versions.electron) {
       const a=await start('A','ws://127.0.0.1:'+tracker.ws.address().port);
       const room=await a.run("window.api.rooms.create('Invite fixture',true,false)");
       assert.match(room.code,/^(?:[a-z]+-){5}\d{5}-e2e$/);
+      const { PUBLIC_BROWSER_SHARING_ENABLED } = require('../dist/electron/shared/direct-share.js');
+      if (!PUBLIC_BROWSER_SHARING_ENABLED) {
+        const blocked = await a.run(`Promise.allSettled([
+          window.api.directShare.start({mode:'internet',address:'',localPort:443,acceptTerms:true}),
+          window.api.browserAccess.start({mode:'internet',address:'',localPort:443,acceptTerms:true}),
+          window.api.browserAccess.roomLink(${JSON.stringify(room.roomId)}),
+          window.api.roomGuest.create(${JSON.stringify(room.roomId)},'Fixture',{}),
+          window.api.shareStart('missing'),
+          window.api.cast.remoteStart('missing',0)
+        ]).then(results => results.map(result => result.status === 'rejected' && String(result.reason).includes('BROWSER_SHARING_DISABLED')))`);
+        assert.deepEqual(blocked, [true,true,true,true,true,true], 'public browser actions must be gated in main');
+      }
       const b=await start('B','ws://127.0.0.1:'+tracker.ws.address().port,room.invite);
       await wait(()=>b.run("document.querySelector('.rooms-input-code')?.value === "+JSON.stringify(room.invite)),'new deep-link prefill');
       assert.equal((await b.run('window.api.rooms.list()')).length,0,'deep links must not auto-join');
@@ -125,6 +137,11 @@ if (process.versions.electron) {
       const state=await b.run('window.api.rooms.get('+JSON.stringify(joined.roomId)+')');
       assert.equal(state.code,room.code);assert.equal(state.e2e,true);
       await wait(async()=>{const state=await a.run('window.api.rooms.get('+JSON.stringify(room.roomId)+')');return state.peerCount>0;},'second real peer connected',45000);
+      if (process.argv.includes('--browser-sharing-gate')) {
+        assert.equal(PUBLIC_BROWSER_SHARING_ENABLED, false, 'public browser sharing must be disabled');
+        console.log('PASS: public browser IPC entries blocked and two desktop peers connected');
+        return;
+      }
       await b.run("Object.defineProperty(navigator.clipboard,'readText',{configurable:true,value:async()=>"+JSON.stringify(room.invite)+"});[...document.querySelectorAll('.rooms-page button')].find(b=>b.textContent.trim()==="+JSON.stringify(dict['rooms.join'])+").click()");
       await wait(()=>b.run("document.querySelector('.rooms-input-code')?.value === "+JSON.stringify(room.invite)),'new clipboard prefill');
       // Open/close state updaters must retain a real element after React clears

@@ -80,7 +80,7 @@ if (!process.versions.electron) {
     await run('view.unmount();void 0'); win.destroy();
     const guestCss = fs.readFileSync(path.join(root, 'docs/room/styles.css'), 'utf8');
     const guestPage = path.join(output, 'guest.html'); fs.writeFileSync(guestPage, '<html><meta charset="utf-8"><style>' + guestCss + '</style><div id="app"></div></html>');
-    const bundle = fs.readFileSync(path.join(root, 'docs/room/guest.js'), 'utf8');
+    const bundle = fs.readFileSync(path.join(root, 'dist/guest/guest.js'), 'utf8');
     for (const mode of ['ready', 'no-webrtc', 'no-crypto']) {
       const guest = new BrowserWindow({ show: false, width: 400, height: 900, webPreferences: { nodeIntegration: false, contextIsolation: true, offscreen: true, backgroundThrottling: false } });
       await guest.loadFile(guestPage);
@@ -101,6 +101,39 @@ if (!process.versions.electron) {
       fs.writeFileSync(path.join(output, 'guest-' + mode + '.png'), (await guest.webContents.capturePage()).toPNG());
       record('guest-entry-' + mode + '-runtime-rechecked-no-auto-join'); guest.destroy();
     }
+    const browser = new BrowserWindow({ show: false, width: 390, height: 720, webPreferences: { nodeIntegration: false, contextIsolation: true, offscreen: true, backgroundThrottling: false } });
+    const browserRun = code => browser.webContents.executeJavaScript(code);
+    await browser.loadFile(path.join(root, 'dist/guest/share.html'));
+    await browserRun(`document.querySelector('#files').innerHTML = '<div class="file complete"><span class="fdot"></span><div class="name">VeryLongLocalRecordingNameWithNoSpaces_01.mp4</div><div class="size">42.5 MB</div><div class="actions"><button class="btn ghost">Preview</button><button class="btn">Download</button></div></div>';
+      document.querySelector('#status').textContent='Download complete'; document.querySelector('#status').className='';
+      document.querySelector('#pct').textContent='100%'; document.querySelector('#prog').style.cssText='transition:none;width:100%'; void 0`);
+    for (const width of [320, 390, 760]) {
+      browser.setContentSize(width, 720); await settle();
+      assert.equal(await browserRun(`(() => {
+        const file=document.querySelector('.file').getBoundingClientRect();
+        const bounds=selector=>document.querySelector(selector).getBoundingClientRect();
+        const controls=[...document.querySelectorAll('.file .btn')].map(el=>el.getBoundingClientRect());
+        return bounds('.file .name').width>=56 && controls.every(r=>r.left>=file.left+8 && r.right<=file.right-8 && (innerWidth>460||r.height>=44))
+          && (innerWidth>460||bounds('.actions').top>=bounds('.name').bottom);
+      })()`), true, 'file name and both buttons remain visible at ' + width);
+      fs.writeFileSync(path.join(output, 'share-file-' + width + '.png'), (await browser.webContents.capturePage()).toPNG());
+    }
+    record('browser-share-name-and-actions-fit-320-390-760');
+    await browser.loadFile(path.join(root, 'dist/guest/room-guest.html'));
+    browser.setContentSize(320, 720);
+    await browserRun(`document.querySelector('#room').hidden = false;
+      document.querySelector('#status').textContent='Доступ только для чтения';
+      document.querySelector('#files').replaceChildren(...Array.from({length:28},(_,index)=>{
+        const li=document.createElement('li'); li.textContent='Shared-room-file-'+(index+1)+'.zip'; return li;
+      })); void 0`);
+    await settle();
+    assert.equal(await browserRun(`(() => {
+      const files=document.querySelector('#files');
+      const chat=document.querySelector('#chat').getBoundingClientRect();
+      return files.scrollHeight>files.clientHeight && files.tabIndex===0 && chat.top<innerHeight;
+    })()`), true, 'long mobile file lists keep chat within reach');
+    fs.writeFileSync(path.join(output, 'restricted-guest-files-320.png'), (await browser.webContents.capturePage()).toPNG());
+    record('restricted-guest-scrolls-file-list-independently-at-320'); browser.destroy();
     fs.writeFileSync(path.join(output, 'acceptance.json'), JSON.stringify({ passed: true, checks, checkedAt: new Date().toISOString(), scope: 'Real Electron/React and built guest UI; synthetic roster, no real room, LAN helper or Internet route measured' }, null, 2));
     console.log('FUN-05 UI passed:', checks.length, output); clearTimeout(deadline); app.exit(0);
   }).catch(error => { console.error(error); clearTimeout(deadline); app.exit(1); });

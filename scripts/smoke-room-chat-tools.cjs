@@ -17,7 +17,7 @@
     win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, width: 420, height: 840, webPreferences: { offscreen: false, backgroundThrottling: false } } }));
     const errors = [];
     win.webContents.on('console-message', details => { if (details.level === 'error') { errors.push(details.message); console.error(details.message); } });
-    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Select.css', 'renderer/pages/RoomsPage.css']
+    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Select.css', 'renderer/components/FieldPicker.css', 'renderer/pages/RoomsPage.css']
       .map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(out, 'ui.html');
     fs.writeFileSync(html, `<html data-theme="dark"><meta charset="utf-8"><style>${css}\n#root{container:dock / inline-size;height:100vh;padding:12px;box-sizing:border-box;display:flex;flex-direction:column}body{overflow:hidden}*{animation:none!important;transition:none!important}</style><div id="root"></div></html>`);
@@ -111,10 +111,28 @@
     await until('document.querySelector(".room-chat-search-filters") !== null', 'expanded filters');
     await run('await choose(t("rooms.chatFilterKind"),t("rooms.chatFilter.mentions"));');
     await until('document.querySelector(".room-chat-filter-count")?.textContent==="1"', 'active filter count');
+    win.setContentSize(326, 700);
+    await run('document.querySelector(".room-chat").style.flex = "0 0 341px";');
+    await wait(150);
+    const compact = await run(`
+      const chat = document.querySelector('.room-chat');
+      const filters = chat.querySelector('.room-chat-search-filters');
+      filters.scrollTop = 0;
+      const first = filters.querySelector('.room-chat-search-field').getBoundingClientRect();
+      const clip = filters.getBoundingClientRect();
+      return { firstFits: first.top >= clip.top && first.bottom <= clip.bottom,
+        composerFits: chat.querySelector('.room-chat-compose').getBoundingClientRect().bottom <= chat.getBoundingClientRect().bottom,
+        filterHeight: first.height, availableHeight: clip.height,
+        chatSize: [chat.clientWidth, chat.clientHeight],
+        layout: [...chat.children].map(el => [el.className, el.clientHeight]),
+        toolbarHeight: chat.querySelector('.room-chat-search-toolbar').clientHeight };
+    `);
+    assert.ok(compact.firstFits && compact.composerFits, `the first filter and composer both fit in the compact room dock: ${JSON.stringify(compact)}`);
+    await run('document.querySelector(".room-chat").style.removeProperty("flex");');
     for (const width of [340,260,600]) {
       win.setSize(width,840);await wait(150);
       assert.equal(await run('return [...document.querySelectorAll(".room-chat-search-field .custom-select-value")].every(el=>el.scrollWidth<=el.clientWidth)'),true,'selected filter labels must fit at '+width);
-      assert.equal(await run('return [...document.querySelectorAll(".room-chat-search-field .custom-select-trigger,.room-chat-search-field input")].every(el=>Math.abs(el.getBoundingClientRect().height-36)<1)'),true,'all filter controls have the same usable height');
+      assert.equal(await run('return [...document.querySelectorAll(".room-chat-search-field .custom-select-trigger,.date-field-trigger")].every(el=>Math.abs(el.getBoundingClientRect().height-36)<1)'),true,'all filter controls have the same usable height');
       assert.equal(await run('return document.querySelector(".room-chat-search-panel").scrollWidth<=document.querySelector(".room-chat-search-panel").clientWidth'),true,'search panel must not overflow at '+width);
       await capture('search-filters-'+width);
     }
@@ -122,6 +140,22 @@
     assert.equal(await run('return document.querySelector(".room-chat-compose").getBoundingClientRect().bottom<=innerHeight'),true,'expanded filters leave the composer accessible in a short window');
     assert.equal(await run('return document.querySelector(".room-chat-search-filters").scrollHeight>document.querySelector(".room-chat-search-filters").clientHeight'),true,'short windows scroll the filter group');
     await capture('search-filters-short');
+    await run('const trigger=document.querySelector(".date-field-trigger");trigger.scrollIntoView({block:"nearest"});trigger.click();');
+    await until('!!document.querySelector(".field-picker--date:popover-open[data-positioned]")', 'calendar opens above the clipped filter area');
+    assert.equal(await run('const r=document.querySelector(".field-picker--date:popover-open").getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;'),true);
+    assert.equal(await run(`
+      const title = document.querySelector('.field-picker--date:popover-open .field-picker-date-head strong');
+      return title.textContent.endsWith(' г.') && getComputedStyle(title).textTransform === 'none'
+        && getComputedStyle(title, '::first-letter').textTransform === 'uppercase';
+    `), true, 'only the first letter of the Russian calendar title is capitalized');
+    assert.equal(await run('return document.activeElement.classList.contains("field-picker-day")'),true);
+    await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));');
+    await run('document.activeElement.click();');
+    await until('document.querySelector(".room-chat-filter-count")?.textContent==="2"', 'date contributes to search');
+    await run('document.querySelector(".date-field-trigger").click();');
+    await until('!!document.querySelector(".field-picker--date:popover-open .field-picker-action")', 'picked date can be cleared');
+    await run('document.querySelector(".field-picker--date:popover-open .field-picker-action").click();');
+    await until('document.querySelector(".room-chat-filter-count")?.textContent==="1"', 'clearing the date preserves the other filter');
     win.setSize(340,840);await wait(150);
     await run('window.aeroVars={"--color-bg-primary":"#0b293b","--color-bg-secondary":"#0f394f","--color-border-default":"#28657f","--color-text-primary":"#e3f6ff","--color-text-secondary":"#c5e7f5","--color-accent-primary":"#4edbff","--radius-md":"16px","--radius-sm":"12px","--clip-cut-sm":"none"};Object.entries(aeroVars).forEach(([k,v])=>document.documentElement.style.setProperty(k,v));');
     await capture('search-filters-aero');

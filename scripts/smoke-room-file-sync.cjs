@@ -325,7 +325,10 @@ if (!process.versions.electron) {
           await left.call('delete-confirm', { roomId: created.roomId, rootId, previewId: preview.previewId });
         }
         await waitFor(() => right.call('sync-files', { roomId: joined.roomId, rootId, trash: true }), page => page.items.length === 2, 'Tombstones missing');
-        await waitFor(() => right.call('read'), value => value === null, 'First file was not moved to trash');
+        assert.equal(await right.call('read'), one, 'Remote removal changed the file before local review');
+        const firstReview = await right.call('delete-preview', { roomId: joined.roomId, rootId, entryId: first.entryId, resolve: true });
+        await right.call('delete-confirm', { roomId: joined.roomId, rootId, previewId: firstReview.previewId });
+        assert.equal(await right.call('read'), null, 'First file was not moved to trash');
         const resolve = await right.call('delete-preview', { roomId: joined.roomId, rootId, entryId: second.entryId, resolve: true });
         await right.call('delete-confirm', { roomId: joined.roomId, rootId, previewId: resolve.previewId });
         assert.deepEqual((await right.call('trash-bytes')).sort(), [one, 'unpublished local bytes'].sort());
@@ -449,6 +452,10 @@ if (!process.versions.electron) {
         await left.call('ui-click', { target: 'missing-ack' }); await left.call('ui-click', { target: 'missing-review' });
         await waitFor(() => left.call('ui-state'), state => state.deleteReview && !state.busy, 'Second confirmation missing');
         await left.call('ui-click', { target: 'delete-confirm' });
+        await waitFor(() => right.call('sync-files', { roomId: joined.roomId, rootId }), page => page.items.some(row => row.entryId === initial.entryId && row.deleted && row.resolvable), 'Local deletion review missing');
+        assert.equal(await right.call('read'), one, 'Remote removal changed the file before local review');
+        const remoteReview = await right.call('delete-preview', { roomId: joined.roomId, rootId, entryId: initial.entryId, resolve: true });
+        await right.call('delete-confirm', { roomId: joined.roomId, rootId, previewId: remoteReview.previewId });
         await waitFor(() => right.call('read'), body => body === null, 'Reviewed deletion was not applied');
         assert.equal(await right.call('read-path', { relativePath: 'second.ini' }), 'second.ini', 'Unselected deletion was sent');
         assert.deepEqual(await right.call('trash-bytes'), [one]);
@@ -584,13 +591,19 @@ if (!process.versions.electron) {
         await left.call('ui-theme');
         for (const [name, width, height] of [['wide', 1100, 900], ['narrow', 520, 820]]) {
           await left.call('ui-capture', { destination: path.join(evidenceRoot, 'delete-' + name + '.png'), width, height });
-          assert.equal((await left.call('ui-layout')).overflow.length, 0, 'Deletion dialog overflows');
+          const layout = await left.call('ui-layout');
+          assert.equal(layout.overflow.length, 0, 'Deletion dialog overflows');
+          assert.equal(layout.activeTabVisible, true, 'Selected workspace tab must remain visible');
         }
         await right.call('lock-file'); await left.call('ui-click', { target: 'delete-confirm' });
         const deleted = (await waitFor(() => left.call('sync-files', { roomId: created.roomId, rootId, trash: true }), page => page.items.some(f => f.deleted), 'Tombstone missing from trash')).items[0].revisionId;
-        await waitFor(() => right.call('inspect', { roomId: joined.roomId, rootId }), state => state.retries.includes(rootId + ':' + deleted), 'Locked deletion did not pause');
+        const reviewRow = (await waitFor(() => right.call('sync-files', { roomId: joined.roomId, rootId }), page => page.items.some(row => row.revisionId === deleted && row.resolvable), 'Local deletion review missing')).items.find(row => row.revisionId === deleted);
+        const lockedReview = await right.call('delete-preview', { roomId: joined.roomId, rootId, entryId: reviewRow.entryId, resolve: true });
+        await assert.rejects(right.call('delete-confirm', { roomId: joined.roomId, rootId, previewId: lockedReview.previewId }));
         assert.equal(await right.call('read'), one, 'Locked working bytes were changed');
-        await right.call('unlock-file'); await right.call('rescan', { roomId: joined.roomId, rootId });
+        await right.call('unlock-file');
+        const unlockedReview = await right.call('delete-preview', { roomId: joined.roomId, rootId, entryId: reviewRow.entryId, resolve: true });
+        await right.call('delete-confirm', { roomId: joined.roomId, rootId, previewId: unlockedReview.previewId });
         await waitFor(() => right.call('read'), body => body === null, 'Deletion did not resume after unlocking');
         assert.deepEqual(await right.call('trash-bytes'), [one]);
         await left.call('ui-click', { target: 'settings-close' });
@@ -1633,7 +1646,10 @@ if (!process.versions.electron) {
             const visible = element => element.getClientRects().length > 0;
             const buttons = elements.flatMap(element => [...element.querySelectorAll('button.btn, .room-sync-library-expand')]).filter(visible);
             const list = document.querySelector('.room-files-virtual'), row = list?.querySelector('[data-file-id]');
+            const tabs = document.querySelector('.room-workarea-tabs'), tab = tabs?.querySelector('[aria-selected="true"]');
+            const stripRect = tabs?.getBoundingClientRect(), tabRect = tab?.getBoundingClientRect();
             return { overflow: elements.filter(el => el.scrollWidth > el.clientWidth + 2).map(el => el.className),
+              activeTabVisible: !!(stripRect && tabRect && tabRect.left>=stripRect.left && tabRect.right<=stripRect.right),
               smallButtons: buttons.filter(el => el.getBoundingClientRect().height < (el.closest('.room-sync-modal') ? 33 : 27)).map(el => el.textContent || el.getAttribute('aria-label')),
               clippedSwitches: [...document.querySelectorAll('.room-sync-mode .toggle-switch')].filter(el => { const track = el.getBoundingClientRect(), slider = el.querySelector('.toggle-slider').getBoundingClientRect(); return slider.left < track.left || slider.right > track.right || slider.top < track.top || slider.bottom > track.bottom; }).length,
               rowGap: row && list ? row.getBoundingClientRect().top - list.getBoundingClientRect().top : 0 };

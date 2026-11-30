@@ -16,7 +16,7 @@ if (!process.versions.electron) {
     const win = new BrowserWindow({ show: false, width: 660, height: 760, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false } });
     const errors = []; win.webContents.on('console-message', d => { if (d.level === 'error') { errors.push(d.message); console.error('Renderer:', d.message); } });
     const sheets = ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css',
-      'renderer/components/Select.css', 'renderer/components/NumberInput.css', 'renderer/components/Modal.css', 'renderer/components/Toggle.css',
+      'renderer/components/Select.css', 'renderer/components/NumberInput.css', 'renderer/components/Modal.css', 'renderer/components/Toggle.css', 'renderer/components/FieldPicker.css',
       'renderer/components/PlayerPreferencesPanel.css', 'renderer/components/EpisodePrefetchControl.css',
       'renderer/components/ProviderConnectionSettings.css', 'renderer/components/SearchQueryInput.css',
       'renderer/components/CreateTorrentModal.css'];

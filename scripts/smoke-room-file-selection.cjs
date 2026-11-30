@@ -24,11 +24,12 @@ if (!process.versions.electron) {
       var root=${JSON.stringify(root)},css=${JSON.stringify(css)},fs=require('node:fs'),path=require('node:path'),ts=require(path.join(root,'node_modules/typescript')),React=require(path.join(root,'node_modules/react')),dom=require(path.join(root,'node_modules/react-dom')),createRoot=require(path.join(root,'node_modules/react-dom/client')).createRoot;
       var dict=JSON.parse(fs.readFileSync(path.join(root,'renderer/i18n/ru.json'),'utf8')),t=k=>dict[k]||k,cache={},notes=[],calls=[],confirmMessages=[],confirmResult=true,hold=false,release=null,failIds=[],failMove=false,failRemove=false,portalDoc=null;
       var toast=Object.assign(v=>notes.push(v),{error:v=>notes.push(v),success:v=>notes.push(v)});
+      var deferConfirm=false,resolveConfirm=null;
       function load(p){if(cache[p])return cache[p].exports;var m={exports:{}};cache[p]=m;var source=fs.readFileSync(p,'utf8');
         if(p===path.join(root,'renderer/pages/RoomsPage.tsx')){var ast=ts.createSourceFile(p,source,ts.ScriptTarget.ES2022,true,ts.ScriptKind.TSX),wanted=new Set(['RoomFilesPanel','RoomFileRow','RoomFolderEditor','highlightName','isPlayable','fileTypeOf','FILE_REACT_EMOJIS','FOLDER_COLORS','FILE_DND_TYPE','FolderIcon']);source=ast.statements.filter(n=>ts.isImportDeclaration(n)||ts.isFunctionDeclaration(n)&&n.name?.text==='membersWithFile'||ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>wanted.has(d.name.getText(ast)))).map(n=>n.getText(ast)).join('\\n');}
         var js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
         new Function('require','module','exports',js)(s=>{if(s.endsWith('.css'))return{};if(s.includes('i18nContext'))return{useTranslation:()=>({t,language:'ru'})};if(s.includes('hostToast'))return{useHostToast:()=>toast};
-          if(s==='../components'){var all={useConfirm:()=>({confirm:async options=>{confirmMessages.push(options);return confirmResult;}})};for(var n of ['Button','Icon','Avatar','Identicon','Toggle','Select','DropdownMenu','Modal'])Object.assign(all,load(path.join(root,'renderer/components/'+n+'.tsx')));return all;}
+          if(s==='../components'){var all={useConfirm:()=>({confirm:async options=>{confirmMessages.push(options);return deferConfirm?new Promise(r=>resolveConfirm=r):confirmResult;}})};for(var n of ['Button','Icon','Avatar','Identicon','Toggle','Select','DropdownMenu','Modal'])Object.assign(all,load(path.join(root,'renderer/components/'+n+'.tsx')));return all;}
           if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}return require(s.startsWith('node:')?s:path.join(root,'node_modules',s));},m,m.exports);return m.exports;}
       var Panel=load(path.join(root,'renderer/pages/RoomsPage.tsx')).RoomFilesPanel;
       var makeRoom=(roomId='room-A',count=12)=>({roomId,name:'Комната',autoFetch:false,canManage:false,resources:{policy:{},voicePriorityActive:true,fileDownBps:-1,fileUpBps:262144},files:Array.from({length:count},(_,i)=>({fileId:String(i+1),name:String(i+1).padStart(2,'0')+'.zip',size:104857600,addedBy:i===0?'self':'peer',addedByName:'Анна',addedAt:i+1})),folders:[],transfers:{},members:[{memberId:'self',name:'Владелец',avatarSeed:'self',isSelf:true,have:[]},{memberId:'peer',name:'Анна',avatarSeed:'peer',have:[]}],voice:{inVoice:false}});
@@ -45,9 +46,35 @@ if (!process.versions.electron) {
     `);
     const wait = async expression => { const end = Date.now() + 5000; while (!(await run(expression))) { if (Date.now() > end) throw Error('UI wait: ' + expression); await pause(50); } };
     const capture = async (name, rect) => { win.webContents.invalidate(); await pause(250); fs.writeFileSync(path.join(out, name + '.png'), (await win.webContents.capturePage(rect)).toPNG()); };
+    await run('window.api.rooms.approveRoomFiles=async(roomId,ids)=>calls.push({action:"approve",roomId,ids});room=makeRoom("approval",2);room.transfers={"1":{phase:"awaiting-approval"},"2":{phase:"awaiting-approval"}};mount();');
+    await wait('document.querySelector(".room-approval-summary button")?.textContent.trim()===t("rooms.receive.approveAll")');
+    await run('deferConfirm=true;document.querySelector(".room-approval-summary button").click();');
+    await wait('typeof resolveConfirm==="function"');
+    assert.match(await run('confirmMessages.at(-1).message'), /2/);
+    await run('room={...room,files:makeRoom("approval",3).files,transfers:{...room.transfers,"3":{phase:"awaiting-approval"}}};mount();resolveConfirm(true);');
+    await wait('calls.some(call=>call.action==="approve")');
+    assert.deepEqual(await run('calls.find(call=>call.action==="approve")'), { action: 'approve', roomId: 'approval', ids: ['1', '2'] });
+    await wait('!!document.querySelector(".room-approval-summary button:not(:disabled)")');
+    await run('resolveConfirm=null;confirmMessages=[];calls=[];clear();pick("2");clickRow("3",{ctrlKey:true})');
+    await wait('!!document.querySelector(".room-file-bulk-fetch:not(:disabled)")');
+    await run('document.querySelector(".room-file-bulk-fetch").click()');
+    await wait('typeof resolveConfirm==="function"');
+    assert.equal(await run('confirmMessages.at(-1).confirmLabel'), await run('t("rooms.receive.approveSelected")'));
+    assert.deepEqual(await run('calls'), []);
+    await run('resolveConfirm(false)');
+    await wait('document.querySelector(".room-file-bulkbar").getAttribute("aria-busy")==="false"');
+    assert.deepEqual(await run('calls'), []);
+    await run('resolveConfirm=null;document.querySelector(".room-file-bulk-fetch").click()');
+    await wait('typeof resolveConfirm==="function"');
+    await run('resolveConfirm(true)');
+    await wait('calls.some(call=>call.action==="approve")');
+    assert.deepEqual(await run('calls'), [{ action: 'approve', roomId: 'approval', ids: ['2', '3'] }]);
+    await run('deferConfirm=false;resolveConfirm=null;confirmMessages=[];calls=[];room=makeRoom();mount();');
     const checkBudget = async () => {
       assert.equal(await run('!doc().querySelector(".room-file-resources")'), true);
       const selectedBefore = await run('checked()');
+      await run('doc().querySelector(".room-file-budget button").scrollIntoView({block:"nearest",inline:"nearest"})');
+      await pause(100);
       await run('window.listTop=doc().querySelector(".room-files-scroll").getBoundingClientRect().top;dom.flushSync(()=>doc().querySelector(".room-file-budget button").click())');
       await wait('!!doc().querySelector(".room-file-budget-popover:popover-open")');
       assert.equal(await run('doc().querySelector(".room-files-scroll").getBoundingClientRect().top===listTop'), true);
@@ -63,7 +90,7 @@ if (!process.versions.electron) {
       await run('pop.dispatchEvent(new MouseEvent("mouseout",{bubbles:true,relatedTarget:doc().body}))');await wait('!doc().querySelector(".room-file-budget-popover")');
       await run('dom.flushSync(()=>doc().querySelector(".room-file-budget button").click());dom.flushSync(()=>doc().querySelector(".room-files-scroll").dispatchEvent(new Event("scroll",{bubbles:true})))');assert.equal(await run('!doc().querySelector(".room-file-budget-popover")'),true);
     };
-    await wait('!!row("1")');assert.equal(await run('[...document.querySelectorAll(".room-file-pick")].every(marker=>getComputedStyle(marker).visibility==="hidden")'),true);await run('key(" ",{},row("1"))');assert.deepEqual(await run('checked()'),['1']);await run('clear();pick("1");clickRow("3",{ctrlKey:true})'); assert.deepEqual(await run('checked().sort()'), ['1', '3']);
+    await wait('!!row("1") && !document.querySelector(".room-file-bulkbar")');assert.equal(await run('[...document.querySelectorAll(".room-file-pick")].every(marker=>getComputedStyle(marker).visibility==="hidden")'),true);await run('key(" ",{},row("1"))');assert.deepEqual(await run('checked()'),['1']);await run('clear();pick("1");clickRow("3",{ctrlKey:true})'); assert.deepEqual(await run('checked().sort()'), ['1', '3']);
     await run('clickRow("5")'); assert.deepEqual(await run('checked()'), ['5']); await run('clear();pick("1");clickRow("3",{ctrlKey:true})');
     await run('room={...room,transfers:{"1":{phase:"ready",haveLocally:true}}};mount();clickRow("1",{detail:1});clickRow("1",{detail:2});row("1").dispatchEvent(new MouseEvent("dblclick",{bubbles:true,detail:2}))'); assert.equal(await run('calls.filter(c=>c.action==="open").length'), 1); assert.deepEqual(await run('checked()'), ['1']); await run('room={...room,transfers:{}};mount();clickRow("3",{ctrlKey:true})');
     await run('clickRow("3",{ctrlKey:true})'); assert.deepEqual(await run('checked()'), ['1']);
@@ -94,13 +121,26 @@ if (!process.versions.electron) {
     await run('room=makeRoom("room-C");mount()'); await pause(100); await run('pick("1");hold=false;release()'); await pause(100); assert.equal(await run('calls.length'), 1); assert.deepEqual(await run('checked()'), ['1']);
     await run('clear();room=makeRoom("room-C",80);mount()'); await pause(100); await run('key("a",{ctrlKey:true})'); assert.equal(await run('document.querySelector(".room-file-bulk-count").textContent.includes("80")'), true);
     await run('document.querySelector(".room-files-scroll").scrollTop=100000'); await wait('!!row("1")'); assert.equal(await run('row("1").querySelector(".room-file-pick").getAttribute("aria-checked")==="true"'), true);
+    win.setContentSize(348, 420); await pause(150);
+    assert.equal(await run('getComputedStyle(document.querySelector(".room-files-scroll")).overflowY==="visible"'), true, 'the narrow file list shares its panel scrollport');
+    await run('document.querySelector(".room-files-panel").scrollTop=100000'); await wait('!!row("1")');
+    assert.equal(await run('row("1").getBoundingClientRect().bottom<=document.querySelector(".room-files-panel").getBoundingClientRect().bottom'), true, 'the last virtual row is visible near the bottom of the shared scrollport');
+    win.setSize(680,840); await pause(150);
     await run('clear();room=makeRoom("room-C",8);mount();window.child=window.open("about:blank","files-selection");void 0'); await pause(200);
     await run('child.document.head.innerHTML=document.head.innerHTML;child.document.body.innerHTML="<div id=root></div>";portalDoc=child.document;dom.flushSync(()=>mounted.render(dom.createPortal(React.createElement(Panel,{room,onShared:()=>{},onAddFiles:()=>{},onDropFiles:()=>{},onCreateFolder:()=>{},onUpdateFolder:()=>{},onDeleteFolder:()=>{},onAssignFile:()=>{},onWatch:()=>{},onWatchJoin:()=>{},watchCounts:{},onInvite:()=>{},onToggleAutoFetch:()=>{},busy:false}),child.document.querySelector("#root"))));void 0'); await pause(150);
     await run('key("a",{ctrlKey:true})'); assert.equal((await run('checked()')).length, 8); await checkBudget();await run('key("Escape")'); assert.equal((await run('checked()')).length, 0);
     await run('child.close();portalDoc=null;clear();room=makeRoom("preview",8);room.members[1].avatarSeed="rings:peer";room.files=room.files.map((file,i)=>({...file,name:["Сборка Minecraft.zip","Карта сервера.zip","Ресурспак.zip","Настройки сервера.zip","Пакет модов.zip","Инструкция.txt","Шейдеры.zip","Сохранение мира.zip"][i]}));room.transfers={"2":{phase:"downloading",progress:.35,status:"downloading",downSpeed:4194304,peers:2,haveLocally:false}};mount();var theme=JSON.parse(fs.readFileSync(path.join(root,"themes/nihil-aero-midnight.havvn-theme.json"),"utf8")).dark;for(var [name,value]of Object.entries(theme))document.documentElement.style.setProperty(name,value);dom.flushSync(()=>document.querySelector(".room-file-select .custom-select-trigger").click());var option=[...document.querySelectorAll("[role=option]")].find(option=>option.textContent.trim()===t("rooms.sort.name"));dom.flushSync(()=>option.click());');await pause(100);await capture('files-idle-aero');await run('window.order=[...document.querySelectorAll("[data-file-id]")].map(row=>row.dataset.fileId);window.nameLeft=row(order[0]).querySelector(".room-file-label").getBoundingClientRect().left;pick(order[0]);clickRow(order[2],{ctrlKey:true});clickRow(order[3],{ctrlKey:true})');await pause(100);
     assert.equal(await run('row(order[0]).querySelector(".room-file-label").getBoundingClientRect().left===nameLeft'),true);assert.equal(await run('[...document.querySelectorAll(".room-file-pick")].every(marker=>getComputedStyle(marker).visibility==="visible")'),true);await capture('selected-files-aero');
     assert.equal(await run('[...document.querySelectorAll(".room-file.selected")].every(row=>row.querySelector(".room-file-pick").getBoundingClientRect().left-row.getBoundingClientRect().left>=10)'),true);
-    await checkBudget();await run('dom.flushSync(()=>document.querySelector(".room-file-budget button").click())');await capture('file-budget-aero');await capture('file-budget-detail-aero',await run('(()=>{var toolbar=document.querySelector(".room-file-toolbar").getBoundingClientRect(),pop=document.querySelector(".room-file-budget-popover").getBoundingClientRect();return {x:Math.floor(toolbar.left)-8,y:Math.floor(toolbar.top)-8,width:Math.ceil(toolbar.width)+16,height:Math.ceil(pop.bottom-toolbar.top)+16}})()'));await run('key("Escape")');win.setSize(348,840);await pause(100);await capture('selected-files-aero-348');await run('dom.flushSync(()=>document.querySelector(".room-file-budget button").click())');await capture('file-budget-aero-348');await run('key("Escape");clear();room={...room,files:room.files.slice(0,1)};mount()');assert.equal(await run('!!document.querySelector(".room-file-budget button")&&!document.querySelector(".room-file-select")'),true);await checkBudget();await run('room={...room,files:[]};mount()');await checkBudget();
+    await checkBudget();await run('dom.flushSync(()=>document.querySelector(".room-file-budget button").click())');await capture('file-budget-aero');await capture('file-budget-detail-aero',await run('(()=>{var toolbar=document.querySelector(".room-file-toolbar").getBoundingClientRect(),pop=document.querySelector(".room-file-budget-popover").getBoundingClientRect();return {x:Math.floor(toolbar.left)-8,y:Math.floor(toolbar.top)-8,width:Math.ceil(toolbar.width)+16,height:Math.ceil(pop.bottom-toolbar.top)+16}})()'));await run('key("Escape")');win.setSize(348,840);await pause(100);await capture('selected-files-aero-348');await run('dom.flushSync(()=>document.querySelector(".room-file-budget button").click())');await capture('file-budget-aero-348');
+    await run('key("Escape")'); win.setContentSize(348, 420); await pause(100);
+    assert.equal(await run(`(() => {
+      const panel=document.querySelector('.room-files-panel'), actions=document.querySelector('.room-files-actions');
+      panel.scrollTop=panel.scrollHeight;
+      return panel.scrollTop>0 && actions.getBoundingClientRect().bottom<=panel.getBoundingClientRect().bottom+1;
+    })()`), true, 'file actions remain reachable in a short panel');
+    await capture('files-actions-348-short'); win.setSize(348,840);
+    await run('clear();room={...room,files:room.files.slice(0,1)};mount()');assert.equal(await run('!!document.querySelector(".room-file-budget button")&&!document.querySelector(".room-file-select")'),true);await checkBudget();await run('room={...room,files:[]};mount()');await checkBudget();
     assert.deepEqual(errors, []); fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify({ ok: true, calls: await run('calls'), notes: await run('notes'), errors }, null, 2));
     console.log('Room file selection passed:', out); clearTimeout(deadline); win.destroy(); app.exit(0);
   }).catch(error => { console.error(error); console.error('Fixture output:', out); clearTimeout(deadline); app.exit(1); });

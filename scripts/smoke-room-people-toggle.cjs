@@ -35,12 +35,25 @@ if (!process.versions.electron) {
           if(s.endsWith('/components')){var all={useConfirm:()=>({confirm:async()=>true})};for(var n of ['Button','Icon','Avatar','Toggle','ProfileCard','Tabs','Modal','NumberInput'])Object.assign(all,load(path.join(root,'renderer/components/'+n+'.tsx')));return all;}
           if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}if(s==='react-hot-toast')return toast;return require(s.startsWith('node:')?s:path.join(root,'node_modules',s));},m,m.exports);return m.exports;}
       var mod=load(path.join(root,'renderer/pages/RoomsPage.tsx')),model=load(path.join(root,'renderer/pages/rooms/dock/dockModel.ts')),tree=null;
-      var room={roomId:'fixture',name:'Комната',connected:true,peerCount:0,canManage:false,files:[],members:[{memberId:'self',name:'Дима',avatarSeed:'self',isSelf:true,online:true,role:'owner',have:[]}],voice:{inVoice:false,participants:[]},lan:{available:false,active:false,isHost:false,participants:[]},upKbps:0,downKbps:0};
+      var room={roomId:'fixture',name:'Комната',connected:true,peerCount:0,canManage:false,files:[],members:[{memberId:'self',name:'Дима',avatarSeed:'self',isSelf:true,online:true,role:'owner',have:[]}],chatLastReadAt:100,chat:[{memberId:'peer',at:90},{memberId:'peer',at:110},{memberId:'peer',at:80,receivedAt:120},{memberId:'self',at:130}],voice:{inVoice:false,participants:[]},lan:{available:false,active:false,isHost:false,participants:[]},upKbps:0,downKbps:0};
       window.api={onRoomSync:()=>()=>{},win:{onPopoutClosed:()=>()=>{},onPopoutDenied:()=>()=>{}}};
       window.seed=layout=>{if(tree)dom.flushSync(()=>tree.unmount());mod.__setDock(layout);tree=createRoot(document.querySelector('#root'));dom.flushSync(()=>tree.render(React.createElement(mod.__Detail,{room,busy:false,...Object.fromEntries(['onDiagnostics','onAddFiles','onDropFiles','onCreateFolder','onUpdateFolder','onDeleteFolder','onAssignFile','onOpenFolder','onInvite','onLeave','onCopyCode','onShared','onToggleAutoFetch','onSetLimits'].map(key=>[key,()=>{}]))})));};
       window.current=()=>mod.__getDock();window.clickChip=()=>dom.flushSync(()=>document.querySelector('.room-people-chip').click());window.panel=(id,doc=document)=>doc.querySelector('[data-dock-panel="'+id+'"]');window.tab=(id,doc=document)=>doc.querySelector('[data-dock-tab="'+id+'"]');
       window.menu=id=>dom.flushSync(()=>tab(id).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:200,clientY:160})));
       window.item=text=>[...document.querySelectorAll('[role=menuitem]')].find(node=>node.textContent.trim()===text);
+      window.grid=()=>document.querySelector('.room-detail-grid');
+      window.zone=id=>document.querySelector('[data-dock-zone="'+id+'"]');
+      window.widthOf=el=>Math.round(el.getBoundingClientRect().width);
+      window.compact=id=>zone(id).hasAttribute('data-dock-compact');
+      window.compactTab=id=>document.querySelector('[data-dock-compact-tab="'+id+'"]');
+      window.split=id=>document.querySelector('.room-splitter-'+(id==='left'?'rail':'chat'));
+      window.splitKey=(id,key)=>dom.flushSync(()=>split(id).dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key})));
+      window.resizeRoom=width=>{
+        const inner=grid().parentElement, style=getComputedStyle(inner);
+        const chrome=['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth'].reduce((sum,key)=>sum+parseFloat(style[key]),0);
+        inner.style.width=width==null?'':width+chrome+'px';
+      };
+      window.splitPoint=id=>{const box=split(id).getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+50)};};
       seed(model.resetDockLayout());void 0;
     `);
     const checks = [];
@@ -50,7 +63,7 @@ if (!process.versions.electron) {
       assert.equal(await run('document.querySelector(".room-people-chip").getAttribute("aria-expanded")'), 'true');
       await run('clickChip()'); await pause(50);
       assert.equal(await run('model.isPanelHidden(current(),"people")&&!tab("people")&&!panel("people")'), true);
-      assert.equal(await run('!document.querySelector(".room-detail-grid").classList.contains("rail-collapsed")'), true);
+      assert.equal(await run('!compact("left")'), true);
       for (const other of ['left', 'centre', 'right'].filter(id => id !== zone)) assert.deepEqual(await run(`current().zones[${JSON.stringify(other)}]`), before[other]);
       assert.equal(await run('mounts.voice'), voiceMounts); assert.equal(await run('unmounts.voice||0'), voiceUnmounts);
       assert.equal(await run('document.querySelector(".room-people-chip").getAttribute("aria-expanded")'), 'false');
@@ -62,10 +75,128 @@ if (!process.versions.electron) {
     await run('seed(model.resetDockLayout());menu("people");dom.flushSync(()=>item(t("rooms.dock.hidePanel")).click())'); await pause(50);
     assert.equal(await run('document.querySelector(".room-people-chip").getAttribute("aria-expanded")'), 'false');
     await run('clickChip();menu("people");dom.flushSync(()=>item(t("rooms.dock.hidePanel")).click());document.querySelector(".room-splitter-rail").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))'); await pause(50);
-    assert.equal(await run('document.querySelector(".room-detail-grid").classList.contains("rail-collapsed")'), true);
+    assert.equal(await run('compact("left")'), true);
     await run('clickChip()'); await pause(50);
-    assert.equal(await run('!document.querySelector(".room-detail-grid").classList.contains("rail-collapsed")&&!!panel("people")&&!panel("people").hidden'), true);
+    assert.equal(await run('!compact("left")&&!!panel("people")&&!panel("people").hidden'), true);
     checks.push('chip reflects menu hiding and expands the left column when restoring there');
+
+    await run('localStorage.setItem("roomLayout",JSON.stringify({railW:320,chatW:420}));seed(model.resetDockLayout());resizeRoom(990);void 0');
+    await pause(100);
+    assert.deepEqual(await run('[widthOf(grid()),widthOf(zone("left")),widthOf(zone("right")),widthOf(document.querySelector(".room-col-stage"))]'), [990, 194, 420, 360]);
+    win.webContents.debugger.attach('1.3');
+    const pointer = (type, point, pressed) => win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type, ...point, button: 'left', buttons: pressed ? 1 : 0, clickCount: 1,
+    });
+    const left = await run('splitPoint("left")');
+    assert.equal(await run('var point=splitPoint("left");document.elementFromPoint(point.x,point.y)?.className'), 'room-splitter room-splitter-rail');
+    await pointer('mousePressed', left, true);
+    await pointer('mouseMoved', { ...left, x: left.x - 8 }, true);
+    await pause(60);
+    assert.equal(await run('widthOf(zone("left"))'), 186);
+    await pointer('mouseMoved', { ...left, x: left.x - 60 }, true);
+    await pause(60);
+    assert.equal(await run('widthOf(zone("left"))'), 52);
+    await pointer('mouseReleased', { ...left, x: left.x - 60 }, false);
+    await pause(60);
+    assert.equal(await run('compact("left") && JSON.parse(localStorage.roomLayout).railW===320'), true);
+    await run('dom.flushSync(()=>compactTab("people").click())');
+    assert.equal(await run('widthOf(zone("left")) === 320 && !panel("people").hidden'), true);
+    checks.push('pointer starts at the rendered boundary, folds past the minimum, and restores the preferred width');
+
+    await run('resizeRoom(1090);void 0'); await pause(60);
+    const chatMounts = await run('mounts.chat');
+    await run('splitKey("right","Home")');
+    assert.deepEqual(await run('[widthOf(zone("right")),panel("chat").hidden,compactTab("chat").textContent.trim(),compactTab("chat").getAttribute("aria-label").endsWith(" 2")]'), [52, true, '2', true]);
+    await run('dom.flushSync(()=>compactTab("chat").click())');
+    assert.equal(await run('widthOf(zone("right")) === 420 && !panel("chat").hidden'), true);
+    assert.equal(await run('mounts.chat'), chatMounts);
+    await run('resizeRoom(1160);void 0'); await pause(60);
+    await run('splitKey("right","ArrowRight")');
+    assert.equal(await run('widthOf(zone("right"))'), 404);
+    await run('dom.flushSync(()=>split("right").dispatchEvent(new MouseEvent("dblclick",{bubbles:true})))');
+    assert.equal(await run('compact("right")'), true);
+    await run('splitKey("right","Enter")');
+    assert.equal(await run('widthOf(zone("right"))'), 404);
+    const right = await run('splitPoint("right")');
+    await pointer('mousePressed', right, true);
+    await pointer('mouseMoved', { ...right, x: right.x + 20 }, true);
+    await pointer('mouseReleased', { ...right, x: right.x + 20 }, false);
+    assert.equal(await run('widthOf(zone("right"))'), 384);
+    const cancel = await run('splitPoint("right")');
+    await pointer('mousePressed', cancel, true);
+    await pointer('mouseMoved', { ...cancel, x: cancel.x + 20 }, true);
+    await pause(60);
+    assert.equal(await run('widthOf(zone("right"))'), 364);
+    await run('dom.flushSync(()=>split("right").dispatchEvent(new PointerEvent("pointercancel",{bubbles:true,pointerId:1})))');
+    await pointer('mouseReleased', { ...cancel, x: cancel.x + 20 }, false);
+    assert.equal(await run('widthOf(zone("right")) === 384 && JSON.parse(localStorage.roomLayout).chatW === 384'), true);
+    checks.push('right column supports pointer, keyboard, double-click, and the unread badge without remounting Chat');
+
+    await run('resizeRoom(780);void 0'); await pause(60);
+    assert.equal(await run('compact("left") && !compact("right")'), true);
+    await run('dom.flushSync(()=>compactTab("people").click())');
+    assert.equal(await run('!compact("left") && compact("right")'), true);
+    await run('resizeRoom(680);void 0'); await pause(60);
+    assert.equal(await run('!compact("left") && !compact("right") && getComputedStyle(split("left")).display==="none" && zone("left").getBoundingClientRect().bottom<=zone("right").getBoundingClientRect().top'), true);
+    await run('resizeRoom(1160);void 0'); await pause(60);
+    assert.deepEqual(await run('[widthOf(zone("left")),widthOf(zone("right")),JSON.parse(localStorage.roomLayout).chatW]'), [320, 384, 384]);
+    checks.push('narrow rooms temporarily fold or stack and restore prior widths when widened');
+
+    const widths = '[widthOf(zone("left")),widthOf(document.querySelector(".room-col-stage")),widthOf(zone("right"))]';
+    const dragSplitter = async (side, dx, duringDrag) => {
+      const start = await run(`splitPoint(${JSON.stringify(side)})`);
+      const end = { ...start, x: start.x + dx };
+      await pointer('mousePressed', start, true);
+      await pointer('mouseMoved', end, true);
+      if (duringDrag) {
+        await pause(60);
+        assert.deepEqual(await run(widths), duringDrag);
+      }
+      await pointer('mouseReleased', end, false);
+    };
+    const reopenWideRoom = async () => {
+      await run('seed(model.resetDockLayout());resizeRoom(1160);void 0');
+      await pause(60);
+    };
+    await dragSplitter('left', 190);
+    assert.deepEqual(await run(widths), [510, 360, 274]);
+    assert.equal(await run('split("left").getAttribute("aria-valuemax")'), '524');
+    await reopenWideRoom();
+    assert.deepEqual(await run(widths), [510, 360, 274]);
+    await dragSplitter('right', -245);
+    assert.deepEqual(await run(widths), [265, 360, 519]);
+    assert.equal(await run('split("right").getAttribute("aria-valuemax")'), '604');
+    await dragSplitter('right', 80, [265, 440, 439]);
+    assert.deepEqual(await run(widths), [265, 440, 439]);
+    await reopenWideRoom();
+    assert.deepEqual(await run(widths), [265, 440, 439]);
+    await run('localStorage.setItem("roomLayout",JSON.stringify({railW:510,chatW:519,preferredSide:"right"}))');
+    await reopenWideRoom();
+    assert.deepEqual(await run(widths), [265, 360, 519]);
+    await dragSplitter('right', 80, [265, 440, 439]);
+    assert.deepEqual(await run(widths), [265, 440, 439]);
+    win.webContents.debugger.detach();
+    checks.push('both sides resize past their old fixed caps, keep the centre usable, and reopen at the chosen width');
+    checks.push('the next right drag releases space into the centre without pulling the left side along');
+
+    await run(`
+      splitKey("right","Home");
+      var drag=load(path.join(root,'renderer/pages/rooms/dock/dockDrag.ts')),data=new DataTransfer();
+      data.setData(drag.DOCK_DND_TYPE,drag.encodeDockDrag({panel:'voice',zone:'left',win:'main'}));
+      dom.flushSync(()=>compactTab('chat').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data})));
+    `);
+    assert.equal(await run('compact("right") && model.zoneOfPanel(current(),"voice")==="right" && !!zone("right").querySelector("[data-dock-compact-tab=voice]")'), true);
+    assert.equal(await run('document.activeElement===compactTab("voice")'), true);
+    await run('dom.flushSync(()=>compactTab("voice").click())');
+    assert.equal(await run('!compact("right") && !panel("voice").hidden'), true);
+    checks.push('a docked tab can move into a compact side, receive focus, and open there');
+
+    await run('var pair=model.resetDockLayout();for(var id of ["files","server"])pair=model.movePanel(pair,id,"left").layout;seed(pair);resizeRoom(1160);void 0'); await pause(60);
+    await run('splitKey("left","Home");splitKey("right","Home")');
+    assert.equal(await run('compact("right") && !compact("left") && widthOf(zone("left"))===1092'), true);
+    await run('splitKey("right","Enter")');
+    assert.equal(await run('compact("left") && !compact("right") && widthOf(zone("right"))===1092'), true);
+    checks.push('two sides without a centre panel always keep one side expanded');
 
     await run('var solo=model.resetDockLayout();for(var id of ["voice","lan"])solo=model.movePanel(solo,id,"centre").layout;seed(solo);clickChip()'); await pause(50);
     assert.equal(await run('document.querySelector(".room-detail-grid").classList.contains("left-empty")'), true);

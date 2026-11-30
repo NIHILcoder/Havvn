@@ -36,6 +36,8 @@ if (!process.versions.electron) {
     const run = code => win.webContents.executeJavaScript(code), pause = (ms=75) => new Promise(resolve => setTimeout(resolve, ms));
     await run(`var fixtureRoot=${JSON.stringify(root)},settingsFixture=${JSON.stringify(state)},initialFixture=structuredClone(settingsFixture);
       var settingsCalls=[],schedulerCalls=[],holdSettings=false,settingsJobs=[],failSettings=false,failScheduler=false,failLoad=false,failSideEffect=false,osAutoLaunch=false,privacyJobs=[],holdPrivacy=false,failPrivacyLoad=false;
+      var updateStatus=null,updateListener,updateCalls=[];
+      function emitUpdate(next){updateStatus=next;updateListener?.(next);}
       var fixtureApiOverrides={
         getSettings:async()=>{if(failLoad)throw Error('Fixture load failure');return structuredClone(settingsFixture.settings);},
         getScheduler:async()=>structuredClone(settingsFixture.scheduler),
@@ -47,6 +49,11 @@ if (!process.versions.electron) {
         getIpInfo:async()=>({ip:'',vpnDetected:false}),getVpnBindStatus:async()=>null,isEncryptionAvailable:async()=>true,
         getPrivacyConfig:async()=>{if(failPrivacyLoad)throw Error('Fixture privacy load failure');return structuredClone(settingsFixture.privacyConfig);},
         updatePrivacyConfig:async patch=>{if(holdPrivacy)await new Promise((resolve,reject)=>privacyJobs.push({patch,resolve,reject}));Object.assign(settingsFixture.privacyConfig,patch);return structuredClone(settingsFixture.privacyConfig);},
+        getUpdateStatus:async()=>updateStatus,
+        onUpdateStatus:listener=>{updateListener=listener;return ()=>{updateListener=undefined;};},
+        checkForUpdates:async()=>{updateCalls.push('check');emitUpdate({kind:'available',version:'3.4.0'});return {ok:true};},
+        downloadUpdate:async()=>{updateCalls.push('download');emitUpdate({kind:'downloading',version:'3.4.0',percent:42});return {ok:true};},
+        quitAndInstallUpdate:async()=>{updateCalls.push('install');return {ok:true};},
         getCategories:async()=>[],
         automation:{get:async()=>({config:{schema:1,revision:0,rules:[]},storage:'ready',history:[]})},
       };
@@ -66,6 +73,22 @@ if (!process.versions.electron) {
     const wait=async expression=>{for(let i=0;i<45;i++){if(await run(expression))return;await pause();}throw Error(expression);};
     const scenario=async(name,test)=>{try{await test();checks.push(name);console.log('PASS '+name);}catch(error){failures.push({name,error:String(error)});console.error('FAIL '+name+': '+error);}};
     const mount=async(section='general')=>{await run('mount();true;');await wait('!!document.querySelector(".stg-nav")');await run(`nav(${JSON.stringify(section)});true;`);await pause();};
+    await scenario('Manual update shows the version, progress and explicit install after remount', async () => {
+      await mount('system');
+      await run(`btn('settings.checkNow').click();true;`);
+      await wait(`!!btn('settings.downloadUpdate')`);
+      assert.deepEqual(await run('updateCalls'), ['check']);
+      assert.equal(await run(`row('settings.checkUpdates').textContent.includes('3.4.0')`), true);
+      await run(`btn('settings.downloadUpdate').click();true;`);
+      await wait(`row('settings.checkUpdates').textContent.includes('42%')`);
+      await run(`emitUpdate({kind:'downloaded',version:'3.4.0'});true;`);
+      await mount('system');
+      await wait(`!!btn('settings.restartInstall')`);
+      assert.deepEqual(await run('updateCalls'), ['check', 'download']);
+      await run(`btn('settings.restartInstall').click();true;`);
+      assert.deepEqual(await run('updateCalls'), ['check', 'download', 'install']);
+      await run('updateStatus=null;true;');
+    });
     await scenario('Failed engine change retains unrelated numeric and scheduler drafts',async()=>{
       await mount('connection');await run(`input(row('settings.downSpeed').querySelector('input'),'777');dom.flushSync(()=>ctx.handleAddSchedule());failSettings=true;void ctx.selectEngine('webtorrent');true;`);await pause(250);
       assert.equal(await run('ctx.maxDownKbps'),777);assert.equal(await run('ctx.schedules.length'),2);assert.equal(await run('ctx.hasChanges'),true);

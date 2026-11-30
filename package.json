@@ -73,6 +73,8 @@
     "probe:native-prefetch": "npm run build:electron && node scripts/probe-native-prefetch.cjs",
     "test:room-sync-ui": "npm run build:electron && webpack --config scripts/room-sync-ui.webpack.cjs && node scripts/smoke-room-file-sync.cjs --ui",
     "test:rooms": "npm run build && node scripts/acceptance-rooms.cjs",
+    "test:room-transfer": "npm run build:electron && node scripts/smoke-room-peers.cjs --file-transfer",
+    "test:room-update": "npm run build:electron && node scripts/smoke-room-peers.cjs --file-update",
     "test:appearance": "npm run build:electron && node scripts/smoke-appearance.cjs",
     "test:startup": "npm run build:electron && npm run build:renderer && node scripts/smoke-startup.cjs",
     "test:ux-first-batch": "npm run build:electron && node scripts/smoke-ux-first-batch.cjs",

@@ -1,7 +1,7 @@
 // Real React controls in isolated Electron; fixture IPC only, no user's rooms.
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
@@ -20,7 +20,8 @@ if (!process.versions.electron) {
     const errors = [];
     win.webContents.on('console-message', details => { if (details.level === 'error') {errors.push(details.message);console.error('Renderer:',details.message);} });
     const css = ['renderer/styles/variables.css','renderer/styles/base.css','renderer/styles/components.css','renderer/components/Modal.css',
-      'renderer/components/Select.css','renderer/components/Toggle.css','renderer/components/NumberInput.css','renderer/components/VoiceSettingsModal.css',
+      'renderer/components/Select.css','renderer/components/Toggle.css','renderer/components/NumberInput.css','renderer/components/VoiceSettingsModal.css','renderer/components/FieldPicker.css',
+      'renderer/components/SelectionCheckbox.css','renderer/components/ShareLinkModal.css','renderer/pages/rooms/RoomGuestAccessModal.css',
       'renderer/pages/RoomsPage.css','renderer/pages/rooms/RoomServerPanel.css','renderer/pages/rooms/RoomLanPanel.css'].map(p => fs.readFileSync(path.join(root,p),'utf8').replace(/^@import[^;]+;/gm,'')).join('\n');
     const html = path.join(out, 'controls.html');
     fs.writeFileSync(html, `<html class="dark" lang="ru"><style>${css}\n#root{padding:16px;max-width:640px;margin:auto;height:740px;overflow:auto}body{overflow:auto}/* Stable snapshots: hidden child windows need not advance animation clocks. */*{transition:none!important;animation:none!important}</style><div id="root"></div></html>`);
@@ -38,7 +39,7 @@ if (!process.versions.electron) {
           if(s.endsWith('.css'))return {};
           if(s.includes('i18nContext'))return {useTranslation:()=>({t,language:'ru'})};
           if(s.includes('hostToast'))return {useHostToast:()=>toast};
-          if(s==='../../components')return Object.assign({},...['Avatar','Button','Icon','Select','Toggle','DropdownMenu'].map(n=>load(path.join(root,'renderer/components/'+n+'.tsx'))));
+          if(s==='../../components')return Object.assign({},...['Avatar','Button','Icon','Modal','Select','Toggle','DropdownMenu'].map(n=>load(path.join(root,'renderer/components/'+n+'.tsx'))));
           if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
           return require(s.startsWith('node:')?s:path.join(root,'node_modules',s));
         },m,m.exports);return m.exports;
@@ -66,7 +67,7 @@ if (!process.versions.electron) {
         onRoomUpdate:()=>()=>{},onVoiceDevicesChanged:()=>()=>{},onVoiceMicLevel:()=>()=>{}};
       var mounted=null;
       window.mount=(name,props={})=>{if(mounted)flush(()=>mounted.unmount());document.getElementById('root').replaceChildren();mounted=ReactDOM.createRoot(document.getElementById('root'));
-        var dir=name==='VoiceSettingsModal'?'renderer/components/':'renderer/pages/rooms/';var C=load(path.join(root,dir+name+'.tsx'))[name];
+        var dir=['VoiceSettingsModal','DirectShareModal','ShareLinkModal'].includes(name)?'renderer/components/':'renderer/pages/rooms/';var C=load(path.join(root,dir+name+'.tsx'))[name];
         var child=React.createElement(C,{instanceId:'test',roomId:'room',locked:false,onClose:()=>{},...props});
         flush(()=>mounted.render(name==='AudioSettings'?React.createElement('div',{className:'room-sub-wrap',style:{height:32,width:'100%',position:'relative'}},child):child));};
       window.setInput=(sel,value)=>{var el=document.querySelector(sel);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -83,6 +84,100 @@ if (!process.versions.electron) {
     };
     const capture = async name => {win.webContents.invalidate();await wait(350);fs.writeFileSync(path.join(out,name+'.png'),(await win.webContents.capturePage()).toPNG());};
     await wait();
+    const checkSharingControls = async () => {
+      win.setSize(380,820);
+      await run(`
+        window.browserStatusReads=0;
+        window.api.browserAccess={status:async()=>{browserStatusReads++;return {origin:null}}};
+        window.api.directShare={
+          status:async()=>({publicAddress:'198.51.100.42',lanAddresses:['192.168.1.10','192.168.1.11'],link:null,preparing:false}),
+          start:async request=>{window.shareAttempt=request;if(request.mode==='internet')throw Error('DIRECT_VALIDATION');return null}
+        };
+        window.api.roomGuest={list:async()=>[]};
+        mount('DirectShareModal');
+      `);
+      const releaseFlag = await run(`load(path.join(root,'shared/direct-share.ts')).PUBLIC_BROWSER_SHARING_ENABLED`);
+      if (!releaseFlag) {
+        await until('!!document.getElementById("direct-lan")', 'local sharing controls');
+        assert.equal(await run('!!document.getElementById("direct-mode") || !!document.getElementById("direct-address")'), false);
+        assert.equal(await run('browserStatusReads'), 0);
+        assert.equal(await run('document.querySelector(".um-card").textContent.includes(t("direct.lanTitle"))'), true);
+        await capture('share-lan-only-narrow');
+        await run('button(t("direct.choose")).click()');
+        await until('shareAttempt?.mode==="lan"', 'default local sharing request');
+        assert.equal(await run('shareAttempt.address'), '192.168.1.10');
+        // Continue testing the parked renderer controls in the isolated fixture.
+        await run(`load(path.join(root,'shared/direct-share.ts')).PUBLIC_BROWSER_SHARING_ENABLED=true;mount('DirectShareModal')`);
+      }
+      await until('!!document.getElementById("direct-mode")','direct share mode');
+      assert.equal(await run('document.querySelectorAll("select").length'),0);
+      assert.equal(await run('[...document.querySelectorAll(".direct-check input")].every(el=>getComputedStyle(el).opacity==="0")'),true);
+      await run('document.getElementById("direct-mode").click()');
+      await until('!!document.querySelector(".custom-select-dropdown:popover-open")','Havvn sharing mode list');
+      await capture('share-mode-narrow');
+      await run('[...document.querySelectorAll("[role=option]")].find(el=>el.textContent===t("direct.lan")).click()');
+      await wait();
+      await run('document.getElementById("direct-lan").click()');
+      await until('!!document.querySelector(".custom-select-dropdown:popover-open")','Havvn LAN address list');
+      await run('[...document.querySelectorAll("[role=option]")].find(el=>el.textContent==="192.168.1.11").click()');
+      await wait();
+      await run('button(t("direct.choose")).click()');
+      await until('shareAttempt?.mode==="lan"','LAN selection submitted');
+      assert.equal(await run('shareAttempt.address'),'192.168.1.11');
+      await run('mount("DirectShareModal")');
+      await until('document.querySelectorAll(".direct-check .selection-checkbox").length===2','forwarding and Terms controls');
+      await run('for(const label of document.querySelectorAll(".direct-check"))label.click()');
+      await wait();
+      await run('button(t("direct.choose")).click()');
+      await until('document.querySelector("[role=alert]")?.textContent===t("direct.error.validation")','actionable certificate validation message');
+      assert.equal(await run('shareAttempt.localPort'),8443);
+      assert.equal(await run('document.documentElement.scrollWidth<=innerWidth'),true);
+      await run('mount("RoomGuestAccessModal")');
+      await until('document.querySelectorAll(".room-guest-permissions .selection-checkbox").length===2','themed guest permissions');
+      assert.equal(await run('document.querySelectorAll(".room-guest-permissions input:checked").length'),0);
+      await run('document.querySelector(".room-guest-permissions .direct-check").click()');
+      await wait();
+      assert.equal(await run('document.querySelectorAll(".room-guest-permissions input:checked").length'),1);
+      await capture('guest-permissions-narrow');
+      await run(`window.api.roomGuest.list=async()=>[{id:'grant',label:'Д'.repeat(40),expiresAt:Date.now()+3600000,download:true,chat:false}];
+        window.api.roomGuest.create=async()=>{throw Error('DIRECT_ACCESS')};
+        window.browserMode={origin:'https://192.0.2.42',hosting:false};
+        window.api.browserAccess={status:async()=>browserMode,stop:async()=>{browserMode={origin:null,hosting:false}}};
+        mount('RoomGuestAccessModal');`);
+      await until('!!document.querySelector(".room-guest-grant")','long guest grant');
+      for (const [width, height] of [[320, 420], [380, 820], [760, 820]]) {
+        win.setContentSize(width, height); await wait();
+        assert.equal(await run(`(() => {
+          const card=document.querySelector('.um-card').getBoundingClientRect();
+          return card.left>=12 && card.right<=innerWidth-12 &&
+            [...document.querySelectorAll('.room-guest-access input:not([type=checkbox]), .room-guest-grant button, .um-foot button')].every(el=>{
+              const r=el.getBoundingClientRect(); return r.left>=card.left+12 && r.right<=card.right-12;
+            });
+        })()`),true,'guest modal gutters at '+width+'x'+height);
+      }
+      win.setContentSize(320, 580); await capture('guest-long-name-320');
+      await run('setInput(".room-guest-form .share-link-input","Гость");button(t("rooms.guestAccess.create")).click()');
+      await until('!!button(t("rooms.guestAccess.setup"))','guest direct HTTPS setup');
+      await run('button(t("rooms.guestAccess.setup")).click()');
+      await until('[...document.querySelectorAll(".direct-hint")].some(e=>e.textContent===t("rooms.guestAccess.relayConflict"))','explain active relay');
+      await run('button(t("share.stop")).click()');
+      await until('!!document.getElementById("direct-address")','direct hosting after stopping relay');
+      assert.equal(await run('!!document.getElementById("direct-mode")'), false);
+      await run(`window.fixtureShare={link:'https://192.0.2.42/share/#example',peers:1};
+        window.api.shareStart=async()=>fixtureShare;window.api.shareGet=async()=>fixtureShare;
+        mount('ShareLinkModal',{downloadId:'completed',downloadName:'Длинное имя завершённой загрузки.mp4'});`);
+      await until('!!document.querySelector(".share-live-dot")','share starts as live');
+      await run('fixtureShare=null');
+      await until('document.querySelector("[role=status]")?.textContent===t("share.ended")','ended share notice');
+      assert.equal(await run('!!document.getElementById("torrent-share-link")'), false);
+      await run(`load(path.join(root,'shared/direct-share.ts')).PUBLIC_BROWSER_SHARING_ENABLED=${releaseFlag};void 0`);
+    };
+    if (process.argv.includes('--sharing')) {
+      await checkSharingControls();
+      assert.deepEqual(errors, []);
+      console.log('PASS: local sharing, parked browser controls and ACME error UI', out);
+      clearTimeout(deadline);win.destroy();app.exit(0);return;
+    }
     await until(`document.querySelectorAll('.number-input-controls').length===1`, 'initial settings');
     assert.equal(await run(`document.querySelectorAll('.number-input-controls').length`),1);
     await run(`document.querySelector('.number-input-controls button').click()`); await wait();
@@ -116,10 +211,18 @@ if (!process.versions.electron) {
     assert.equal(await run(`document.querySelector('.custom-select-trigger').disabled`),true);
     await run(`hold=false;finish()`);await wait();
     await run(`mount('ServerSchedulePanel')`);await wait();
+    await run(`document.querySelector('.time-field > button').click()`);
+    await until(`!!document.querySelector('.field-picker--time:popover-open[data-positioned]')`, 'themed schedule picker');
+    await run(`document.querySelector('.field-picker--time:popover-open button').click()`);
+    await until(`document.querySelector('.field-picker--time input').value==='19'`, 'hour step updates the draft');
+    await run(`document.querySelector('.field-picker--time .field-picker-action').click()`);
+    await until(`document.querySelector('.time-field > input').value==='19:00'`, 'time selection updates the rule');
+    assert.equal(await run(`document.querySelector('.time-field > input').value`),'19:00');
     // Mount data arrives asynchronously; make a real edit after it arrives.
     await run(`document.querySelectorAll('.room-server-schedule-day')[2].click();hold=true`);await wait();
     await run(`button(t('rooms.server.schedule.save')).click()`);await wait();
-    assert.equal(await run(`document.querySelector('input[type=time]').disabled`),true,JSON.stringify(await run(`({calls,hold,buttons:[...document.querySelectorAll('button')].map(b=>[b.textContent,b.disabled]),rules:data.schedule.rules})`))); 
+    assert.equal(await run(`document.querySelector('.time-field > input').disabled`),true,JSON.stringify(await run(`({calls,hold,buttons:[...document.querySelectorAll('button')].map(b=>[b.textContent,b.disabled]),rules:data.schedule.rules})`)));
+    assert.equal(await run(`document.querySelector('.time-field > button').disabled`),true);
     assert.equal(await run(`[...document.querySelectorAll('.room-server-schedule-day')].every(b=>b.disabled)`),true);
     await run(`hold=false;finish()`);await wait();
     await run(`mount('ServerAccessPanel');hold=true`);await wait();
@@ -193,6 +296,7 @@ if (!process.versions.electron) {
       }
       await capture('panels-'+mode+'-narrow');
     }
+    await checkSharingControls();
     // The actual Select is also rendered into a different owning document.
     await run(`flush(()=>mounted.unmount());var frame=document.createElement('iframe');frame.style='width:330px;height:250px';document.getElementById('root').append(frame);var doc=frame.contentDocument;doc.body.innerHTML='<label for="foreign-select">Output device</label><div id="foreign-root"></div>';var style=doc.createElement('style');style.textContent=document.querySelector('style').textContent;doc.head.append(style);var foreign=ReactDOM.createRoot(doc.getElementById('foreign-root'));flush(()=>foreign.render(React.createElement(load(path.join(root,'renderer/components/Select.tsx')).Select,{id:'foreign-select',ariaLabel:'Output device',value:'a',options:[{value:'a',label:'First'},{value:'b',label:'Second'}],onChange:()=>{}})));doc.querySelector('label').click();`);
     assert.equal(await run(`doc.activeElement.id`),'foreign-select');
