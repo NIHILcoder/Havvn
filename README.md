@@ -10,7 +10,7 @@
 
 # Havvn
 
-[Changelog — 3.1.0](CHANGELOG.md#310---2026-10-05)
+[Changelog](CHANGELOG.md)
 
 [![Release](https://img.shields.io/github/v/release/NIHILcoder/Havvn?label=Release&color=e25117)](https://github.com/NIHILcoder/Havvn/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/NIHILcoder/Havvn/total?label=Downloads&color=orange)](https://github.com/NIHILcoder/Havvn/releases)
@@ -20,18 +20,16 @@
 
 **A private, serverless P2P hub that happens to speak BitTorrent.**
 
-Havvn (formerly TorrentHunt) is a fully-featured torrent client — but that's the foundation, not the
-point. Its real job is the things classic clients *can't* do, all peer-to-peer with
-**no servers, no accounts, and nothing in the cloud**:
+Havvn (formerly TorrentHunt) is a torrent client for downloading, watching and
+sharing files. It connects devices directly, with **no Havvn account or cloud storage**.
 
-- 📺 **Watch anywhere.** Stream a torrent *while it's still downloading* to your phone,
+- 📺 **Watch while downloading.** Stream a torrent over your local network to your phone,
   laptop or TV — even formats the browser can't natively play (transcoded on the fly).
-- 🔗 **Share without friction.** Send a finished download straight into a friend's
-  **browser** over a link — no install, no account on their side.
-- 👥 **Private friend rooms.** Spin up an invite-only **room** where everyone's files
-  auto-sync into a shared folder and you **chat, end-to-end encrypted and signed**.
-  Connections even hop between members, so a room works across home networks **without
-  any infrastructure of its own**.
+- 🔗 **Share on the local network.** Send a file straight to a browser on the same
+  network. Havvn serves the link while the app stays open.
+- 👥 **Private rooms.** Invite friends to share files and **chat with end-to-end
+  encryption and signed messages**. Reuse data from a local copy when updating a file,
+  connect a shared folder, or edit a document together.
 - 🎮 **Play together.** A room can become a **private LAN** so games that only speak
   local network work over the internet, and you can run a **dedicated server** inside
   the room — no accounts, no hosted game service.
@@ -58,11 +56,12 @@ React, a bundled native Transmission engine and WebTorrent.
 
 ## Download
 
-Grab the latest Windows installer from the
+Get the Windows installer or Linux x64 preview (AppImage and `.deb`) from the
 **[Releases page](https://github.com/NIHILcoder/Havvn/releases/latest)**.
+[Linux installation guide](docs/linux.md).
 
-This README describes the current `main` branch. The latest packaged release may
-not include all of these features yet; check its release notes.
+This README describes the source tree. The release notes list the features included
+in each packaged version.
 
 ### Verify your download
 
@@ -72,10 +71,11 @@ app, the installer may trigger a SmartScreen "unknown publisher" prompt; verifyi
 checksum confirms the file is genuine.
 
 ```powershell
-Get-FileHash .\Havvn-Setup-<version>.exe -Algorithm SHA256
+Get-FileHash -LiteralPath '.\Havvn-Setup-<version>.exe' -Algorithm SHA256
 ```
 
-Compare the output against the SHA-256 published in the matching GitHub release.
+Replace `<version>` with the installer's version and compare the output with the
+SHA-256 published for that release.
 
 ---
 
@@ -191,16 +191,13 @@ Compare the output against the SHA-256 published in the matching GitHub release.
 ### Create & share
 - Create torrents from files or folders (single or batch), custom trackers, private flag,
   start-seeding-immediately
-- **Instant Share Links** — send a completed download to anyone via a browser link
-  (peer-to-peer over WebRTC, no install on their side); short links + QR
-- **Join a room from the browser** — the invite dialog copies a link
-  that opens chat, voice and watch-together in Chrome, Edge or Firefox. No
-  install on their side; you keep Havvn open. Encrypted files and the rest of
-  the app (LAN, game server, file write) stay in the desktop client
-- **Rooms (friend swarms)** — create a private group, share a speakable invite code, and
-  everyone's files auto-distribute peer-to-peer into a shared folder. No cloud: members
-  find each other over WebRTC and converge a file manifest, live presence, and
-  **end-to-end encrypted chat** over **AES-256-GCM** channels keyed from the code
+- **Local file links** — choose **Share on the local network**. Links use HTTP.
+  Keep the publishing app open until the transfer completes.
+- **Room roles** — administrators manage rooms. Members join in Havvn with a room
+  invitation and can share files and participate.
+- **Rooms (friend swarms)** — create a private group with a speakable invite code
+  and share files peer-to-peer. Members find each other over WebRTC, sync the file
+  list and presence, and chat over **AES-256-GCM** channels keyed from the code.
 - **A real app-grade room layout** — three regions (People + Voice | Stage | Chat) with
   draggable splitters that remember their widths; **tear any panel out** (chat, voice,
   files, LAN, server) into its own window and drag it to a second monitor — a call
@@ -213,7 +210,10 @@ Compare the output against the SHA-256 published in the matching GitHub release.
   never seeds plaintext by mistake
 - **Organize the shared folder** — top-level **sections** with folders inside, drag & drop
   onto either level, and **per-folder auto-download** that inherits section → room
-  settings (or pull files manually, per file)
+  settings for approved files
+- **Shared folders and documents** — connect a local folder for ongoing sync with
+  per-folder publishing and applying controls, conflict review and version history.
+  Edit shared text and Markdown documents together. [Shared folders](docs/rooms-file-sync-ui.md) · [Documents](docs/rooms-documents.md)
 - **A files zone that works like a file manager** — context menus, hover actions, filter
   chips, view options, per-room sort & collapse memory, search highlighting,
   **image thumbnails with a lightbox**, Show-in-folder, and a total-size readout — and
@@ -223,8 +223,6 @@ Compare the output against the SHA-256 published in the matching GitHub release.
   late joiners catch up to the current position). Music files get a dedicated mode — an
   album-art disc from the track's **ID3 tags**, a live **WebAudio spectrum**, a shared
   queue that auto-advances, and floating emoji reactions
-- **Watch while it downloads** — start a shared video in the room theater *before* the
-  download finishes (non-E2E rooms, browser-native formats)
 - **Member profiles** — signed profiles with name colors, status lines and a pick of
   deterministic avatar styles, generated on your device and never uploaded; open a
   **profile card** from any member or message
@@ -234,8 +232,20 @@ Compare the output against the SHA-256 published in the matching GitHub release.
   so clients can verify the new owner instead of trusting a claim
 - **Local room data** — inspect managed copies and encrypted cache, clean selected downloaded copies while retaining publications and keys, and browse local history in pages. Password-protected room/identity recovery preserves old keys and signed proofs; restore into an empty room profile. File bytes and chat history are excluded from the backup. See [room data](docs/rooms-local-data.md).
 - **Signed profile bans** — updated clients and browser guests sync an owner-signed ban list, including after an owner handover or holder restart. Removal blocks a profile, not a person: a new identity with the current invite can join. Files and keys already received cannot be revoked.
-- **Per-room controls** — auto-download every shared file or pull them **manually** per
-  file, and set per-room **upload / download speed limits**
+- **Approve incoming room files** — choose **Approve download** on a file or
+  **Approve all** in **Receiving files** to review the count and total size before
+  queuing the batch. Each new file version needs approval, including with automatic
+  downloads enabled. Rooms have their own upload and download limits.
+- **Update a room file** — choose **Publish an update** in the file menu and select
+  the new copy. The receiver approves the new version and keeps the old copy.
+  Havvn reuses matching blocks from a local copy when possible and downloads the full
+  file if it cannot reuse enough data. This also works in encrypted rooms.
+- **Check files before opening** — the desktop receive queue verifies incoming files
+  and uses Microsoft Defender on Windows before allowing previews, opening or
+  sharing. If scanning is unavailable, the recipient can choose **Allow without
+  scanning** for that file.
+  A file rejected by the scan stays blocked. A file quarantined during transfer can
+  require a manual retry.
 - **Desktop receive queue** — two simultaneous file receives across all rooms, visible waiting count/size, pause/resume that keeps partial files, and queue priority. Disk checks account for encrypted and plaintext copies with a 256 MiB safety margin. [Details and limits](docs/rooms-receive-resources.md).
 - **Shared room file budget** — default 256 KB/s upload across desktop room clients, configurable total upload/download, voice priority, and a separate screen bitrate per participant. New rooms offer manual or automatic downloading; manual is the default. Voice/video/LAN and regular torrents have separate transports.
 - **Shared playback model** — rate-aware positions, drift correction, separate buffering/pause states and pending commands during loading. Track changes retain the watch session and speed; desktop and browser use the same rules. [Model and limits](docs/rooms-playback-model.md).
@@ -490,16 +500,11 @@ multiple severity levels, and automatic cleanup of old files.
   same torrent and playback with a known duration.
 - **Watch anywhere (remote WebRTC streaming)** is experimental and depends on NAT
   traversal; it may not connect on every network.
-- **Room connectivity across strict NAT**: rooms connect for the large majority of
-  networks via direct/IPv6/STUN and **peer-relay through another member**. The one case
-  that can't connect with zero infrastructure is a room where *every* member is behind a
-  strict (symmetric) NAT and none is reachable — add **your own TURN relay** in settings
-  (one member is enough) for that.
-- **Watch-while-downloading in rooms** covers non-E2E rooms and browser-native formats;
-  everything else plays the moment the download completes.
-- **Browser room guests** get chat, voice and watch-together only. They cannot
-  write files, join the virtual LAN or run a game server, and encrypted room
-  files do not play in the tab. The host must keep Havvn open.
+- **Room connectivity across strict NAT** depends on the network and available peers.
+  Havvn tries direct connections and can relay room messages through other members.
+  Some networks require a configured **TURN relay** for WebRTC connections.
+- **Internet browser sharing** is temporarily disabled in the app, including file
+  links, browser room invitations, guest links and remote casting.
 - **Virtual LAN is Windows only** — members on macOS or Linux can still share files,
   chat and voice; they cannot join the tunnel.
 - **Game servers** — Minecraft is the only module so far, and a server lives on its
@@ -511,9 +516,8 @@ multiple severity levels, and automatic cleanup of old files.
 
 CI runs on every push to `main` / PR (`.github/workflows/ci.yml`): type-check, tests and build are required
 gates; lint runs as advisory. Please run `npm run typecheck`, `npm test` and `npm run build`
-before opening a PR. The guest page (`docs/room/guest.js`) is produced by
-`npm run build:guest` (also part of `npm run build`) and must be committed so
-GitHub Pages can serve it.
+before opening a PR. `npm run build:guest` (part of `npm run build`) packages the
+browser pages into `dist/guest` for Havvn to serve.
 
 When updating this README, keep the English, Russian (`README.ru.md`) and
 Simplified Chinese (`README.zh-CN.md`) versions aligned.

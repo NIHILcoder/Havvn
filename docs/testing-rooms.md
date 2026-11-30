@@ -1,5 +1,24 @@
 # Testing rooms (friend swarms) on one machine
 
+## Room file transfer benchmark
+
+Run `npm run test:room-transfer` for a 128 MiB encrypted file, or pass
+`-- --mib=1024` to use 1 GiB. The fixture starts two isolated Havvn processes
+and a loopback WebSocket tracker. It uses the real room engine, WebRTC and
+protected profiles. It leaves the user's room settings untouched.
+
+The receiver starts the download manually with auto-fetch off, restarts around
+30%, and suspends and restores room networking around 55%. The benchmark verifies
+the final SHA-256 and records how many network bytes the receiver needed after
+the restart. It also publishes, downloads and verifies a batch of 117 encrypted
+files. `file-transfer.json` records preparation, verification and decryption
+timings, first and last publication, and when the first file reached the
+receiver's list.
+
+The loopback results establish a baseline. For testing across two physical
+networks, compare the same file, room settings and interruption points and record
+the direct or relayed route alongside throughput and recovery time.
+
 ## Chat conveniences (12 October 2026)
 
 `node scripts/smoke-room-chat-tools.cjs` mounts the production React chat in an
