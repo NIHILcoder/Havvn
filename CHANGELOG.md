@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## [3.4.0] - 2026-12-01
+
+Havvn 3.4 adds incremental room file updates, download approval, a seeding archive, and browser downloads on the local network. It also improves room layouts, playback controls, and app update feedback on Windows and Linux.
+
+### Room files and safety
+
+- Share larger batches from files, folders, or an existing download. Havvn shows preparation progress and reports skipped files. The room still supports up to 5,000 files.
+- Choose **Publish an update** to share a new version of a file. Receivers keep the previous copy and reuse verified blocks when possible, including in encrypted rooms. Havvn downloads the full file when a patch cannot be applied.
+- Approve one file or use **Approve all** to review the count and total size before starting a batch. Automatic downloads apply to approved files, and each new version requires its own approval.
+- See queued transfers, waiting for data, verification, decryption, and scanning in **Receiving files**. The transfer details show how many bytes an update reused and downloaded.
+- Windows scans received files with Microsoft Defender when available. Havvn blocks files rejected by the scan. If scanning is unavailable, the recipient can explicitly allow the individual file.
+- Deleting a synchronized file moves the local copy to Havvn trash. Other participants review the removal on their devices, and earlier versions remain available in history.
+
+### Sharing and seeding
+
+- Choose **Share on the local network** to send a browser download link to a device on the same network. Havvn serves the file directly from the sender's device and supports resuming an interrupted browser download.
+- Public browser links, browser guest invitations, and remote casting are paused in this release. Desktop room invitations remain available.
+- Hide active seeds from the Downloads list while they continue seeding. Find them in **Seeding and archive** and show, pause, or resume them there.
+- When removing a seeding entry and keeping its files, Havvn archives the torrent information. Restore the entry from its original location, locate a moved copy, or restore it paused. Havvn checks the files before resuming the seed.
+
+### Room workspace, playback, and settings
+
+- Resize the left and right room panels independently. Use the mouse or arrow keys to resize and double-click or press Enter to collapse or expand a panel.
+- Improve scrolling in narrow file and chat panels, surface unread chat in the dock, and show progress when rotating or scheduling a room invitation key.
+- Apply the Havvn title bar to detached workspace, theme, and voice settings windows on Windows and Linux. Custom date, time, and color controls follow the current theme and fit within their window.
+- Keep the room player tab in sync with the current track. Audio output uses the themed device picker, and watch-together settings sit in an expandable panel.
+- Check for updates in **Settings → System**. Review the available version, start the download explicitly, and follow its progress before restarting to install.
+
+### Reliability
+
+- Retry pending RSS downloads after a restart or temporary network failure. Keep the pending queue scoped to the current feed and network profile.
+- Tighten route validation and helper access for Windows virtual LAN sessions.
+- Make legacy profile migration and paired-device file writes safer if startup or a write is interrupted. Exit cleanup keeps saved torrent metadata available for reuse.
+- Expand automated coverage for room file transfers and updates, guest permissions, seeding restoration, playback, themed controls, and packaged room invitations.
+
 ## [3.3.0] - 2026-11-21
 
 Havvn 3.3 adds shared folders and collaborative documents in rooms, trusted device pairing, and a local media library. It also expands download controls, torrent search, automation, and settings recovery, and streamlines common workflows across the desktop app.
