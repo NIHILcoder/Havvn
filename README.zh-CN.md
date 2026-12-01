@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <a href="https://boosty.to/havvn">☕ 在 Boosty 请开发者喝杯咖啡</a>
+</p>
+
+<p align="center">
   <img src="assets/havvn-cover.png" alt="Havvn — 无自建服务器的私密 P2P 中心" width="720" />
 </p>
 

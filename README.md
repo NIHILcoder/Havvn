@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <a href="https://boosty.to/havvn">☕ Buy the developer a coffee on Boosty</a>
+</p>
+
+<p align="center">
   <img src="assets/havvn-cover.png" alt="Havvn — a private, serverless P2P hub" width="720" />
 </p>
 
