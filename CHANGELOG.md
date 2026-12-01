@@ -30,10 +30,11 @@ Havvn 3.4 adds incremental room file updates, download approval, a seeding archi
 - Keep the room player tab in sync with the current track. Audio output uses the themed device picker, and watch-together settings sit in an expandable panel.
 - Check for updates in **Settings → System**. Review the available version, start the download explicitly, and follow its progress before restarting to install.
 
-### Reliability
+### Reliability and security
 
 - Retry pending RSS downloads after a restart or temporary network failure. Keep the pending queue scoped to the current feed and network profile.
 - Tighten route validation and helper access for Windows virtual LAN sessions.
+- Update `cross-spawn` to address a Windows process-launch security advisory. [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
 - Make legacy profile migration and paired-device file writes safer if startup or a write is interrupted. Exit cleanup keeps saved torrent metadata available for reuse.
 - Expand automated coverage for room file transfers and updates, guest permissions, seeding restoration, playback, themed controls, and packaged room invitations.
 
