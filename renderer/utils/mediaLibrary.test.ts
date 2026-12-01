@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { MEDIA_LIBRARY_KEY, readMediaLibrary, rememberMediaLibrary, classifyLibraryItem, scanMediaLibrary, subscribeMediaLibrary } from './mediaLibrary';
+import { MEDIA_LIBRARY_KEY, readMediaLibrary, rememberMediaLibrary, classifyLibraryItem, hideMediaLibraryItem, restoreHiddenMedia, scanMediaLibrary, subscribeMediaLibrary } from './mediaLibrary';
 import { libraryKey, mergeMediaLibrary, MEDIA_LIBRARY_LIMIT } from '../../shared/media-library';
 import type { MediaLibrarySource } from '../../shared/media-library';
 import type { Download } from '../../shared/types';
@@ -25,6 +25,17 @@ it('bounds the index and prioritizes manual corrections when new media arrive', 
   const item = readMediaLibrary().items[0]; classifyLibraryItem(item, { kind: 'movie', title: 'Keep' });
   rememberMediaLibrary([{ download, files: files.map(file => ({ ...file, path: 'New/' + file.path })), truncated: true }], []);
   expect(readMediaLibrary().items.some(i => libraryKey(i) === libraryKey(item) && i.manual?.title === 'Keep')).toBe(true);
+});
+it('keeps hidden cards hidden across scans and metadata edits, and can restore them', () => {
+  expect(rememberMediaLibrary(sources, [])).toBe(true);
+  const [item] = readMediaLibrary().items;
+  expect(hideMediaLibraryItem(item)).toBe(true);
+  expect(classifyLibraryItem(item, { kind: 'movie', title: 'Corrected' })).toBe(true);
+  expect(rememberMediaLibrary(sources, [])).toBe(true);
+  expect(readMediaLibrary().hidden).toEqual([libraryKey(item)]);
+  expect(restoreHiddenMedia()).toBe(true);
+  expect(readMediaLibrary().hidden).toEqual([]);
+  expect(readMediaLibrary().items[0].manual?.title).toBe('Corrected');
 });
 it('never overwrites corrupt, future or unavailable storage with an empty index', () => {
   for (const value of ['broken', JSON.stringify({ version: 99, items: [] })]) {

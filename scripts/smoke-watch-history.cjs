@@ -23,7 +23,7 @@ if (!process.versions.electron) {
     let d = { id: 'test', infoHash: 'abc', name: 'Test series', status: 'paused', progress: 1, savePath: out, peers: 0 };
     let files = [source, second].map(p => ({ name: path.basename(p), path: path.basename(p), length: fs.statSync(p).size, downloaded: fs.statSync(p).size, progress: 1 }));
     const externalOpened = []; let externalKind = 'default';
-    const cache = new Map(); let streamStarts = 0;
+    const cache = new Map(); let streamStarts = 0, libraryLookups = 0;
     let relocatedRecords = [], relocationChoice = source;
     const relocation = new (require(path.join(root, 'dist/electron/electron/services/media-relocations.js')).MediaRelocations)(() => relocatedRecords, records => { relocatedRecords = records; });
     ipcMain.handle('test:relocations', () => relocation.list());
@@ -36,7 +36,13 @@ if (!process.versions.electron) {
       stream: async () => { streamStarts++; throw Error('Must not start torrents'); }, ffmpeg: () => ffmpeg,
       cached: k => cache.get(k) || [], cache: (k, f) => cache.set(k, f),
     });
-    for (const method of ['files', 'libraryFiles', 'stream', 'audio', 'subtitles', 'vtt', 'duration', 'stop']) ipcMain.handle('test:' + method, (_e, ...args) => service[method](...args));
+    for (const method of ['files', 'libraryFiles', 'stream', 'audio', 'subtitles', 'vtt', 'duration', 'stop']) ipcMain.handle('test:' + method, async (_e, ...args) => {
+      if (method === 'libraryFiles') {
+        libraryLookups++;
+        await new Promise(resolve => setTimeout(resolve, 350));
+      }
+      return service[method](...args);
+    });
     ipcMain.handle('test:downloads', () => d ? [d] : []);
     ipcMain.handle('test:externalConfig', () => ({ kind: externalKind, executable: externalKind === 'mpv' ? 'fixture-mpv' : null, available: true }));
     ipcMain.handle('test:externalTarget', (_e, id, rel) => service.watchTarget(id, rel));
@@ -65,7 +71,7 @@ if (!process.versions.electron) {
       var root=${JSON.stringify(root)},fs=require('fs'),path=require('path'),ts=require(path.join(root,'node_modules/typescript'));
       var React=require(path.join(root,'node_modules/react')),ReactDOM=require(path.join(root,'node_modules/react-dom/client')),portal=require(path.join(root,'node_modules/react-dom')).createPortal;
       var dict=JSON.parse(fs.readFileSync(path.join(root,'renderer/i18n/ru.json'),'utf8')),translate=k=>dict[k]||k,cache={},ipc=require('electron').ipcRenderer;
-      var calls=[],subscribers=[],toasts=[];
+      var calls=[],subscribers=[],toasts=[],successes=[];
       Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});
       var unavailable=()=>{throw Error('Normal torrent API must not run in history')};
       window.api={getDownloads:()=>ipc.invoke('test:downloads'),getTorrentFiles:unavailable,getStreamUrl:unavailable,
@@ -81,7 +87,7 @@ if (!process.versions.electron) {
         new Function('require','module','exports',source)(s=>{if(s.endsWith('.css'))return{};if(s.includes('i18nContext'))return{useTranslation:()=>({t:translate,language:'ru'})};
           if(s.endsWith('/popout'))return{usePopout};if(s.includes('dockWindowChrome'))return{useDockWindowMaximized:()=>false};
           if(s.endsWith('ConfirmDialog'))return{useConfirm:()=>({confirm:async()=>true})};if(s==='./QRCode')return{QRCode:()=>null};if(s.includes('WindowControls'))return{WindowControls:()=>null};
-          if(s==='react-hot-toast')return{__esModule:true,default:Object.assign(()=>{},{error:message=>toasts.push(message)})};
+          if(s==='react-hot-toast')return{__esModule:true,default:Object.assign(()=>{},{error:message=>toasts.push(message),success:message=>successes.push(message)})};
           if(s.startsWith('.')){const q=path.resolve(path.dirname(p),s);for(const ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q)}return require(path.join(root,'node_modules',s));},m,m.exports);return m.exports;}
       var History=load(path.join(root,'renderer/pages/WatchHistoryPage.tsx')).default,watchStore=load(path.join(root,'renderer/utils/watchHistory.ts'));
       var historyKey='havvn.watchHistory.v1';
@@ -94,7 +100,11 @@ if (!process.versions.electron) {
     `;
     await run(bootstrap);
     await run(`Object.assign(window.api.historyPlayback,{relocations:()=>ipc.invoke('test:relocations'),chooseRelocation:target=>ipc.invoke('test:chooseRelocation',target),confirmRelocation:token=>ipc.invoke('test:confirmRelocation',token),cancelRelocation:token=>ipc.invoke('test:cancelRelocation',token)});void 0;`);
+    await run(`var statsStore=load(path.join(root,'renderer/state/downloads.ts')).downloadsModel.store, speed=0;
+      var updateSpeed=setInterval(()=>statsStore.setState({downloads:[{...${JSON.stringify(d)},downSpeedBps:++speed}]}),20);
+      setTimeout(()=>clearInterval(updateSpeed),800);void 0;`);
     await wait(`document.querySelector('.watch-history-card')&&!!button('history.resume')&&!button('history.resume').disabled`);
+    assert.ok(libraryLookups <= 2, 'Speed-only ticks must not restart media availability checks');
     assert.ok((await run(`document.querySelector('.watch-history-meta').textContent`)).includes('0:06'));
     await run(`button('external.title').click()`); await wait(`button('external.open')&&!button('external.open').disabled`);
     await run(`button('common.cancel').click()`); await wait(`!button('external.open')`); assert.equal(await run(`!!current()`), false);
@@ -179,6 +189,12 @@ if (!process.versions.electron) {
     await wait(`!!button('library.clearSearch')`);
     await run(`button('library.clearSearch').click()`);
     await wait(`document.querySelectorAll('.watch-history-card').length===2&&document.activeElement===search`);
+    await run(`var unstarted=[...document.querySelectorAll('.watch-history-card')].find(card=>card.querySelector('.watch-history-path').textContent==='S01E02.mp4');`);
+    assert.ok(await run(`button('library.play',unstarted)&&!button('history.start',unstarted)`));
+    await run(`button('library.hide',unstarted).click()`);
+    await wait(`document.querySelectorAll('.watch-history-card').length===1`);
+    assert.equal(await run(`watchStore.watchEntries().length`), 1, 'Hiding a card does not alter viewing history');
+    fs.writeFileSync(path.join(out, 'library-hidden-card.png'), (await win.webContents.capturePage()).toPNG());
     await run(`reactRoot.unmount()`);
     win.setSize(1050, 720);
     d = { ...d, id: 'readded', name: 'Renamed series' }; files.reverse();
@@ -186,6 +202,12 @@ if (!process.versions.electron) {
 
     await wait(`!!button('history.resume')&&!button('history.resume').disabled`);
     assert.equal(await run(`document.querySelector('.watch-history-card h2').textContent`), 'Corrected series');
+    await run(`document.querySelector('[data-library-view=all]').click()`);
+    await wait(`!![...document.querySelectorAll('button')].find(b=>b.textContent===translate('library.restoreHidden')+' (1)')`);
+    assert.equal(await run(`document.querySelectorAll('.watch-history-card').length`), 1, 'Hidden cards do not return on a renderer restart');
+    await run(`[...document.querySelectorAll('button')].find(b=>b.textContent===translate('library.restoreHidden')+' (1)').click()`);
+    await wait(`document.querySelectorAll('.watch-history-card').length===2`);
+    await run(`document.querySelector('[data-library-view=continue]').click()`);
     fs.writeFileSync(path.join(out, 'history-1050.png'), (await win.webContents.capturePage()).toPNG());
     await run(`button('history.resume').click()`);
     await wait(`current()?.readyState>=3`);
@@ -214,13 +236,14 @@ if (!process.versions.electron) {
     await run(`mount()`);
     await wait(`!!document.querySelector('.watch-history-tabs')`);
     await run(`document.querySelector('[data-library-view=all]').click()`);
-    await wait(`document.querySelector('.watch-history-card')&&!!button('history.resume')&&button('history.resume').disabled`);
+    await wait(`[...document.querySelectorAll('.watch-history-card')].some(card=>card.querySelector('.watch-history-path').textContent==='S01E01.mp4'&&card.querySelector('[data-media-availability=missing]')&&card.querySelector('.watch-history-actions .btn-primary').disabled)`);
     win.setSize(440, 720);
     await new Promise(r => setTimeout(r, 100));
     assert.ok(await run(`document.documentElement.scrollWidth<=innerWidth`));
     fs.writeFileSync(path.join(out, 'history-440.png'), (await win.webContents.capturePage()).toPNG());
     await run(`button('history.clear').click()`);
     await wait(`watchStore.watchEntries().length===0`);
+    assert.ok(await run(`successes.includes(translate('history.cleared'))`), 'A successful clear gets visible feedback');
     assert.ok(await run(`!!document.querySelector('.watch-history-card')`), 'Clearing positions keeps the media index');
     await run(`document.querySelector('[data-library-view=continue]').click()`);
     await wait(`!document.querySelector('.watch-history-card')`);
@@ -233,8 +256,11 @@ if (!process.versions.electron) {
     d = null; await run(`reactRoot.unmount();mount()`); await wait(`!!document.querySelector('.watch-history-tabs')`);
     await run(`document.querySelector('[data-library-view=all]').click()`);
     await wait(`[...document.querySelectorAll('[data-media-availability]')].length===2&&[...document.querySelectorAll('[data-media-availability]')].every(e=>e.dataset.mediaAvailability==='missing')`);
-    assert.equal(await run(`button('history.resume').disabled`), true);
+    assert.equal(await run(`button('library.play').disabled`), true);
     await run(`watchStore.saveWatch({identity:'abc',downloadId:'test',title:'Test series',path:'S01E01.mp4',fileIndex:0,position:6,duration:15,lastOpened:Date.now(),updatedAt:Date.now(),completed:false},watchStore.beginWatch('abc','S01E01.mp4'));void 0;`);
+    await wait(`!!button('history.start')`);
+    assert.equal(await run(`button('history.start').disabled`), true, 'An unavailable file cannot reset the saved position');
+    assert.equal(await run(`watchStore.watchEntries()[0].position`), 6);
     await run(`Object.assign(window.api.historyPlayback,{relocations:()=>ipc.invoke('test:relocations'),chooseRelocation:target=>ipc.invoke('test:chooseRelocation',target),confirmRelocation:token=>ipc.invoke('test:confirmRelocation',token),cancelRelocation:token=>ipc.invoke('test:cancelRelocation',token)});void 0;`);
     await run(`[...document.querySelectorAll('.watch-history-card')].find(card=>card.textContent.includes('S01E01')).querySelector('[data-relocate-media]').click()`);
     await wait(`!!button('library.relocate.chooseFile')`); await run(`button('library.relocate.chooseFile').click()`);
@@ -276,7 +302,7 @@ if (!process.versions.electron) {
     assert.deepEqual(rendererErrors, [], 'No errors from the actual player and history surfaces');
     fs.writeFileSync(path.join(out, 'acceptance.json'), JSON.stringify({passed:true,checkedAt:new Date().toISOString(),streamStarts,
       scope:'One Windows PC, private Electron profile and real generated media; no user downloads or external metadata',
-      checks:['legacy-position-migration','builtin-resume-and-tracks','external-handoff-and-cancel','popout-controls','renderer-restart','readd-and-index-reorder','manual-title-season-episode','manual-edit-keeps-position','four-library-views-and-search','missing-file-disabled','clear-positions-keeps-index-and-classification','removed-source-unavailable','layout-1050-440-and-editor-without-native-spinners','completed-episode-countdown','cancel-persists-beyond-eight-seconds','truncated-transcode-no-advance','native-relocation-requires-confirmation','relocation-resumes-original-identity-and-time-without-torrent','next-now-and-no-last-episode-wrap','automatic-transition-after-real-deadline','no-renderer-errors'].map(id=>({id,passed:true}))},null,2));
+      checks:['legacy-position-migration','builtin-resume-and-tracks','external-handoff-and-cancel','popout-controls','renderer-restart','readd-and-index-reorder','manual-title-season-episode','manual-edit-keeps-position','four-library-views-and-search','hide-persists-across-restart-and-restore','missing-file-disabled','unavailable-file-cannot-reset-position','clear-positions-keeps-index-and-classification','removed-source-unavailable','layout-1050-440-and-editor-without-native-spinners','completed-episode-countdown','cancel-persists-beyond-eight-seconds','truncated-transcode-no-advance','native-relocation-requires-confirmation','relocation-resumes-original-identity-and-time-without-torrent','next-now-and-no-last-episode-wrap','automatic-transition-after-real-deadline','no-renderer-errors'].map(id=>({id,passed:true}))},null,2));
     console.log('PASS watch history: migration, renderer restart, resume, paused local file, tracks, popout, external handoff/pause/cancel/Escape in both windows, truncated end, re-add/index/name, watched/start, missing file, clear, 1050/440 layout; screenshots: ' + out);
     service.close(); clearTimeout(deadline); app.exit(0);
   }).catch(error => { console.error(error); service?.close(); clearTimeout(deadline); app.exit(1); });

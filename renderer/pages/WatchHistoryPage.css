@@ -22,7 +22,8 @@
 .watch-history-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
 .watch-history-secondary { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
 .watch-history-secondary button { background: transparent; padding: 0; border: 0; color: var(--color-text-secondary); cursor: pointer; font-size: 12px; }
-.watch-history-secondary button:hover { color: var(--color-text-primary); }
+.watch-history-secondary button:not(:disabled):hover { color: var(--color-text-primary); }
+.watch-history-secondary button:disabled { opacity: .5; cursor: default; }
 .watch-history-empty {
   display: flex;
   flex-direction: column;

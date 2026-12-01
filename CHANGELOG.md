@@ -6,6 +6,12 @@
 
 Havvn 3.4 adds incremental room file updates, download approval, a seeding archive, and browser downloads on the local network. It also improves room layouts, playback controls, and app update feedback on Windows and Linux.
 
+### Media library fixes
+
+- Hide cards from **All media** and bring them back with **Show hidden media**. The media files, downloads, and viewing history are preserved when a card is hidden.
+- Clearing history confirms what will be removed and reports whether the change was saved. Playback positions and watched marks are cleared, and the media remains available in the library.
+- Transfer speed changes no longer restart file availability checks. **Start over** verifies that the file can be played before resetting the saved position.
+
 ### Room files and safety
 
 - Share larger batches from files, folders, or an existing download. Havvn shows preparation progress and reports skipped files. The room still supports up to 5,000 files.

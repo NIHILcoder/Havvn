@@ -85,6 +85,19 @@ it('does not resurrect entries when clear runs while migration awaits metadata',
   const pending = migrateWatchHistory([{ id: 'one', infoHash: 'hash', status: 'paused' } as Download], () => new Promise(resolve => { done = resolve; }));
   clearWatchHistory(); done([]); await pending; expect(watchEntries()).toEqual([]);
 });
+it('reports failed history edits without losing saved or legacy positions', () => {
+  const a = entry();
+  saveWatch(a, beginWatch(a.identity, a.path));
+  const legacy = JSON.stringify({ 'hash:2': { t: 123, d: 1800, at: 88 } });
+  storage.set('playPositions', legacy);
+  const removeItem = vi.fn();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: () => { throw Error('quota'); }, removeItem });
+  expect(changeWatch(a, 'remove')).toBe(false);
+  expect(clearWatchHistory()).toBe(false);
+  expect(removeItem).not.toHaveBeenCalled();
+  expect(storage.get('playPositions')).toBe(legacy);
+  expect(watchEntries()).toEqual([a]);
+});
 it('recovers from corrupt data, bounds history and tolerates quota errors', async () => {
   storage.set(WATCH_HISTORY_KEY, '{broken'); storage.set('playPositions', '[1,2]');
   await migrateWatchHistory([], async () => []); expect(watchEntries()).toEqual([]);

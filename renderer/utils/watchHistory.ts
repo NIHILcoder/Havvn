@@ -69,16 +69,18 @@ export function applyExternalWatch(update: ExternalWatchUpdate): boolean {
   if (session.epoch !== s.epoch || session.revision !== (s.revisions[session.key] || 0) || (current && current.updatedAt > valid.updatedAt)) return true;
   return saveWatch({ ...valid, tracks: current?.tracks, nextPath: current?.nextPath }, session);
 }
-export function changeWatch(entry: WatchEntry, action: 'start' | 'watched' | 'remove'): void {
+export function changeWatch(entry: WatchEntry, action: 'start' | 'watched' | 'remove'): boolean {
   const s = read(), key = watchKey(entry); s.revisions[key] = Math.max(s.revisions[key] || 0, s.serials[key] || 0) + 1;
   s.serials[key] = s.revisions[key];
   if (action === 'remove') delete s.entries[key];
   else s.entries[key] = { ...entry, position: action === 'start' ? 0 : entry.duration || entry.position, completed: action === 'watched', updatedAt: Date.now() };
-  write(s);
+  return write(s);
 }
-export function clearWatchHistory(): void {
-  const s = read(); write({ version: 1, epoch: s.epoch + 1, entries: {}, revisions: {}, serials: {}, pending: {}, migrated: true });
+export function clearWatchHistory(): boolean {
+  const s = read();
+  if (!write({ version: 1, epoch: s.epoch + 1, entries: {}, revisions: {}, serials: {}, pending: {}, migrated: true })) return false;
   try { localStorage.removeItem('playPositions'); } catch { /* optional storage */ }
+  return true;
 }
 let migration: Promise<void> | null = null;
 export function migrateWatchHistory(downloads: Download[], filesFor: (id: string) => Promise<TorrentFile[]>): Promise<void> {
