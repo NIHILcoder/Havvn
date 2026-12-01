@@ -47,6 +47,13 @@ describe('room storage integrity and migration', () => {
     expect(storage.isManagedRoomPath(root, a.file.fileId, targets[1])).toBe(false);
     expect(storage.isManagedRoomPath(root, a.file.fileId, path.join(root, a.file.name))).toBe(false);
   });
+  it('allocates managed copies in a nested destination beyond the Windows mkdtemp limit', async () => {
+    const item = await sharedFile('original');
+    const deepRoot = path.join(root, 'a'.repeat(90), 'b'.repeat(90));
+    const target = await storage.migrateRoomFile(item.source, deepRoot, item.file, item.metadata, () => true);
+    expect(storage.isManagedRoomPath(deepRoot, item.file.fileId, target)).toBe(true);
+    expect(fs.readFileSync(target, 'utf8')).toBe('original');
+  });
   it.each(['../film', 'stream:ads', 'CON.txt', 'nul', 'bad.', 'bad ', 'x\\film', 'a/b'])('refuses unsafe disk names: %s', name => {
     expect(() => storage.roomDiskName({ name })).toThrow();
   });

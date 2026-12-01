@@ -30,7 +30,18 @@ export function newRoomFilePath(root: string, fileId: string, name: string): str
   roomDiskName({ name });
   const parent = roomFileDir(root, fileId);
   fs.mkdirSync(parent, { recursive: true });
-  return path.join(fs.mkdtempSync(path.join(parent, 'data-')), name);
+  // Windows' mkdtemp has a shorter path limit than mkdir and regular file I/O.
+  // Keep the managed layout and create the randomly named slot exclusively.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const directory = path.join(parent, `data-${crypto.randomBytes(8).toString('hex')}`);
+    try {
+      fs.mkdirSync(path.toNamespacedPath(directory));
+      return path.join(directory, name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  throw new Error('Could not allocate a unique room file path');
 }
 
 export function isManagedRoomPath(root: string, fileId: string, candidate: string): boolean {
