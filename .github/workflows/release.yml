@@ -84,6 +84,7 @@ jobs:
         run: |
           missing=0
           for f in \
+            "release/win-unpacked/resources/app-update.yml" \
             "release/win-unpacked/resources/wintun/wintun.dll" \
             "release/win-unpacked/resources/wintun/prebuilt-binaries-license.txt" \
             "release/win-unpacked/resources/engine/transmission-daemon.exe"
@@ -103,12 +104,67 @@ jobs:
           name: havvn-linux-x64
           path: release
 
+      - name: Check whether this tag is already published
+        id: existing-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | node -e "const pages=JSON.parse(require('node:fs').readFileSync(0,'utf8')); process.stdout.write(String(pages.flat().some(r=>r.tag_name===process.env.GITHUB_REF_NAME && !r.draft)))")
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
+      # For a rebuild of a published tag, leave live filenames and metadata
+      # in place until the staged packages have been verified.
+      - name: Stage replacement packages for the published release
+        if: steps.existing-release.outputs.published == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { createHash } = require('node:crypto');
+          const version = process.env.APP_VERSION;
+          const commit = process.env.GITHUB_SHA;
+          const prefix = 'staged-' + commit.slice(0, 7) + '-';
+          const installer = `Havvn-Setup-${version}.exe`;
+          const appImage = `Havvn-${version}-linux-x64.AppImage`;
+          const deb = `Havvn-${version}-linux-x64.deb`;
+          const names = [installer, installer + '.blockmap', `Havvn-${version}-win-portable.zip`,
+            appImage, deb, 'latest.yml', 'latest-linux.yml', 'SHA256SUMS-linux.txt'];
+          const winUpdate = fs.readFileSync('release/latest.yml', 'utf8');
+          const linuxUpdate = fs.readFileSync('release/latest-linux.yml', 'utf8');
+          const linuxSums = fs.readFileSync('release/SHA256SUMS-linux.txt', 'utf8');
+          fs.mkdirSync('staged-release');
+          const assets = names.map(name => {
+            const file = 'release/' + name;
+            const bytes = fs.readFileSync(file);
+            if (!bytes.length) throw Error(`Empty release asset: ${name}`);
+            const sha256 = createHash('sha256').update(bytes).digest('hex');
+            const manifest = name === installer ? winUpdate : [appImage, deb].includes(name) ? linuxUpdate : null;
+            if (manifest && (!manifest.includes(`version: ${version}`) || !manifest.includes(name) ||
+                !manifest.includes(createHash('sha512').update(bytes).digest('base64')))) {
+              throw Error(`Update metadata does not match ${name}`);
+            }
+            if ([appImage, deb].includes(name) && !linuxSums.includes(`${sha256}  ${name}`)) {
+              throw Error(`Linux checksum does not match ${name}`);
+            }
+            fs.copyFileSync(file, 'staged-release/' + prefix + name);
+            return { name, bytes: bytes.length, digest: 'sha256:' + sha256 };
+          });
+          fs.writeFileSync('staged-release/' + prefix + 'checksums.json', JSON.stringify({ commit, version, assets }, null, 2));
+          NODE
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber staged-release/*
+
       # DRAFT release — a human reviews it and presses Publish on GitHub
       - name: Create draft release
+        if: steps.existing-release.outputs.published == 'false'
         uses: softprops/action-gh-release@v3
         with:
           draft: true
           prerelease: false
+          fail_on_unmatched_files: true
           name: Havvn ${{ env.APP_VERSION }}
           body_path: release-notes.md
           files: |
