@@ -37,11 +37,20 @@ export function readRoomResources(value?: Partial<RoomResourcePolicy>): RoomReso
   catch { return { ...DEFAULT_ROOM_RESOURCES }; }
 }
 
-/** Equal shares with capped rooms' unused allocation redistributed. -1 = unlimited. */
-export function allocateRoomRates(totalKbps: number, capsKbps: number[]): number[] {
+/** Connected rooms share the cap. Idle rooms keep a small budget for the next handshake. */
+export function allocateRoomRates(totalKbps: number, capsKbps: number[], active?: readonly boolean[]): number[] {
   if (!totalKbps) return capsKbps.map(cap => cap ? cap * 1024 : -1);
   const rates = capsKbps.map(() => 0);
   let remaining = totalKbps * 1024, pending = capsKbps.map((cap, i) => ({ i, cap: cap ? cap * 1024 : Infinity }));
+  const idle = active?.some(Boolean) ? pending.filter(({ i }) => active[i] === false) : [];
+  if (idle.length) {
+    const probe = Math.min(8 * 1024, Math.floor(remaining / (2 * idle.length)));
+    for (const { i, cap } of idle) {
+      rates[i] = Math.min(cap, probe);
+      remaining -= rates[i];
+    }
+    pending = pending.filter(({ i }) => active?.[i] !== false);
+  }
   while (pending.length) {
     const share = Math.floor(remaining / pending.length);
     const capped = pending.filter(p => p.cap <= share);

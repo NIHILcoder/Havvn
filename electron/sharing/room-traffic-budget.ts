@@ -4,7 +4,7 @@ interface Client {
   throttleUpload(rate: number): unknown;
   throttleDownload(rate: number): unknown;
 }
-interface Entry { client: Client; up: number; down: number; applied: [number, number] }
+interface Entry { client: Client; up: number; down: number; active: boolean; applied: [number, number] }
 
 /** Transactional allocation across room file clients, never a separate budget per room. */
 export class RoomTrafficBudget {
@@ -20,12 +20,20 @@ export class RoomTrafficBudget {
   /** Caller constructs the new client with BOTH rates zero, before networking starts. */
   register(id: string, client: Client, up: number, down: number): void {
     if (this.entries.has(id)) throw new Error('Room client already registered');
-    this.entries.set(id, { client, up, down, applied: [0, 0] });
+    this.entries.set(id, { client, up, down, active: true, applied: [0, 0] });
     try { this.reallocate(); }
     catch (error) { this.entries.delete(id); this.stop(id); throw error; }
   }
   /** Remove only after the client's transports have stopped. */
   remove(id: string): void { this.entries.delete(id); this.reallocate(); }
+  setActive(id: string, active: boolean): boolean {
+    const entry = this.entries.get(id);
+    if (!entry || entry.active === active) return false;
+    entry.active = active;
+    try { this.reallocate(); }
+    catch (error) { entry.active = !active; throw error; }
+    return true;
+  }
   setLimits(id: string, up: number, down: number): void {
     const entry = this.entries.get(id);
     if (!entry) return;
@@ -64,7 +72,9 @@ export class RoomTrafficBudget {
   private reallocate(): void {
     const entries = [...this.entries.values()], previous = entries.map(e => [...e.applied] as [number, number]);
     const total = roomFileBudget(this.policy, this.voiceActive);
-    const up = allocateRoomRates(total.up, entries.map(e => e.up)), down = allocateRoomRates(total.down, entries.map(e => e.down));
+    const active = entries.map(e => e.active);
+    const up = allocateRoomRates(total.up, entries.map(e => e.up), active);
+    const down = allocateRoomRates(total.down, entries.map(e => e.down), active);
     try { this.apply(entries, entries.map((_, i) => [up[i], down[i]])); }
     catch (error) {
       // A throwing setter may have mutated before throwing: force both axes back.

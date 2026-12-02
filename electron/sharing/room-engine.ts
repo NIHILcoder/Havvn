@@ -582,6 +582,27 @@ function ensureClient(room: Room): any {
     clients.set(room.roomId, c);
     clientReaper.watch(c);
     trafficBudget.register(room.roomId, c, room.upKbps, room.downKbps);
+    const client = c;
+    const activeWires = new Set<object>();
+    const refreshActivity = () => {
+      if (clients.get(room.roomId) !== client) return;
+      try { if (trafficBudget.setActive(room.roomId, activeWires.size > 0)) pushResourceStates(); }
+      catch (error) { log('Room traffic allocation failed: ' + String(error)); }
+    };
+    c.on('add', (torrent: any) => {
+      const wires = new Set<object>();
+      torrent.on('wire', (wire: any) => {
+        if (!wire?.once) return;
+        wires.add(wire); activeWires.add(wire);
+        refreshActivity();
+        wire.once('close', () => { wires.delete(wire); activeWires.delete(wire); refreshActivity(); });
+      });
+      torrent.once('close', () => {
+        for (const wire of wires) activeWires.delete(wire);
+        refreshActivity();
+      });
+      refreshActivity();
+    });
     pushResourceStates();
     log('WebTorrent client ready (Chromium WebRTC) for room ' + room.roomId);
   }

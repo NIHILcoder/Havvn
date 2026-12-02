@@ -48,6 +48,15 @@ describe('shared room file budget', () => {
     expect([a.up, b.up, b.down]).toEqual([224 * 1024, 32 * 1024, 10 * 1024]);
     f.budget.remove('b'); expect(a.up).toBe(256 * 1024);
   });
+  it('lends unused room bandwidth while keeping capacity for a new connection', () => {
+    const f = fixture(), a = f.add('a'), b = f.add('b');
+    f.budget.setActive('b', false);
+    expect([a.up, b.up]).toEqual([248 * 1024, 8 * 1024]);
+    f.budget.setVoiceActive(true);
+    expect([a.up, b.up]).toEqual([56 * 1024, 8 * 1024]);
+    f.budget.setActive('b', true);
+    expect([a.up, b.up]).toEqual([32 * 1024, 32 * 1024]);
+  });
   it('uses all bytes even for uneven shares and never exceeds individual caps', () => {
     for (let n = 1; n < 100; n++) {
       const rates = allocateRoomRates(1, Array(n).fill(0));
