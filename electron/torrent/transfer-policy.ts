@@ -18,5 +18,5 @@ export function assertTransfersAllowed(): void {
   if (blocks.length) throw new TorrentError(`Transfers paused by protection: ${blocks.join(', ')}`, 'TRANSFER_BLOCKED');
 }
 export function assertTransferCommandAllowed(method: string): void {
-  if (['resumeDownload', 'resumeAllPaused', 'retryDownload', 'activateRestoredDownload', 'addDownload', 'addSeed', 'getTorrentInfo', 'getStreamUrl', 'prefetchEpisode'].includes(method)) assertTransfersAllowed();
+  if (['resumeDownload', 'resumeAllPaused', 'retryDownload', 'activateRestoredDownload', 'addDownload', 'addSeed', 'getTorrentInfo', 'getStreamUrl', 'prefetchEpisode', 'startSeedCall'].includes(method)) assertTransfersAllowed();
 }

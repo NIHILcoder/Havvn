@@ -323,6 +323,12 @@ class TorrentManagerProxy {
   recheckDownload(...a: Parameters<TM['recheckDownload']>): Fwd<TM['recheckDownload']> { return this.rpc('recheckDownload', a); }
   retryDownload(...a: Parameters<TM['retryDownload']>): Fwd<TM['retryDownload']> { return this.rpc('retryDownload', a); }
   stopSeeding(...a: Parameters<TM['stopSeeding']>): Fwd<TM['stopSeeding']> { return this.rpc('stopSeeding', a); }
+  startSeedCall(id: string, request: string, until: number): Promise<boolean> {
+    return this.rpc('startSeedCall', [id, request, until]);
+  }
+  endSeedCall(id: string, request: string): Promise<void> {
+    return this.rpc('endSeedCall', [id, request]);
+  }
   pauseAllActive(...a: Parameters<TM['pauseAllActive']>): Fwd<TM['pauseAllActive']> { return this.rpc('pauseAllActive', a); }
   resumeAllPaused(...a: Parameters<TM['resumeAllPaused']>): Fwd<TM['resumeAllPaused']> { return this.rpc('resumeAllPaused', a); }
   setFilePriority(...a: Parameters<TM['setFilePriority']>): Fwd<TM['setFilePriority']> { return this.rpc('setFilePriority', a); }

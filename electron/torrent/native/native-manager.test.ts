@@ -58,6 +58,75 @@ function fixture(linked = true) {
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => { vi.useRealTimers(); setTransferBlocks([]); });
 
+it('verifies a seed call before starting and stops the temporary lease on close', async () => {
+  const { manager, rpc, download } = fixture();
+  vi.useFakeTimers();
+  Object.assign(download, { status: 'completed', progress: 1 });
+  const verified = { hashString: 'abc', status: TrStatus.Stopped, isPrivate: false, metadataPercentComplete: 1,
+    totalSize: 100, leftUntilDone: 0, haveValid: 100, haveUnchecked: 0, error: 0 };
+  rpc.torrentGet.mockResolvedValueOnce([verified])
+    .mockResolvedValueOnce([{ ...verified, status: TrStatus.Checking }])
+    .mockResolvedValueOnce([verified])
+    .mockResolvedValueOnce([{ ...verified, status: TrStatus.Seeding }]);
+  const until = Date.now() + 30_000;
+  const starting = manager.startSeedCall(download.id, 'request', until);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rpc.torrentVerify).toHaveBeenCalledWith('abc');
+  expect(rpc.torrentStart).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(250);
+  await expect(starting).resolves.toBe(true);
+  expect(db.updateDownloadFields).toHaveBeenCalledWith(download.id, expect.objectContaining({ seedCallLease: { request: 'request', until } }));
+  await manager.endSeedCall(download.id, 'wrong');
+  expect(rpc.torrentStop).not.toHaveBeenCalled();
+  await manager.endSeedCall(download.id, 'request');
+  expect(rpc.torrentStop).toHaveBeenCalledWith('abc');
+  expect(download.status).toBe('completed');
+  expect(download.seedCallLease).toBeUndefined();
+});
+
+it('does not start private torrents or keep verifying when a seed call is withdrawn', async () => {
+  const { manager, rpc, download } = fixture();
+  vi.useFakeTimers();
+  Object.assign(download, { status: 'completed', progress: 1 });
+  const metadata = { status: TrStatus.Stopped, metadataPercentComplete: 1, totalSize: 100, hashString: 'abc' };
+  rpc.torrentGet.mockResolvedValueOnce([{ ...metadata, isPrivate: true }]);
+  await expect(manager.startSeedCall(download.id, 'private', Date.now() + 30_000)).resolves.toBe(false);
+  expect(rpc.torrentVerify).not.toHaveBeenCalled();
+  rpc.torrentGet.mockResolvedValueOnce([{ ...metadata, isPrivate: false }])
+    .mockResolvedValueOnce([{ ...metadata, status: TrStatus.Checking }]);
+  const pending = manager.startSeedCall(download.id, 'cancelled', Date.now() + 30_000);
+  await vi.advanceTimersByTimeAsync(0);
+  await manager.endSeedCall(download.id, 'cancelled');
+  await vi.advanceTimersByTimeAsync(250);
+  await expect(pending).resolves.toBe(false);
+  expect(rpc.torrentStart).not.toHaveBeenCalled();
+});
+
+it('orders a manual stop after an already-issued temporary start', async () => {
+  const { manager, rpc, download } = fixture();
+  vi.useFakeTimers();
+  Object.assign(download, { status: 'completed', progress: 1 });
+  const verified = { hashString: 'abc', status: TrStatus.Stopped, isPrivate: false, metadataPercentComplete: 1,
+    totalSize: 100, leftUntilDone: 0, haveValid: 100, haveUnchecked: 0, error: 0 };
+  rpc.torrentGet.mockResolvedValueOnce([verified])
+    .mockResolvedValueOnce([{ ...verified, status: TrStatus.Checking }])
+    .mockResolvedValueOnce([verified]);
+  let releaseStart!: () => void;
+  rpc.torrentStart.mockImplementationOnce(() => new Promise<void>(resolve => { releaseStart = resolve; }));
+  const starting = manager.startSeedCall(download.id, 'request', Date.now() + 30_000);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(rpc.torrentStart).toHaveBeenCalledTimes(1);
+  const stopped = manager.stopSeeding(download.id);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rpc.torrentStop).not.toHaveBeenCalled();
+  releaseStart();
+  await stopped;
+  await expect(starting).resolves.toBe(false);
+  expect(rpc.torrentStop).toHaveBeenCalledWith('abc');
+  expect(download.seedCallLease).toBeUndefined();
+  expect(download.status).toBe('completed');
+});
+
 it('refuses moving original seed sources before changing the daemon or filesystem', async () => {
   const { manager, state, download, rpc } = fixture();
   download.seedPaths = ['D:/original/source.bin']; state.rpc.torrentSetLocation = vi.fn();

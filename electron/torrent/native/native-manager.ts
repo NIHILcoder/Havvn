@@ -50,6 +50,7 @@ import type { SubtitleTrack } from '../../../shared/player-preferences';
 import { extractInfoHashFromMagnet } from '../../../shared/magnet';
 import { classifyMediaKind, isDirectlyPlayable } from '../../../shared/media';
 import { isPrivateOrReservedIPv4 } from '../../../shared/ip-range';
+import { SEED_CALL_HISTORY_LIMIT, SEED_CALL_LIFETIME, SEED_CALL_WINDOW } from '../../../shared/seed-calls';
 import { resolveBindOverrides } from '../../../shared/vpn-bind';
 import { getRoutedVpnIPv4 } from '../../utils/vpn-network';
 import { captureRemovalSnapshot, persistRemovalSnapshot, readNativeRemovalMetadata, removalDataChanged } from '../download-removal';
@@ -98,6 +99,85 @@ function resolveFfmpeg(): string | null {
 const ACTIVE: ReadonlySet<Download['status']> = new Set(['downloading', 'seeding', 'queued']);
 
 export class NativeTorrentManager {
+  private readonly seedCallStarts = new Map<string, { request: string; starting?: Promise<void> }>();
+
+  /** Seed verified data temporarily without treating a remote request as a normal resume. */
+  async startSeedCall(id: string, request: string, until: number): Promise<boolean> {
+    await this.whenReady();
+    assertTransfersAllowed();
+    const d = this.getRecord(id);
+    if (d.seedCallLease?.request === request && d.seedCallLease.until > Date.now() && d.status === 'seeding') return true;
+    if (d.status !== 'completed' || d.progress !== 1 || d.seedCallLease || this.seedCallStarts.has(id) ||
+        this.recheckRequests.has(id) || this.pendingStarts.has(id) || !Number.isSafeInteger(until) || Date.now() >= until) return false;
+    const rpc = this.rpc!;
+    const work: { request: string; starting?: Promise<void> } = { request };
+    const current = () => this.rpc === rpc && this.seedCallStarts.get(id) === work;
+    this.seedCallStarts.set(id, work);
+    try {
+      const expectedHash = d.infoHash?.toLowerCase() ?? this.idToHash.get(id);
+      const hash = await this.ensureInDaemon(d);
+      if (!current() || hash !== expectedHash) return false;
+      const [before] = await rpc.torrentGet(['status', 'isPrivate', 'metadataPercentComplete', 'totalSize'], hash);
+      if (!current() || before?.status !== TrStatus.Stopped || before.isPrivate !== false ||
+          before.metadataPercentComplete !== 1 || !(before.totalSize > 0)) return false;
+      await this.verifySeed(hash, before.totalSize, current);
+      if (!current() || d.status !== 'completed' || Date.now() >= until) return false;
+
+      const lease = { request, until: Math.min(until, Date.now() + SEED_CALL_WINDOW) };
+      const saved = await db.getDownloadById(id);
+      if (!current() || saved?.infoHash?.toLowerCase() !== hash) return false;
+      const now = Date.now();
+      const handled = (saved.seedCallHandled ?? []).filter(item => item.expiresAt > now);
+      if (handled.length >= SEED_CALL_HISTORY_LIMIT || handled.some(item => item.id === request)) return false;
+      d.seedCallLease = lease;
+      // Persist ownership before starting so reconciliation can stop the torrent after a crash.
+      await db.updateDownloadFields(id, { seedCallLease: lease,
+        seedCallHandled: [...handled, { id: request, expiresAt: now + SEED_CALL_LIFETIME }] });
+      if (!current()) return false;
+      work.starting = this.startTorrents(hash);
+      await work.starting;
+      if (!current()) return false;
+      const deadline = Math.min(until, Date.now() + 10_000);
+      while (current() && Date.now() < deadline) {
+        const [live] = await rpc.torrentGet(['status', 'error'], hash);
+        if (!current()) return false;
+        if (live?.status === TrStatus.Seeding && live.error !== 3) {
+          await this.setStatus(d, 'seeding');
+          return current();
+        }
+        if (!live || live.error === 3 || live.status === TrStatus.Downloading) break;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (current()) await this.endSeedCall(id, request);
+      return false;
+    } catch (error) {
+      if (current() && d.seedCallLease?.request === request) await this.endSeedCall(id, request);
+      throw error;
+    } finally {
+      if (current()) this.seedCallStarts.delete(id);
+    }
+  }
+
+  async endSeedCall(id: string, request: string): Promise<void> {
+    await this.whenReady();
+    const d = this.records.get(id);
+    if (!d || d.status === 'removed') return;
+    if (this.seedCallStarts.get(id)?.request === request) await this.interruptSeedCall(id);
+    await this.stopSeeding(id, request);
+  }
+
+  private async interruptSeedCall(id: string): Promise<void> {
+    const work = this.seedCallStarts.get(id);
+    this.seedCallStarts.delete(id);
+    // Let the already-issued start settle before a manual stop can overtake it.
+    await work?.starting?.catch(() => undefined);
+  }
+
+  private async clearSeedCall(d: Download): Promise<void> {
+    if (!d.seedCallLease) return;
+    await db.updateDownloadField(d.id, 'seedCallLease', undefined);
+    d.seedCallLease = undefined;
+  }
   private readonly externalEpoch = crypto.randomBytes(16).toString('hex');
   private readonly externalDisk = new VerifiedDiskMedia();
   private readonly externalSnapshots = new Map<string, { at: number; value: TrTorrent | undefined }>();
@@ -406,6 +486,11 @@ export class NativeTorrentManager {
       const hash = d.infoHash?.toLowerCase()
         ?? (d.sourceType === 'magnet' ? extractInfoHashFromMagnet(d.sourceUri) ?? undefined : undefined);
       const t = hash ? daemonByHash.get(hash) : undefined;
+      if (d.seedCallLease) {
+        if (hash && t && t.status !== TrStatus.Stopped) await this.rpc!.torrentStop(hash);
+        if (ACTIVE.has(d.status)) await this.setStatus(d, 'completed');
+        await this.clearSeedCall(d);
+      }
       const wantActive = ACTIVE.has(d.status);
       try {
         if (d.seedPaths?.length && wantActive) {
@@ -717,11 +802,13 @@ export class NativeTorrentManager {
   async pauseDownload(id: string): Promise<void> {
     await this.whenReady();
     const d = this.getRecord(id);
+    await this.interruptSeedCall(id);
     const hash = this.idToHash.get(id);
     this.pendingStarts.delete(id);
     if (hash) await this.rpc!.torrentStop(hash);
     log.info('Torrent pause requested by app', { id, previousStatus: d.status });
     await this.setStatus(d, 'paused');
+    await this.clearSeedCall(d);
     this.seedCounts.delete(id);
   }
 
@@ -729,6 +816,8 @@ export class NativeTorrentManager {
     await this.whenReady();
     assertTransfersAllowed();
     const d = this.getRecord(id);
+    await this.interruptSeedCall(id);
+    await this.clearSeedCall(d);
     const rpc = this.rpc!;
     const starting = this.noteStart(d);
     starting.awaitingStop = !!d.seedPaths?.length || d.status === 'paused' || d.status === 'completed';
@@ -769,6 +858,7 @@ export class NativeTorrentManager {
   async removeDownload(id: string, deleteFiles: boolean, signature?: string, approvedPlan?: DownloadDeletionPlan): Promise<void> {
     await this.whenReady();
     const d = this.getRecord(id);
+    await this.interruptSeedCall(id);
     if (signature) {
       const persisted = await db.getDownloadById(id);
       if (!persisted) throw new DownloadUndoFailure('conflict');
@@ -930,6 +1020,8 @@ export class NativeTorrentManager {
   private async performRecheck(id: string): Promise<void> {
     await this.whenReady();
     const d = this.getRecord(id);
+    const seedCall = d.seedCallLease?.request ?? this.seedCallStarts.get(id)?.request;
+    if (seedCall) await this.endSeedCall(id, seedCall);
     if (d.seedPaths?.length) {
       if (ACTIVE.has(d.status)) await this.resumeDownload(id);
       else await this.addToDaemon(d, true);
@@ -946,13 +1038,18 @@ export class NativeTorrentManager {
     await this.resumeDownload(id);
   }
 
-  async stopSeeding(id: string): Promise<void> {
+  async stopSeeding(id: string, seedCallRequest?: string): Promise<void> {
     await this.whenReady();
     const d = this.getRecord(id);
+    if (seedCallRequest && d.seedCallLease?.request !== seedCallRequest) return;
+    await this.interruptSeedCall(id);
+    if (seedCallRequest && d.seedCallLease?.request !== seedCallRequest) return;
     const hash = this.idToHash.get(id);
     if (hash) await this.rpc!.torrentStop(hash);
+    if (seedCallRequest && d.seedCallLease?.request !== seedCallRequest) return;
     this.pendingStarts.delete(id);
     await this.setStatus(d, 'completed');
+    await this.clearSeedCall(d);
   }
 
   async pauseAllActive(): Promise<number> {
@@ -960,6 +1057,10 @@ export class NativeTorrentManager {
     let n = 0;
     for (const d of this.records.values()) {
       if (ACTIVE.has(d.status)) { await this.pauseDownload(d.id); n++; }
+      else {
+        const request = d.seedCallLease?.request ?? this.seedCallStarts.get(d.id)?.request;
+        if (request) await this.endSeedCall(d.id, request);
+      }
     }
     return n;
   }
@@ -1087,6 +1188,8 @@ export class NativeTorrentManager {
     if (!dest) throw new TorrentError('Location is empty', 'INVALID_INPUT', id);
     const d = this.getRecord(id);
     if (d.seedPaths?.length) throw new TorrentError('Moving original seed sources is not supported. Their saved source paths must stay unchanged.', 'UNSUPPORTED', id);
+    const seedCall = d.seedCallLease?.request ?? this.seedCallStarts.get(id)?.request;
+    if (seedCall) await this.endSeedCall(id, seedCall);
     const hash = await this.ensureInDaemon(d);
     fs.mkdirSync(dest, { recursive: true });
     await this.rpc!.torrentSetLocation(hash, dest, move);
@@ -1370,11 +1473,11 @@ export class NativeTorrentManager {
   }
 
   /** Do not start a download into the original files when verification fails. */
-  private async verifySeed(hash: string, expectedSize: number): Promise<void> {
+  private async verifySeed(hash: string, expectedSize: number, current = () => true): Promise<void> {
     await this.rpc!.torrentVerify(hash);
     const requestedAt = Date.now();
     let previous = '', changedAt = requestedAt, sawChecking = false;
-    for (;;) {
+    while (current()) {
       const [torrent] = await this.rpc!.torrentGet(['hashString', 'status', 'recheckProgress', 'leftUntilDone', 'totalSize', 'haveValid', 'haveUnchecked', 'error', 'errorString'], hash);
       if (!torrent || torrent.hashString?.toLowerCase() !== hash) throw new TorrentError('Seed disappeared during verification', 'NOT_FOUND');
       if (torrent.error === 3) throw new TorrentError(torrent.errorString || 'Could not read the seed files', 'FILE_NOT_FOUND');
@@ -1636,6 +1739,10 @@ export class NativeTorrentManager {
       const stats: DownloadStats[] = [];
       for (const d of this.records.values()) {
         if (d.status === 'removed') continue;
+        if (d.seedCallLease && (Date.now() >= d.seedCallLease.until || d.status === 'error')) {
+          await this.endSeedCall(d.id, d.seedCallLease.request);
+          if (this.rpc !== rpc) return;
+        }
         const hash = this.idToHash.get(d.id);
         let t = hash ? byHash.get(hash) : undefined;
         const starting = this.pendingStarts.get(d.id);

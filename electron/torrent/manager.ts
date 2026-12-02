@@ -428,6 +428,13 @@ export class TorrentManager {
         try { await db.deleteDownload(d.id); } catch (_) { /* ignore */ }
         log.debug('Purged stale removed record', { id: d.id });
       } else {
+        // A temporary start belongs to the native host that acquired it.
+        // Switching engines must not turn it into regular seeding.
+        if (d.seedCallLease) {
+          if (d.status === 'seeding' || d.status === 'downloading' || d.status === 'queued') d.status = 'completed';
+          d.seedCallLease = undefined;
+          await db.updateDownloadFields(d.id, { status: d.status, seedCallLease: undefined });
+        }
         activeDownloads.push(d);
       }
     }

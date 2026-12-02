@@ -74,6 +74,7 @@ export interface TrTrackerStat {
 export interface TrTorrent {
   id: number;
   hashString: string;
+  isPrivate: boolean;
   name: string;
   status: TrStatus;
   percentDone: number;      // 0..1 of WANTED bytes

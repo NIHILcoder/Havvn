@@ -66,6 +66,12 @@ export interface Download {
   // Lowercase hex infoHash, persisted on first add. The native engine keys
   // everything on it (transmission's integer ids don't survive restarts).
   infoHash?: string;
+  /** Local permission to temporarily seed this torrent for a specific room. */
+  seedCallRoom?: { id: string; enabledAt: number };
+  seedCallRequest?: { id: string; roomId: string; at: number; cancelled?: true };
+  seedCallHandled?: { id: string; expiresAt: number }[];
+  /** A temporary start owned by the native engine, cleared after it stops. */
+  seedCallLease?: { request: string; until: number };
   savePath: string;
   status: DownloadStatus;
   progress: number;
