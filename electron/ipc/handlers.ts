@@ -4,6 +4,8 @@ import { showOsNotification, setNotificationWindow } from '../utils/os-notify';
 import { validateEpisodePrefetch, type EpisodePrefetchRequest } from '../../shared/episode-prefetch';
 import { getTorrentManager, TorrentError, getDefaultTrackers } from '../torrent';
 import * as db from '../db/store';
+import { SeedCalls } from '../services/seed-calls';
+import type { SeedCallAction } from '../../shared/seed-calls';
 import { registerDownloadRemovalIpc } from './download-removal';
 import { readSeedingLibrary, writeSeedingLibrary } from '../db/seeding-library-store';
 import { downloadRestoreWarnings } from '../services/download-restore-policy';
@@ -305,6 +307,38 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   handlersRegistered = true;
 
   const torrentManager = getTorrentManager();
+  const seedCalls = new SeedCalls({
+    downloads: db.getAllDownloads,
+    download: db.getDownloadById,
+    update: db.updateDownloadFields,
+    rooms: () => db.getPersistedRooms().filter(r => r.e2e && r.secret && !r.storageError).map(r => ({
+      id: r.roomId, name: r.name, available: roomManager.isRoomAvailable(r.roomId), bans: r.bans,
+    })),
+    chat: db.getRoomChats,
+    self: () => db.getRoomProfile().memberId,
+    send: (roomId, body, id) => roomManager.sendChat(roomId, body, undefined, id),
+    native: async () => (await torrentManager.getEngineCapabilities()).engine === 'native',
+    start: (id, request, until) => torrentManager.startSeedCall(id, request, until),
+    stop: (id, request) => torrentManager.endSeedCall(id, request),
+    onError: error => log.warn('Seed call failed', { error: String(error) }),
+  });
+  const seedCallTimer = setInterval(() => {
+    void seedCalls.tick().catch(error => log.warn('Seed call refresh failed', { error: String(error) }));
+  }, 5000);
+  seedCallTimer.unref();
+  app.once('before-quit', () => clearInterval(seedCallTimer));
+  ipcMain.handle('seed-calls:state', wrapHandler('seed-calls:state', async (_event, id: string) => {
+    validateDownloadId(id);
+    return seedCalls.state(id);
+  }));
+  ipcMain.handle('seed-calls:act', wrapHandler('seed-calls:act', async (event, id: string, roomId: string, action: SeedCallAction) => {
+    validateDownloadId(id);
+    if (action !== 'disable') validateRoomId(roomId);
+    if (!['request', 'cancel', 'enable', 'disable'].includes(action)) throw new Error('Invalid seed call action');
+    const key = createWebContentsKey('seed-calls:act', event.sender.id);
+    globalRateLimiter.checkOrThrow(key, RATE_LIMITS.PAUSE_RESUME.maxRequests, RATE_LIMITS.PAUSE_RESUME.windowMs);
+    return seedCalls.act(id, roomId, action);
+  }));
   registerNotificationRulesIpc(() => mainWindow, (id, rule, mode) => roomManager.setNotificationRule(id, rule, mode));
   const downloadRemovals = registerDownloadRemovalIpc(() => mainWindow, torrentManager, async snapshot => downloadRestoreWarnings(snapshot.download, {
     settings: db.getSettings, privacy: db.getPrivacyConfig, bind: () => torrentManager.getVpnBindStatus(),

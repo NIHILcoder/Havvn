@@ -12,6 +12,7 @@ import { ErrorMessage } from '../../components/ErrorMessage';
 import { readableError } from '../../utils/error-messages';
 import { useRoomChatComposer } from '../../utils/useRoomChatComposer';
 import { EMPTY_CHAT_FILTER, roomMentionRanges, chatFilterActive, parseFileRequest, firstUnreadMessage, type RoomChatFilter } from '../../../shared/room-chat-tools';
+import { parseSeedCall } from '../../../shared/seed-calls';
 import { useRoomChatSearch } from './useRoomChatSearch';
 import { useRoomChatRead } from './useRoomChatRead';
 import { RoomFileRequestCard } from './RoomFileRequestCard';
@@ -594,8 +595,11 @@ export const RoomChat: React.FC<{
               // An author edit overlays the original text (the stored message is
               // never mutated); `edit` present → show an "edited" marker.
               const liveMessage = messages.some(message => message.id === m.id);
-              const edit = room.chatEdits?.[m.id] ?? search.page.edits[m.id];
-              const body = edit?.text ?? m.text;
+              const seedCall = m.chatV === 2 ? parseSeedCall(m.text) : undefined;
+              const edit = seedCall ? undefined : room.chatEdits?.[m.id] ?? search.page.edits[m.id];
+              const body = seedCall
+                ? t(`seedCalls.chat.${seedCall.kind}`).replace('{hash}', seedCall.kind === 'call' ? seedCall.hash.slice(0, 12) : '')
+                : edit?.text ?? m.text;
               return (
                 <React.Fragment key={m.id}>
                   {newDay && (
@@ -688,7 +692,7 @@ export const RoomChat: React.FC<{
                       {isOwner && liveMessage && <button type="button" className="room-chat-act" disabled={pinBusy || !pins.some(p => p.message.id === m.id) && pins.length >= 10}
                         title={t(pins.some(p => p.message.id === m.id) ? 'rooms.chatUnpin' : 'rooms.chatPin')} aria-pressed={pins.some(p => p.message.id === m.id)}
                         onClick={() => void togglePin(m.id, !pins.some(p => p.message.id === m.id))}><Icon name="pin" size={11} /></button>}
-                      {mine && liveMessage && !parseFileRequest(body) && (
+                      {mine && liveMessage && !seedCall && !parseFileRequest(body) && (
                         <button type="button" className="room-chat-act" title={t('rooms.chatEdit')} onClick={() => startEdit(m)}>
                           <Icon name="edit-2" size={11} />
                         </button>

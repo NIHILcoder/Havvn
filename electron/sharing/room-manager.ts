@@ -46,6 +46,7 @@ import { probeRoomEndpoint } from './room-network-probe';
 import { parseTrackers } from '../../shared/trackers';
 import { normalizeRoomRate } from '../../shared/room-chat-delivery';
 import { hasRoomMention, parseFileRequest, roomNotifyMode, type RoomNotifyMode } from '../../shared/room-chat-tools';
+import { parseSeedCall } from '../../shared/seed-calls';
 import { validChatPins, type RoomChatPins } from '../../shared/room-chat-pins';
 import { deriveMemberId, generateRoomCode, normalizeCode, codeIsE2E, parseInvite } from './room-crypto';
 import { classifyMediaKind, isDirectlyPlayable } from '../../shared/media';
@@ -484,7 +485,10 @@ export class RoomManager {
           // per-room notification cooldown (but never a muted room). Word-
           // boundary match: a short name must not fire inside ordinary words
           // ("Ann" in "channel"), and the text is peer-controlled.
-          const body = parseFileRequest(m.text || '')?.title ?? m.text ?? '';
+          const frame = m.chatV === 2 ? parseSeedCall(m.text) : undefined;
+          if (frame && frame.kind !== 'call') return;
+          const body = frame ? t('seedCalls.chat.call', { hash: frame.hash.slice(0, 12) })
+            : parseFileRequest(m.text || '')?.title ?? m.text ?? '';
           const mentioned = hasRoomMention(body, db.getRoomProfile().name || '');
           this.notifyRoomActivity(payload.roomId, m.name || t('notify.room.someone'), body, mentioned);
         }

@@ -206,6 +206,10 @@ const api: IpcApi = {
   },
   getEpisodePrefetchSupport: () => ipcRenderer.invoke('downloads:prefetchSupport'),
   getEngineCapabilities: () => ipcRenderer.invoke('downloads:engineCapabilities'),
+  seedCalls: {
+    state: (id) => ipcRenderer.invoke('seed-calls:state', id),
+    act: (id, roomId, action) => ipcRenderer.invoke('seed-calls:act', id, roomId, action),
+  },
   prefetchEpisode: (id: string, request: import('../shared/episode-prefetch').EpisodePrefetchRequest) => ipcRenderer.invoke('downloads:prefetchEpisode', id, request),
   stopEpisodePrefetch: (id: string, lease: string) => ipcRenderer.invoke('downloads:stopEpisodePrefetch', id, lease),
 

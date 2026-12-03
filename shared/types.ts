@@ -1285,6 +1285,10 @@ export interface IpcApi {
   stopStream: (id: string, fileIndex?: number) => Promise<void>;
   getEpisodePrefetchSupport: () => Promise<{ supported: boolean }>;
   getEngineCapabilities: () => Promise<import('./engine-capabilities').EngineCapabilities>;
+  seedCalls: {
+    state: (id: string) => Promise<import('./seed-calls').SeedCallState>;
+    act: (id: string, roomId: string, action: import('./seed-calls').SeedCallAction) => Promise<import('./seed-calls').SeedCallError | undefined>;
+  };
   prefetchEpisode: (id: string, request: import('./episode-prefetch').EpisodePrefetchRequest) => Promise<import('./episode-prefetch').EpisodePrefetchResult>;
   stopEpisodePrefetch: (id: string, lease: string) => Promise<void>;
   shareStart: (downloadId: string) => Promise<ShareInfo>;
