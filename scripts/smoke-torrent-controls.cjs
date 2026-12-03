@@ -31,7 +31,18 @@ if (!process.versions.electron) {
       window.trackerList=[{url:'https://tracker.example.org/a-very-long-path/announce',status:'connected',peers:8,lastAnnounce:Date.now()}];
       var read=async kind=>{calls.push(['read',kind]);if(fail===kind)throw Error('Test '+kind+' failure');if(replies[kind])return await new Promise(resolve=>{pending=resolve});return kind==='files'?structuredClone(fileList):kind==='trackers'?structuredClone(trackerList):kind==='peers'?[{address:'192.0.2.1:6881',client:'A long client name',country:'DE',connType:'tcp-out',progress:.5,downSpeed:1000000,upSpeed:10000,flagStr:'DU'}]:{pieceCount:100,haveCount:25,buckets:[1,0,.5]};};
       window.fixtureEngine='native';
+      window.seedCallState={rooms:[{id:'archive',name:'Домашний архив'},{id:'photos',name:'Фотоклуб'}],canRequest:true,canOffer:false,seeding:false};
       window.api={getEngineCapabilities:async()=>load(path.join(root,'shared/engine-capabilities.ts')).engineCapabilities(fixtureEngine),historyPlayback:{files:()=>read('files')},getTrackers:()=>read('trackers'),getPeers:()=>read('peers'),getPieces:()=>read('pieces'),
+        seedCalls:{
+          state:async()=>structuredClone(seedCallState),
+          act:async(id,roomId,action)=>{
+            calls.push(['seed-call',id,roomId,action]);
+            if(action==='request')seedCallState.request={roomId,published:true,ready:false,cancelled:false,expiresAt:Date.now()+86_400_000};
+            if(action==='cancel')delete seedCallState.request;
+            if(action==='enable')seedCallState.roomId=roomId;
+            if(action==='disable')delete seedCallState.roomId;
+          },
+        },
         setSequentialDownload:async(id,value)=>{calls.push(['sequential',id,value])},
         setSeedRatioLimit:async(id,value)=>{calls.push(['ratio',id,value])},
         setSeedTimeLimit:async(id,value)=>{calls.push(['time',id,value]);if(failTime){failTime=false;throw Error('Time limit failed')}},
@@ -166,7 +177,31 @@ if (!process.versions.electron) {
     assert.equal(await run(`document.querySelector('.tcm-field .btn').disabled`), true);
     assert.equal(await run(`document.body.textContent.includes(dict['tcm.moveSeedUnsupported'])`), true);
     await run(`flush(()=>controlRoot.unmount())`);
-    console.log('Torrent controls passed: six tabs, 1000/620/400 px, dark/light/Aero, numeric validation, untouched limits, partial save retry, priorities, tracker double-submit, errors/retry, polling and keyboard. Screenshots:', out);
+    win.setContentSize(1000, 800);
+    await run(`locale='ru';dict=JSON.parse(fs.readFileSync(path.join(root,'renderer/i18n/ru.json'),'utf8'));
+      load(path.join(root,'shared/theme.ts')).clearAppliedTheme(document.documentElement);document.documentElement.dataset.theme='dark';
+      mount({name:'Документальный архив · 2022–2026',status:'downloading',progress:.97});`);
+    await wait(250);
+    assert.equal(await run(`document.querySelector('.tcm-seed-call select').value`), 'archive');
+    await capture('seed-calls-request');
+    await run(`document.querySelector('.tcm-seed-call button').click()`); await wait();
+    assert.equal(await run(`document.querySelector('.tcm-seed-call-status').textContent.includes('Ждём сидера')`), true);
+    await wait(250);
+    await capture('seed-calls-waiting');
+    await run(`document.querySelector('.tcm-seed-call button').click()`); await wait();
+    assert.equal(await run(`document.querySelector('.tcm-seed-call-status')`), null);
+    await run(`flush(()=>controlRoot.unmount());seedCallState.canRequest=false;seedCallState.canOffer=true;
+      mount({name:'Документальный архив · 2022–2026',status:'completed',progress:1});switchTab('seeding')`);
+    await wait();
+    await run(`document.querySelector('.tcm-seed-call button').click()`); await wait();
+    assert.equal(await run(`document.querySelector('.tcm-seed-call-status').textContent.includes('Вызовы сидов разрешены')`), true);
+    await wait(250);
+    await capture('seed-calls-offer');
+    await run(`document.querySelector('.tcm-seed-call button').click()`); await wait();
+    assert.deepEqual(await run(`calls.filter(call=>call[0]==='seed-call').map(call=>call.slice(2))`),
+      [['archive','request'],['archive','cancel'],['archive','enable'],['archive','disable']]);
+    await run(`flush(()=>controlRoot.unmount())`);
+    console.log('Torrent controls passed: six tabs, 1000/620/400 px, dark/light/Aero, numeric validation, untouched limits, partial save retry, priorities, tracker double-submit, errors/retry, polling, keyboard and seed calls. Screenshots:', out);
     clearTimeout(deadline); win.destroy(); app.exit(0);
   }).catch(error => { console.error(error); clearTimeout(deadline); app.exit(1); });
 }

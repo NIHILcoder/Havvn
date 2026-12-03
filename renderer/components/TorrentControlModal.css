@@ -161,6 +161,50 @@
 }
 
 .tcm-input:focus { border-color: var(--color-accent-primary); }
+
+.tcm-seed-call {
+  display: grid;
+  gap: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+}
+.tcm-seed-call h3,
+.tcm-seed-call p { margin: 0; }
+.tcm-seed-call-status {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.tcm-seed-call-status > .tcm-field-desc { display: block; }
+.tcm-seed-call-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.tcm-seed-call-room {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 320px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+.tcm-seed-call-room select {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+  font: inherit;
+}
+.tcm-seed-call-room select:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 2px;
+}
 .tcm-input[aria-invalid="true"] { border-color: var(--color-error); }
 
 .tcm-unit {

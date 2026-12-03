@@ -21,6 +21,7 @@ import './TorrentControlModal.css';
 import { VirtualFileList } from './VirtualFileList';
 import { reconcileTorrentFiles, torrentFileKey } from '../utils/torrent-files';
 import { useEngineCapabilities } from '../utils/useEngineCapabilities';
+import { SeedCallControls } from './SeedCallControls';
 
 interface TorrentControlModalProps {
   download: Download;
@@ -433,6 +434,7 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
                   {t('tcm.apply')}
                 </Button>
               </div>
+              {download.progress < 1 && <SeedCallControls key={download.id} id={download.id} mode="request" />}
             </div>
           )}
 
@@ -517,6 +519,7 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
                   {t('tcm.apply')}
                 </Button>
               </div>
+              {download.progress === 1 && <SeedCallControls key={download.id} id={download.id} mode="offer" />}
             </div>
           )}
 
