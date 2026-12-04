@@ -222,12 +222,14 @@ export interface PersistedRoomFile extends RoomFile {
   cipherPath?: string;  // E2E rooms only: the ciphertext we actually seed
   torrentFile?: string; // base64 torrent metadata for local verification; never gossiped
   localOriginal?: boolean; // user-selected source, which must never be moved/deleted
+  localShareFingerprint?: string; // encrypted share dedupe, derived with the local identity
   partialDownload?: boolean; // writable download slot allocated by this client
   receiveRequested?: boolean; // explicit local download still pending, independently of auto-fetch
   receiveApproved?: boolean; // local consent for this exact file ID, never gossiped
   allowUnscanned?: boolean; // separately confirmed when antivirus is unavailable
   scanBlocked?: boolean; // a previous scan rejected this version on this device
   receivePaused?: boolean; // local pause, never broadcast; survives restart
+  seedingStopped?: boolean; // local preference; keep verified copies without advertising them
   localError?: RoomFileError; // local failure only; never gossiped to peers
 }
 
@@ -242,6 +244,7 @@ export interface RoomMember extends RoomCapabilities {
   isSelf: boolean;
   lastSeen: number;
   have: string[];        // fileIds this member reports holding complete
+  seedingStopped?: string[]; // locally held files this peer has stopped sharing
   role: 'owner' | 'member';  // owner = room creator; can kick + rekey
   muted?: boolean;       // locally hidden/ignored on THIS install (not broadcast)
   relayed?: boolean;     // online but reached only via another member (no direct wire)
@@ -306,7 +309,7 @@ export interface RoomEvent {
 }
 
 /** Local transfer status of one room file on this machine. */
-export type RoomFilePhase = 'awaiting-approval' | 'paused' | 'queued' | 'downloading' | 'verifying' | 'ciphertext-ready' | 'waiting-key' | 'decrypting' | 'scanning' | 'scan-unavailable' | 'scan-blocked' | 'ready' | 'error';
+export type RoomFilePhase = 'awaiting-approval' | 'waiting-source' | 'paused' | 'queued' | 'downloading' | 'verifying' | 'ciphertext-ready' | 'waiting-key' | 'decrypting' | 'scanning' | 'scan-unavailable' | 'scan-blocked' | 'ready' | 'error';
 export interface RoomFileError {
   stage: 'transfer' | 'verification' | 'decryption' | 'local-file';
   code: 'authentication' | 'missing-file' | 'disk-full' | 'permission' | 'changed-file' | 'failed';

@@ -17,7 +17,7 @@
 import fs from 'fs';
 import crypto from 'crypto';
 import { pipeline } from 'stream/promises';
-import { Readable } from 'stream';
+import { Readable, Writable } from 'stream';
 
 const IV_LEN = 12;
 const TAG_LEN = 16;
@@ -34,8 +34,8 @@ function keyOf(secretHex: string): Buffer {
 }
 
 /** Encrypt `src` (plaintext) → `dst` (ciphertext). Streams; no full-file buffering. */
-export async function encryptFile(src: string, dst: string, secretHex: string, options: { signal?: AbortSignal } = {}): Promise<void> {
-  return writeCiphertext(src, dst, secretHex, crypto.randomBytes(IV_LEN), options.signal);
+export async function encryptFile(src: string, dst: string, secretHex: string, options: { signal?: AbortSignal; fingerprint?: crypto.Hmac } = {}): Promise<void> {
+  return writeCiphertext(src, dst, secretHex, crypto.randomBytes(IV_LEN), options.signal, options.fingerprint);
 }
 
 export async function readRoomCipherIv(source: string): Promise<Buffer> {
@@ -54,14 +54,16 @@ export async function rebuildRoomCiphertext(src: string, dst: string, secretHex:
   return writeCiphertext(src, dst, secretHex, iv, signal);
 }
 
-async function writeCiphertext(src: string, dst: string, secretHex: string, iv: Buffer, signal?: AbortSignal): Promise<void> {
+async function writeCiphertext(src: string, dst: string, secretHex: string, iv: Buffer, signal?: AbortSignal, fingerprint?: crypto.Hmac): Promise<void> {
   const key = keyOf(secretHex);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   let created = false;
   try {
     await fs.promises.writeFile(dst, iv, { flag: 'wx' });
     created = true;
-    await pipeline(fs.createReadStream(src), cipher, fs.createWriteStream(dst, { flags: 'a' }), { signal });
+    const input = fs.createReadStream(src);
+    if (fingerprint) input.on('data', chunk => fingerprint.update(chunk));
+    await pipeline(input, cipher, fs.createWriteStream(dst, { flags: 'a' }), { signal });
     signal?.throwIfAborted();
     await fs.promises.appendFile(dst, cipher.getAuthTag());
   } catch (error) {
@@ -70,16 +72,13 @@ async function writeCiphertext(src: string, dst: string, secretHex: string, iv: 
   }
 }
 
-/** Decrypt `src` (ciphertext) → `dst` (plaintext). Throws if the tag fails. */
-export async function decryptFile(src: string, dst: string, secretHex: string,
-  options: { isCurrent?: () => boolean; expectedSize?: number } = {}): Promise<void> {
+async function readEncryptedFile(src: string, secretHex: string, expectedSize: number | undefined, output: () => Writable): Promise<void> {
   const key = keyOf(secretHex);
   const fd = await fs.promises.open(src, 'r');
-  const tmp = dst + '.decrypt-' + crypto.randomUUID() + '.tmp';
   try {
     const stat = await fd.stat();
     if (stat.size < IV_LEN + TAG_LEN) throw new Error('Ciphertext too small to be valid');
-    if (options.expectedSize !== undefined && stat.size !== options.expectedSize + IV_LEN + TAG_LEN) {
+    if (expectedSize !== undefined && stat.size !== expectedSize + IV_LEN + TAG_LEN) {
       throw new Error('Ciphertext size does not match the room file');
     }
     const iv = Buffer.alloc(IV_LEN), tag = Buffer.alloc(TAG_LEN);
@@ -90,13 +89,27 @@ export async function decryptFile(src: string, dst: string, secretHex: string,
     const body = stat.size === IV_LEN + TAG_LEN ? Readable.from([])
       : fd.createReadStream({ start: IV_LEN, end: stat.size - TAG_LEN - 1, autoClose: false });
     // pipeline settles after streams close, including on authentication failure.
-    await pipeline(body, decipher, fs.createWriteStream(tmp, { flags: 'wx' }));
+    await pipeline(body, decipher, output());
+  } finally { await fd.close(); }
+}
+
+/** Hash authenticated plaintext without writing out a decrypted copy. */
+export async function fingerprintEncryptedFile(src: string, secretHex: string, expectedSize: number, fingerprint: crypto.Hmac): Promise<string> {
+  await readEncryptedFile(src, secretHex, expectedSize, () => fingerprint);
+  return fingerprint.read().toString('hex');
+}
+
+/** Decrypt `src` (ciphertext) → `dst` (plaintext). Throws if the tag fails. */
+export async function decryptFile(src: string, dst: string, secretHex: string,
+  options: { isCurrent?: () => boolean; expectedSize?: number } = {}): Promise<void> {
+  const tmp = dst + '.decrypt-' + crypto.randomUUID() + '.tmp';
+  try {
+    await readEncryptedFile(src, secretHex, options.expectedSize, () => fs.createWriteStream(tmp, { flags: 'wx' }));
     if (options.isCurrent && !options.isCurrent()) throw new Error('Room file operation canceled');
     // link publishes atomically and fails if dst already exists, on Windows too.
     // A rename could overwrite a user's file or another successful operation.
     await fs.promises.link(tmp, dst);
   } finally {
-    await fd.close();
     await fs.promises.rm(tmp, { force: true });
   }
 }

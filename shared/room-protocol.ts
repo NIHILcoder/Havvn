@@ -80,6 +80,7 @@ export function validateGossip(value: unknown): GossipMessage | null {
       case 'file-sync-v1': case 'file-sync-v2': case 'file-sync-v3': case 'file-sync-v4': case 'file-sync-v5': case 'file-sync-v6': case 'file-sync-history-v1': ok = validSyncWireMessage(m); break;
       case 'hello': case 'ping':
         ok = str(m.memberId) && validRoomCapabilities(m) && opt(m.have, x => list(x, 5000, y => str(y))) && opt(m.guest, bool)
+          && opt(m.seedingStopped, x => list(x, 5000, y => str(y, 128)))
           && opt(m.manifestFull, bool) && opt(m.manifestPart, validManifestPart) && opt(m.manifestRequest, bool) && opt(m.watchSync, x => x === 2) && opt(m.chatSync, x => x === 2) && opt(m.chatAt, validChatTime)
           && opt(m.chatIds, x => list(x, ROOM_CHAT_LIMIT, y => str(y, 128)))
           && opt(m.nameAt, validChatTime) && opt(m.e2e, bool) && opt(m.secret, x => str(x, 256, true))

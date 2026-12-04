@@ -1054,7 +1054,7 @@ export function exportRoomIdentityBundle(): RoomIdentityBundle {
 
 function portableRoomFile(file: PersistedRoomFile): PersistedRoomFile {
   const copy = { ...file };
-  for (const key of ['localPath', 'cipherPath', 'localOriginal', 'partialDownload', 'receiveRequested', 'receiveApproved', 'allowUnscanned', 'scanBlocked', 'torrentFile', 'localError'] as const) delete copy[key];
+  for (const key of ['localPath', 'cipherPath', 'localOriginal', 'localShareFingerprint', 'seedingStopped', 'partialDownload', 'receiveRequested', 'receiveApproved', 'allowUnscanned', 'scanBlocked', 'torrentFile', 'localError'] as const) delete copy[key];
   return { ...copy, receivePaused: true };
 }
 /** Portable recovery never contains paths, executables, or local file privileges. */

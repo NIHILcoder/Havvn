@@ -8,7 +8,7 @@ export function roomTransferView(file: Pick<RoomFile, 'enc'>, tr: RoomTransfer |
   const ready = !!tr?.haveLocally && phase === 'ready';
   const retryDecrypt = !!file.enc && !!tr?.cipherReady && !ready && !busy && !scanReview;
   const approval = phase === 'awaiting-approval';
-  const fetch = approval || phase === 'paused' || (!ready && !busy && !scanReview && !retryDecrypt
+  const fetch = approval || phase === 'paused' || phase === 'waiting-source' || (!ready && !busy && !scanReview && !retryDecrypt
     && phase !== 'downloading' && tr?.queuePosition === undefined && (!autoFetch || phase === 'error'));
   return { phase, ready, busy, retryDecrypt, fetch, approval, scanReview, downloading: phase === 'downloading' };
 }

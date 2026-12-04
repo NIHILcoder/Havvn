@@ -261,7 +261,7 @@ describe('room engine receive resources', () => {
     expect(update).not.toHaveBeenCalled();
 
     torrent.numPeers = 0;
-    for (let i = 0; i < 3; i++) torrent.emit('noPeers', 'tracker');
+    for (let i = 0; i < 2; i++) torrent.emit('noPeers', 'tracker');
     expect(update).toHaveBeenCalledTimes(2);
     expect(clients().get(roomId).get(id)).toBe(torrent);
 
@@ -299,6 +299,48 @@ describe('room engine receive resources', () => {
     expect((await snapshot('a')).transfers[files[0].fileId].phase).toBe('paused');
     await cmd('fetchFile', { roomId: 'a', fileId: files[0].fileId }); await settle();
     expect(clients().get('a').get(files[0].fileId)).toBeDefined();
+  });
+  it('opens a verified stopped seed after restart without rejoining the swarm', async () => {
+    const localPath = path.join(dir, files[0].name);
+    await join('a', [{ ...files[0], localPath, localOriginal: true, seedingStopped: true, torrentFile: metadata[0].toString('base64') }]);
+    await vi.waitFor(async () => expect((await snapshot('a')).transfers[files[0].fileId])
+      .toMatchObject({ phase: 'ready', haveLocally: true, status: 'done', released: true }));
+    expect(clients().get('a')?.get(files[0].fileId)).toBeUndefined();
+    expect(await cmd('verifiedFile', { roomId: 'a', fileId: files[0].fileId })).toBe(localPath);
+  });
+  it('parks a download with no sources and lets the next file use its slot', async () => {
+    await join('a', files.slice(0, 3)); await settle();
+    const client = clients().get('a');
+    const first = files[0].fileId;
+    const localPath = (await snapshot('a')).transfers[first].localPath;
+    fs.writeFileSync(localPath, contents[0].slice(0, 1));
+    for (let i = 0; i < 3; i++) client.get(first).emit('noPeers', 'tracker');
+    await settle();
+    expect(client.get(first)).toBeUndefined();
+    expect(client.get(files[2].fileId)).toBeDefined();
+    expect((await snapshot('a')).transfers[first]).toMatchObject({ phase: 'waiting-source', localPath });
+    expect(fs.readFileSync(localPath, 'utf8')).toBe(contents[0].slice(0, 1));
+    await cmd('pauseReceive', { roomId: 'a', fileId: first });
+    expect((await snapshot('a')).transfers[first]).toMatchObject({ phase: 'paused', receivePaused: true });
+  });
+  it('reserves only the remaining bytes after WebTorrent verifies a partial file', async () => {
+    await join('a', [files[0]]); await settle();
+    const id = files[0].fileId, client = clients().get('a');
+    const localPath = (await snapshot('a')).transfers[id].localPath;
+    fs.writeFileSync(localPath, contents[0].slice(0, 2));
+    await cmd('pauseReceive', { roomId: 'a', fileId: id });
+    vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 256n * 1024n * 1024n + 1n, bsize: 1n } as any);
+    await cmd('fetchFile', { roomId: 'a', fileId: id }); await settle();
+    const torrent = client.get(id);
+    const store = new torrent.opts.store(16384, { torrent: { torrentFile: metadata[0] } });
+    await new Promise<void>(resolve => store.put(0, Buffer.from(contents[0]), (error: Error) => {
+      expect(error.message).toMatch(/verification/); resolve();
+    }));
+    torrent.torrentFile = metadata[0]; torrent.downloaded = 2; torrent.ready(torrent);
+    await new Promise<void>(resolve => store.put(0, Buffer.from(contents[0]), (error?: Error) => {
+      expect(error).toBeUndefined(); resolve();
+    }));
+    expect(H.puts).toBe(1);
   });
   it('waits for closing a torrent before accepting a rapid resume or starting the next file', async () => {
     await join('a', files.slice(0, 3)); await settle();

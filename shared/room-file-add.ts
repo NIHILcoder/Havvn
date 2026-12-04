@@ -15,6 +15,7 @@ export interface RoomFileAddOptions {
 export interface RoomFileAddCounts {
   added: number;
   failed: number;
+  failedFiles?: Array<{ name: string; reason: string }>;
 }
 
 export interface RoomFileAddResult extends RoomFileAddCounts {

@@ -210,7 +210,7 @@ describe('portable recovery records', () => {
   const roomId='12345678-1234-1234-1234-123456789abc';
   function recovery() {
     db.importRoomIdentityBundle({version:1,identity:{pub,priv},profile:{memberId:deriveMemberId(pub),name:'Alice',avatarSeed:'a'},rooms:[{...room(),roomId}]});
-    db.upsertRoomManifestFile(roomId,{fileId:'ab'.repeat(20),infoHash:'ab'.repeat(20),name:'saved.txt',size:3,magnetURI:'magnet:?xt=urn:btih:'+ 'ab'.repeat(20),addedBy:deriveMemberId(pub),addedByName:'Alice',addedAt:1,localPath:'D:/original/private.txt',cipherPath:'D:/cache/cipher',localOriginal:true,torrentFile:'metadata',receiveRequested:true});
+    db.upsertRoomManifestFile(roomId,{fileId:'ab'.repeat(20),infoHash:'ab'.repeat(20),name:'saved.txt',size:3,magnetURI:'magnet:?xt=urn:btih:'+ 'ab'.repeat(20),addedBy:deriveMemberId(pub),addedByName:'Alice',addedAt:1,localPath:'D:/original/private.txt',cipherPath:'D:/cache/cipher',localOriginal:true,torrentFile:'metadata',receiveRequested:true,seedingStopped:true,localShareFingerprint:'a'.repeat(64)});
     db.addRoomTombstone(roomId,'deleted',17);db.addRoomRevive(roomId,'revived',20);
     db.addRoomIdentity(roomId,deriveMemberId(pub),pub);
     const backup=db.exportRoomRecoveryBundle();raw().rooms={};return backup;
@@ -226,6 +226,8 @@ describe('portable recovery records', () => {
     expect(db.getRoomTombstones(roomId).deleted).toBe(17);expect(db.getRoomRevives(roomId).revived).toBe(20);
     expect(db.getRoomManifest(roomId)[0]).toMatchObject({receivePaused:true});
     expect(db.getRoomManifest(roomId)[0].localPath).toBeUndefined();expect(db.getRoomManifest(roomId)[0].localOriginal).toBeUndefined();
+    expect(db.getRoomManifest(roomId)[0].seedingStopped).toBeUndefined();
+    expect(db.getRoomManifest(roomId)[0].localShareFingerprint).toBeUndefined();
     expect(JSON.stringify(raw())).not.toContain(priv);expect(JSON.stringify(raw())).not.toContain(saved.secret);
   });
   it('refuses restore into joined rooms and malformed keys, paths, clocks before changing identity', () => {

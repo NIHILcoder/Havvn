@@ -250,6 +250,60 @@ beforeAll(() => {
 });
 afterAll(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } });
 
+describe('encrypted room re-uploads', () => {
+  it('keeps one publication across repeated drops and reuses its row in a folder', async () => {
+    const roomId = 'share-duplicate', keys = makeKeys(), ownerId = deriveMemberId(keys.pub);
+    const engine = await makeEngine();
+    await cmd(engine, joinPayload({ roomId, code: generateRoomCode(true), memberId: ownerId, ownerId,
+      e2e: true, secret: generateRoomSecret(), folder: newFolder(), keys }));
+    const add = { type: 'addFiles', roomId, paths: [sourceFile] };
+    try {
+      const [published, busy] = await Promise.allSettled([cmd(engine, add), cmd(engine, add)]);
+      expect(busy).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: 'A file selection is already being added to this room' }) });
+      if (published.status === 'rejected') throw published.reason;
+      const first = published.value, second = await cmd(engine, add);
+      expect(first.files).toHaveLength(1);
+      expect(second.files).toEqual(first.files);
+      expect(H.clients.at(-1).torrents.size).toBe(1);
+      expect(engine.sent.filter(s => s.channel === 'room-manifest-add')).toHaveLength(1);
+      expect(first.files[0]).not.toHaveProperty('localShareFingerprint');
+
+      const moved = await cmd(engine, { ...add, opts: { folderName: 'Shared media' } });
+      expect(moved.files).toHaveLength(1);
+      expect(moved.files[0]).toMatchObject({ fileId: first.files[0].fileId, folderId: moved.folders[0].id });
+    } finally { await cmd(engine, { type: 'leave', roomId }); }
+  });
+
+  it.each([false, true])('dedupes after rejoin (legacy manifest: %s) while sharing changed bytes separately', async legacy => {
+    const roomId = 'share-rejoin', keys = makeKeys(), ownerId = deriveMemberId(keys.pub);
+    const setup = { roomId, code: generateRoomCode(true), memberId: ownerId, ownerId,
+      e2e: true, secret: generateRoomSecret(), folder: newFolder(), keys };
+    const originalDir = newFolder(), copyDir = newFolder();
+    fs.mkdirSync(originalDir); fs.mkdirSync(copyDir);
+    const original = path.join(originalDir, 'notes.txt'), copy = path.join(copyDir, 'notes.txt');
+    fs.writeFileSync(original, 'original');
+    fs.copyFileSync(original, copy);
+    const first = await makeEngine();
+    await cmd(first, joinPayload(setup));
+    let manifest;
+    try {
+      await cmd(first, { type: 'addFiles', roomId, paths: [original] });
+      manifest = first.sent.find(s => s.channel === 'room-manifest-add')!.payload.file;
+      expect(manifest.localShareFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    } finally { await cmd(first, { type: 'leave', roomId }); }
+    fs.writeFileSync(original, 'modified'); // same name and size as the original share
+    const second = await makeEngine();
+    await cmd(second, joinPayload({ ...setup, manifest: [{ ...manifest, ...(legacy ? { localShareFingerprint: undefined } : {}) }] }));
+    try {
+      const repeat = await cmd(second, { type: 'addFiles', roomId, paths: [copy] });
+      expect(repeat.files.map((file: { fileId: string }) => file.fileId)).toEqual([manifest.fileId]);
+      const changed = await cmd(second, { type: 'addFiles', roomId, paths: [original] });
+      expect(changed.files).toHaveLength(2);
+      expect(changed.files.every((file: { name: string }) => file.name === 'notes.txt')).toBe(true);
+    } finally { await cmd(second, { type: 'leave', roomId }); }
+  });
+});
+
 describe('manual and scheduled owner key rotation', () => {
   it('moves connected peers to the new invite without banning them and retains old file keys', async () => {
     const ownerKeys = makeKeys(), memberKeys = makeKeys(), owner = deriveMemberId(ownerKeys.pub), member = deriveMemberId(memberKeys.pub);
@@ -1001,7 +1055,10 @@ describe('paged E2E history across many rotations and offline-owner joins', () =
     J.tracker = H.trackers.at(-1); connect(R, J); await flush(50);
     const learned = e2ePersists(J).at(-1)!;
     expect(learned.prevSecrets).toContain(original); expect(learned.keyPages).toHaveLength(saved.cfg.keys.pages);
-    await vi.waitFor(async () => { const snapshot = await cmd(J, { type: 'snapshot', roomId }); expect(snapshot.transfers[manifest.fileId].haveLocally).toBe(true); }, { timeout: 2500, interval: 30 });
+    await vi.waitFor(async () => {
+      const { phase, error, haveLocally } = (await cmd(J, { type: 'snapshot', roomId })).transfers[manifest.fileId];
+      expect(haveLocally, `${phase} ${error?.message ?? ''}`).toBe(true);
+    }, { timeout: 2500, interval: 30 });
     const snapshot = await cmd(J, { type: 'snapshot', roomId });
     expect(fs.readFileSync(snapshot.transfers[manifest.fileId].localPath)).toEqual(fs.readFileSync(sourceFile));
     const plain = path.join(folder, 'independent-output'); await decryptFile(manifest.cipherPath, plain, learned.prevSecrets.find((s: string) => contentKeyEpoch(s) === manifest.keyEpoch));

@@ -34,6 +34,7 @@ vi.mock('webtorrent', async () => {
   class FakeTorrent {
     handlers: Record<string, any[]> = {};
     torrentFile?: Buffer;
+    destroyed = false;
     infoHash: string; magnetURI: string; length: number; progress: number; done: boolean;
     constructor(infoHash: string, length: number, done: boolean) {
       this.infoHash = infoHash;
@@ -251,6 +252,41 @@ describe('room auto-download toggle', () => {
     await expect(cmd(A, { type: 'fetchFile', roomId: ROOM_ID, fileId: 'nope' }))
       .rejects.toThrow(/not found/i);
   });
+
+  it('reports the skipped path in a partially successful share', async () => {
+    const E = await makeEngine();
+    await cmd(E, joinPayload('E', path.join(dir, 'd'), false));
+    const missing = path.join(dir, 'missing.txt');
+    const state = await cmd<any>(E, { type: 'addFiles', roomId: ROOM_ID, paths: [sourceFile, missing] });
+    expect(state.files).toHaveLength(1);
+    expect(state.fileAdd).toMatchObject({ added: 1, failed: 1, failedFiles: [{ name: 'missing.txt', reason: expect.any(String) }] });
+    await cmd(E, { type: 'netSuspend' });
+  });
+
+  it('resumes an explicit request when an offline source reconnects in manual mode', async () => {
+    const sender = await makeEngine();
+    await cmd(sender, joinPayload('sender', path.join(dir, 'a'), false));
+    sender.tracker = H.trackers.at(-1);
+    const published = await cmd(sender, { type: 'addFiles', roomId: ROOM_ID, paths: [sourceFile] });
+    const file = published.files[0];
+    const receiver = await makeEngine();
+    const join = joinPayload('receiver', path.join(dir, 'd'), false);
+    await cmd(receiver, { ...join, payload: { ...join.payload, manifest: [file] } });
+    receiver.tracker = H.trackers.at(-1);
+    await cmd(receiver, { type: 'fetchFile', roomId: ROOM_ID, fileId: file.fileId });
+    await flush();
+    const client = (globalThis as any).__clients.get(ROOM_ID);
+    for (const noPeers of client.get(file.fileId).handlers.noPeers) noPeers('tracker');
+    await flush();
+    expect((await cmd(receiver, { type: 'snapshot', roomId: ROOM_ID })).transfers[file.fileId].phase).toBe('waiting-source');
+    connect(sender, receiver);
+    await vi.waitFor(async () => {
+      const state = await cmd(receiver, { type: 'snapshot', roomId: ROOM_ID });
+      expect(state.transfers[file.fileId].phase).toBe('downloading');
+    });
+    await cmd(receiver, { type: 'netSuspend' });
+    await cmd(sender, { type: 'netSuspend' });
+  });
 });
 
 it('adds all 117 files of a nested folder in one operation and reports a file that vanished after selection', async () => {
@@ -266,7 +302,7 @@ it('adds all 117 files of a nested folder in one operation and reports a file th
   await cmd(sender, joinPayload('Bulk', path.join(dir, 'a'), false));
   try {
     const result = await cmd(sender, { type: 'addFiles', roomId: ROOM_ID, paths: [...paths, path.join(root, 'gone.txt')] }, 10_000);
-    expect(result.fileAdd).toEqual({ added: 117, failed: 1 });
+    expect(result.fileAdd).toEqual({ added: 117, failed: 1, failedFiles: [{ name: 'gone.txt', reason: expect.any(String) }] });
     expect(result.files).toHaveLength(117);
     const progress = sender.sent.filter(event => event.channel === 'room-add-files-progress').map(event => event.payload.processed);
     expect(progress).toEqual(Array.from({ length: 119 }, (_, index) => index));
