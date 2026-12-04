@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomFile, RoomTransfer } from '../../../shared/types';
-import { roomFileReceiveActions, selectRoomFiles } from './roomFileSelection';
+import { roomFileAutoFetch, roomFileReceiveActions, selectRoomFiles } from './roomFileSelection';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
 describe('room file selection', () => {
@@ -44,16 +44,26 @@ describe('bulk receive eligibility', () => {
       active: transfer({ phase: 'downloading' }), queued: transfer({ phase: 'queued', queuePosition: 2 }),
       verifying: transfer({ phase: 'verifying' }), decrypting: transfer({ phase: 'decrypting' }), failed: transfer({ phase: 'error' }),
     };
-    expect(roomFileReceiveActions(files, transfers, false, new Set(files.map(f => f.fileId))))
+    expect(roomFileReceiveActions(files, transfers, { autoFetch: false }, new Set(files.map(f => f.fileId))))
       .toEqual({ fetch: ['missing', 'paused', 'failed'], pause: ['active', 'queued'] });
   });
   it('honors selection, removed ids and automatic reception', () => {
     const files = [file('a'), file('b')];
-    expect(roomFileReceiveActions(files, {}, false, new Set(['b', 'deleted']))).toEqual({ fetch: ['b'], pause: [] });
-    expect(roomFileReceiveActions(files, {}, true, new Set(['a', 'b']))).toEqual({ fetch: [], pause: [] });
+    expect(roomFileReceiveActions(files, {}, { autoFetch: false }, new Set(['b', 'deleted']))).toEqual({ fetch: ['b'], pause: [] });
+    expect(roomFileReceiveActions(files, {}, { autoFetch: true }, new Set(['a', 'b']))).toEqual({ fetch: [], pause: [] });
+  });
+  it('offers manual fetching when the folder disables room-wide auto-fetch', () => {
+    const room = { autoFetch: true, folderFetch: { manual: false } };
+    const manual = { ...file('a'), folderId: 'manual' };
+    expect(roomFileAutoFetch(room, manual)).toBe(false);
+    expect(roomFileReceiveActions([manual, file('b')], {}, room, new Set(['a', 'b']))).toEqual({ fetch: ['a'], pause: [] });
+  });
+  it('can retry or pause an explicit request waiting for a source', () => {
+    expect(roomFileReceiveActions([file('a')], { a: transfer({ phase: 'waiting-source' }) }, { autoFetch: true }, new Set(['a'])))
+      .toEqual({ fetch: ['a'], pause: ['a'] });
   });
   it('does not start another fetch for ciphertext awaiting decryption', () => {
-    expect(roomFileReceiveActions([file('cipher', true)], { cipher: transfer({ phase: 'error', cipherReady: true }) }, false, new Set(['cipher'])))
+    expect(roomFileReceiveActions([file('cipher', true)], { cipher: transfer({ phase: 'error', cipherReady: true }) }, { autoFetch: false }, new Set(['cipher'])))
       .toEqual({ fetch: [], pause: [] });
   });
 });

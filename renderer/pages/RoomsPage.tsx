@@ -35,7 +35,7 @@ import type { NavigationTarget } from '../commands/appCommands';
 import { RoomChat } from './rooms/RoomChat';
 import { RoomFileBudgetInfo } from './rooms/RoomFileBudgetInfo';
 import { RoomReceiveActivity } from './rooms/RoomReceiveActivity';
-import { roomFileReceiveActions, selectRoomFiles, type FileSelectionGesture } from './rooms/roomFileSelection';
+import { roomFileAutoFetch, roomFileReceiveActions, selectRoomFiles, type FileSelectionGesture } from './rooms/roomFileSelection';
 import { fileRequestText, roomNotifyMode, type RoomNotifyMode } from '../../shared/room-chat-tools';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
@@ -1313,7 +1313,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
       event.preventDefault(); event.stopPropagation(); clearSelection();
     }
   };
-  const receiveActions = useMemo(() => roomFileReceiveActions(room.files, room.transfers, room.autoFetch, selected), [room.files, room.transfers, room.autoFetch, selected]);
+  const receiveActions = useMemo(() => roomFileReceiveActions(room.files, room.transfers, room, selected), [room, selected]);
   const pendingApproval = room.files.filter(file => room.transfers[file.fileId]?.phase === 'awaiting-approval');
   const shownIds = new Set(selectionOrder);
   const hiddenSelected = [...selected].filter(id => !shownIds.has(id)).length;
@@ -1345,7 +1345,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
         const live = latestRoom.current;
         // A live room push can remove a file or finish its transfer mid-batch.
         if (!approved.has(id) && (action === 'pause' || live.transfers[id]?.phase !== 'awaiting-approval')
-          && roomFileReceiveActions(live.files, live.transfers, live.autoFetch, new Set([id]))[action].length) {
+          && roomFileReceiveActions(live.files, live.transfers, live, new Set([id]))[action].length) {
           try { await window.api.rooms[action === 'fetch' ? 'fetchFile' : 'pauseReceive'](job.roomId, id); }
           catch (error) { failed++; firstError ||= cleanError(error); }
         }
@@ -3913,7 +3913,9 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
     : undefined;
   const owner = room.members.find((m) => m.memberId === file.addedBy);
   const haveCount = membersWithFile(room, file.fileId);
-  const transfer = roomTransferView(file, tr, room.autoFetch);
+  const sourceCount = room.members.filter(member => (member.online || member.isSelf) && !member.guest
+    && member.have.includes(file.fileId) && (member.isSelf ? tr?.status === 'seeding' : !member.seedingStopped?.includes(file.fileId))).length;
+  const transfer = roomTransferView(file, tr, roomFileAutoFetch(room, file));
   const { downloading, retryDecrypt: canRetryDecrypt, phase, approval, scanReview } = transfer;
   const haveLocally = transfer.ready;
   const errorText = tr?.error && `${t(`rooms.transfer.error.${tr.error.stage}`)}: ${t(`rooms.transfer.reason.${tr.error.code}`)}`;
@@ -3921,7 +3923,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
     .catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
   // Manual mode: the file is listed but nothing has fetched it yet.
   const awaitingFetch = transfer.fetch;
-  const fetchLabel = approval ? t('rooms.receive.approve') : phase === 'paused' ? t('rooms.receive.resume') : t('rooms.fetch');
+  const fetchLabel = approval ? t('rooms.receive.approve') : phase === 'paused' ? t('rooms.receive.resume') : phase === 'waiting-source' ? t('rooms.receive.retry') : t('rooms.fetch');
   const reviewScan = async (allow: boolean) => {
     if (allow && !await confirm({ message: t('rooms.receive.allowUnscannedConfirm'), confirmLabel: t('rooms.receive.allowUnscanned'), danger: true })) return;
     try { await window.api.rooms.reviewRoomFileScan(room.roomId, file.fileId, allow); }
@@ -3929,7 +3931,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
   };
   const queuedReceive = tr?.queuePosition !== undefined;
   const phaseText = downloading && !tr?.downSpeed ? t('rooms.receive.waitingData') : t(`rooms.transfer.phase.${phase}`);
-  const canPauseReceive = downloading || queuedReceive;
+  const canPauseReceive = downloading || queuedReceive || phase === 'waiting-source';
   const receiveAction = (action: 'pauseReceive' | 'prioritizeReceive') => window.api.rooms[action](room.roomId, file.fileId)
     .catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
   const canWatch = haveLocally && isPlayable(file.name);
@@ -4038,13 +4040,13 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
         <div className="room-file-sub">
           <span>{formatBytes(file.size)}</span>
           <span className="room-file-dot">·</span>
-          <span className="room-file-have">
-            <Icon name="users" size={12} /> {haveCount}/{room.members.length}
+          <span className="room-file-have" title={t('rooms.receive.sourcesHint').replace('{n}', String(haveCount))}>
+            <Icon name="users" size={12} /> {t('rooms.receive.sources').replace('{n}', String(sourceCount))}
           </span>
           {file.update && <span className="room-file-phase">{t('rooms.fileUpdate.version')}</span>}
           {updateBytesLabel && <span className="room-file-phase" title={updateBytesLabel}>{updateBytesLabel}</span>}
           {!haveLocally && (
-            <span className={`room-file-phase${phase === 'error' ? ' error' : ''}`} title={errorText || phaseText}>
+            <span className={`room-file-phase${phase === 'error' ? ' error' : ''}`} title={errorText || (phase === 'waiting-source' ? t('rooms.receive.waitingSourceHint') : phaseText)}>
               {queuedReceive ? t('rooms.receive.position').replace('{n}', String(tr.queuePosition)) : phaseText}
             </span>
           )}

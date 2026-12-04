@@ -1,4 +1,5 @@
-import type { RoomFile, RoomTransfer } from '../../../shared/types';
+import type { RoomFile, RoomState, RoomTransfer } from '../../../shared/types';
+import { wantAutoFetch } from '../../../shared/room-folders';
 import { roomTransferView } from '../../../shared/room-transfer';
 
 export interface FileSelectionGesture {
@@ -24,17 +25,23 @@ export function selectRoomFiles(
   return next;
 }
 
+type RoomFetchPreferences = Pick<RoomState, 'autoFetch' | 'folderFetch' | 'folders'>;
+
+export function roomFileAutoFetch(room: RoomFetchPreferences, file: Pick<RoomFile, 'folderId'>): boolean {
+  return wantAutoFetch(room.autoFetch, room.folderFetch, file.folderId, id => room.folders?.find(folder => folder.id === id)?.parentId);
+}
+
 /** Match the single-file actions, especially ciphertext that still needs decrypt. */
 export function roomFileReceiveActions(
-  files: readonly RoomFile[], transfers: Record<string, RoomTransfer>, autoFetch: boolean,
+  files: readonly RoomFile[], transfers: Record<string, RoomTransfer>, room: RoomFetchPreferences,
   selected: ReadonlySet<string>,
 ) {
   const fetch: string[] = [], pause: string[] = [];
   for (const file of files) {
     if (!selected.has(file.fileId)) continue;
-    const tr = transfers[file.fileId], view = roomTransferView(file, tr, autoFetch);
+    const tr = transfers[file.fileId], view = roomTransferView(file, tr, roomFileAutoFetch(room, file));
     if (view.fetch) fetch.push(file.fileId);
-    if (view.downloading || tr?.queuePosition !== undefined) pause.push(file.fileId);
+    if (view.downloading || view.phase === 'waiting-source' || tr?.queuePosition !== undefined) pause.push(file.fileId);
   }
   return { fetch, pause };
 }
