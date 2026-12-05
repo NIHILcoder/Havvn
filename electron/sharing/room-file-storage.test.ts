@@ -286,6 +286,7 @@ describe('room engine uses verified paths', () => {
     await vi.waitFor(() => expect(room.transfers.get(item.file.fileId).haveLocally).toBe(true));
     expect(room.transfers.get(item.file.fileId)).toMatchObject({ status: 'done', phase: 'ready', released: true });
     expect(client.add).not.toHaveBeenCalled();
+    expect(context.broadcast).not.toHaveBeenCalled();
   });
   it('does not publish a late decrypt result after file removal or leaving', async () => {
     const { context, room, item } = await encryptedItem();

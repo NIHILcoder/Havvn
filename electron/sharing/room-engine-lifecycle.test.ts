@@ -25,6 +25,7 @@ function extract(start: string, end: string): string {
   return source.slice(a, b);
 }
 const start = extract('function startRoom(', '\n/** A locally-seeded file:');
+const presence = extract('function announceRoomPresence(', '\nasync function restoreStoppedFile(');
 const tracker = extract('function attachTracker(', '\nfunction restartTracker(');
 const restart = extract('function restartTracker(', '\n// ── Kick');
 const close = extract('const closingRooms =', '\n/**\n * Stop seeding a file');
@@ -63,13 +64,13 @@ function fixture() {
     buildState: (r: any) => ({ roomId: r.roomId, members: [{ have: [] }] }), pushState: statePush,
     connectionMonitor, observeConnection: (r: any, event: any) => connectionMonitor(r).observe(event), sampleChannelPath: vi.fn(),
     removeFileClient: vi.fn(), refreshFileBudget: vi.fn(), pushResourceStates: vi.fn(), applyResourcePolicy: vi.fn(), receiveQueue: { cancelWaiting: vi.fn() }, cancelReceives: vi.fn(), teardownLan: vi.fn(), closeStreamServers: vi.fn(), broadcast: vi.fn(), attachWire: vi.fn(), log: vi.fn(),
-    assertCompatibleOwnerPin, retainRoomChat, ROOM_PROTOCOL_VERSION, DESKTOP_ROOM_CAPABILITIES, restoreKeyRotationSchedule, armKeyRotationTimer: vi.fn(), clearKeyRotationTimer: vi.fn(), publicRoomName,
+    retryWaitingSources: vi.fn(), assertCompatibleOwnerPin, retainRoomChat, ROOM_PROTOCOL_VERSION, DESKTOP_ROOM_CAPABILITIES, restoreKeyRotationSchedule, armKeyRotationTimer: vi.fn(), clearKeyRotationTimer: vi.fn(), publicRoomName,
     cancelScreenCapture: (id: string) => pendingScreenEpochs.set(id, (pendingScreenEpochs.get(id) ?? 0) + 1),
     validateScreenShareSettings,
     captureScreen: vi.fn(() => new Promise(resolve => { resolveCapture = resolve; })),
     navigator: { mediaDevices: { enumerateDevices: vi.fn(async () => [{ deviceId: 'one', kind: 'audioinput', label: '' }]), getUserMedia: vi.fn() } },
   };
-  const js = ts.transpileModule(`${tracker}\n${restart}\n${close}\n${start}\n${devices}\nasync function screenStart(msg) {let data; ${screen}\nreturn data;}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const js = ts.transpileModule(`${tracker}\n${restart}\n${close}\n${start}\n${presence}\n${devices}\nasync function screenStart(msg) {let data; ${screen}\nreturn data;}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(js, context);
   return {
     context, rooms, clients, trackers, suspend, share, statePush,
@@ -107,7 +108,9 @@ describe('room engine setup and teardown', () => {
   it('does not keep an old heartbeat when the same room is reopened', async () => {
     const f = fixture(); f.start();
     const left = f.context.leaveRoom('room'); await vi.advanceTimersByTimeAsync(200); await left;
-    f.start(); f.statePush.mockClear(); await vi.advanceTimersByTimeAsync(15000);
+    f.start(); f.statePush.mockClear(); f.context.broadcast.mockClear(); await vi.advanceTimersByTimeAsync(15000);
+    expect(f.context.broadcast).toHaveBeenCalledExactlyOnceWith(f.rooms.get('room'), expect.objectContaining({ t: 'ping', have: [], seedingStopped: [] }));
+    expect(f.context.retryWaitingSources).toHaveBeenCalledOnce();
     expect(f.statePush).toHaveBeenCalledOnce();
     const finalLeave = f.context.leaveRoom('room'); await vi.advanceTimersByTimeAsync(200); await finalLeave;
     expect(vi.getTimerCount()).toBe(0);

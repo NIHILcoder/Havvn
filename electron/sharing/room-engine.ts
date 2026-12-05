@@ -1671,8 +1671,7 @@ function publishVerifiedRoomPlaintext(room: Room, file: RoomFile, filename: stri
   setTransfer(room, file.fileId, { progress: 1, phase: 'ready', status: room.transfers.get(file.fileId)?.released ? 'done' : 'seeding',
     haveLocally: true, error: undefined, localPath: filename, downSpeed: 0 });
   persistManifest(room, file);
-  if (room.transfers.get(file.fileId)?.released) announceRoomPresence(room);
-  else broadcast(room, { t: 'have', memberId: room.self.memberId, fileId: file.fileId });
+  if (!room.transfers.get(file.fileId)?.released) broadcast(room, { t: 'have', memberId: room.self.memberId, fileId: file.fileId });
   pushState(room, true);
 }
 
