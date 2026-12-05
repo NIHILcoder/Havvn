@@ -106,13 +106,22 @@ jobs:
 
       - name: Check whether this tag is already published
         id: existing-release
-        shell: bash
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            | node -e "const pages=JSON.parse(require('node:fs').readFileSync(0,'utf8')); process.stdout.write(String(pages.flat().some(r=>r.tag_name===process.env.GITHUB_REF_NAME && !r.draft)))")
-          echo "published=$published" >> "$GITHUB_OUTPUT"
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+          }
+          $page = 1
+          do {
+            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases?per_page=100&page=$page"
+            $releases = Invoke-RestMethod -Uri $uri -Headers $headers -ErrorAction Stop
+            $published = [bool]($releases | Where-Object { $_.tag_name -eq $env:GITHUB_REF_NAME -and -not $_.draft } | Select-Object -First 1)
+            $page++
+          } while (-not $published -and $releases.Count -eq 100)
+          "published=$($published.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       # For a rebuild of a published tag, leave live filenames and metadata
       # in place until the staged packages have been verified.
