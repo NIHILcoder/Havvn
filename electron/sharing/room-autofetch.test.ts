@@ -76,7 +76,12 @@ vi.mock('webtorrent', async () => {
     get(infoHash: string): FakeTorrent | null {
       return (infoHash && this.torrents.get(infoHash)) || null;
     }
-    remove(t: FakeTorrent, done?: () => void): void { this.torrents.delete(t.infoHash); done?.(); }
+    remove(t: FakeTorrent, done?: () => void): void {
+      this.torrents.delete(t.infoHash);
+      t.destroyed = true;
+      for (const close of t.handlers.close ?? []) close();
+      done?.();
+    }
     destroy(done?: () => void): void { this.torrents.clear(); done?.(); }
   }
   return { default: FakeWebTorrent };
