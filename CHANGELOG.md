@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## [3.5.0] - 2026-12-05
+
+Havvn 3.5 improves room transfers when sources go offline and adds a way to ask trusted room members to seed a stalled torrent.
+
+### Room files
+
+- Downloads waiting for a source keep their partial data and free a receive slot. Havvn retries when it sees a source again. You can also retry or pause an individual file.
+- File rows show how many connected members report a copy available for seeding. Folder download preferences also apply when you select several files at once.
+- Resuming a partial file counts verified bytes toward the download's disk reservation. Managed file slots also work with longer paths on Windows.
+- Stopping a room seed survives an app restart. A verified local copy remains available to open, and **Seed again** resumes sharing.
+- Sharing the same encrypted file again reuses its room entry. A file with changed contents can still be shared separately.
+- When a batch partly succeeds, expand the notification to see the skipped filenames and reasons.
+- Active rooms share capped room-file bandwidth. Idle rooms keep a small allowance for reconnecting.
+
+### Seed calls
+
+- Ask members of an encrypted room to seed a stalled public torrent from its download controls.
+- A member using the native Transmission engine can opt in for a specific torrent and room. Havvn verifies the local data, seeds for up to 30 minutes, and ends the session early when the request closes or the member stops it.
+
+### Browser sharing
+
+- **Share on the local network** remains available. Public browser guest invitations and remote casting remain paused.
+
 ## [3.4.0] - 2026-12-01
 
 Havvn 3.4 adds incremental room file updates, download approval, a seeding archive, and browser downloads on the local network. It also improves room layouts, playback controls, and app update feedback on Windows and Linux.
