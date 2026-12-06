@@ -3463,6 +3463,28 @@ function onMessage(room: Room, wire: Wire, raw: any): void {
       if (applySignedTopic(room, msg)) pushState(room, true);
       break;
     }
+    case 'bye': {
+      // A member left voluntarily — drop them immediately (no offline ghost).
+      const m = room.members.get(msg.memberId);
+      if (m) {
+        room.members.delete(msg.memberId);
+        for (const wait of storageFor(room).sourceWaits.values()) wait.sources.delete(msg.memberId);
+        logEvent(room, { type: 'left', actorId: msg.memberId, actorName: m.name || '?' });
+      }
+      // Their session-only liveness goes with them. Forget that we announced
+      // our rich profile too — their cache is session-only, so a rejoin must
+      // get a fresh announce or they'd see us profileless until we change it.
+      room.profileSentTo.delete(msg.memberId);
+      room.memberProg.delete(msg.memberId);
+      delete room.typing[msg.memberId];
+      room.voice.onMemberGone(msg.memberId); // tear down any voice connection to them
+      room.lan?.onMemberGone(msg.memberId); // release their vIP/route + close the LAN leg
+      for (const w of Array.from(room.wires.values())) {
+        if (w.memberId === msg.memberId) { try { w.peer.destroy(); } catch { /* ignore */ } room.wires.delete(w.id); }
+      }
+      pushState(room, true);
+      break;
+    }
     case 'voice-state': {
       if (room.mutes.has(msg.memberId)) break; // locally-muted member — ignore their voice too
       const at = Number(msg.at);
