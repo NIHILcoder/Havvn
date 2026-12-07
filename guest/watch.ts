@@ -3,27 +3,34 @@
  * Together-sync is applied by the UI against GuestRoom.sendSync / onSync.
  */
 
-import { PUBLIC_STUN_SERVERS, type BrowserTurn } from '../shared/room-guest-url';
+import { PUBLIC_STUN_SERVERS } from '../shared/room-guest-url';
 
 export interface WatchHandle {
   fileId: string;
   destroy(): void;
 }
 
-interface WtFile {
+export interface WtFile {
   name: string;
+  length?: number;
   renderTo?(el: HTMLMediaElement, opts?: { autoplay?: boolean; controls?: boolean }): void;
   streamTo?(el: HTMLMediaElement): void;
   blob?(): Promise<Blob>;
+  getBlob?(cb: (err: Error | null, blob: Blob) => void): void;
   getBlobURL?(cb: (err: Error | null, url: string) => void): void;
 }
 
-interface WtTorrent {
+export interface WtTorrent {
   files?: WtFile[];
+  done?: boolean;
+  infoHash?: string;
+  progress?: number;
+  on(event: 'error' | 'download' | 'metadata' | 'done', listener: (error?: Error) => void): void;
 }
 
 interface WtClient {
-  add(magnet: string, opts: unknown, cb: (t: WtTorrent) => void): void;
+  add(magnet: string, opts: unknown, cb: (t: WtTorrent) => void): WtTorrent;
+  on(event: 'error', listener: (error?: Error) => void): void;
   remove(t: WtTorrent): void;
   destroy(): void;
   createServer?(opts: { controller: ServiceWorkerRegistration }): void;
@@ -35,32 +42,37 @@ export function webtorrentOk(): boolean {
   return typeof WebTorrent !== 'undefined' && WebTorrent.WEBRTC_SUPPORT !== false;
 }
 
+export function createGuestFileClient(iceServers: RTCIceServer[]) {
+  if (!webtorrentOk() || typeof WebTorrent === 'undefined') throw new Error('no-wt');
+  return new WebTorrent({ dht: false, lsd: false, webSeeds: false, tracker: { rtcConfig: { iceServers } } });
+}
+
 export function playMagnet(
   magnetURI: string,
   fileId: string,
   fileName: string,
   media: HTMLMediaElement,
   trackers: string[],
-  turn?: BrowserTurn,
+  iceServers: RTCIceServer[] = [...PUBLIC_STUN_SERVERS],
+  onError: () => void = () => {},
 ): WatchHandle {
-  if (typeof WebTorrent === 'undefined') throw new Error('no-wt');
-  const client = new WebTorrent({
-    tracker: { rtcConfig: { iceServers: turn ? [turn] : [...PUBLIC_STUN_SERVERS] } },
-  });
+  const client = createGuestFileClient(iceServers);
   let torrent: WtTorrent | null = null;
   let destroyed = false;
   let blobUrl: string | undefined;
+  const failed = () => { if (!destroyed) onError(); };
+  client.on?.('error', failed);
   client.add(magnetURI, { announce: trackers }, (t) => {
     if (destroyed) return;
     torrent = t;
     const files = t.files || [];
     const file = files.find((f) => f.name === fileName) || files[0];
-    if (!file) return;
+    if (!file) { failed(); return; }
     if (typeof file.renderTo === 'function') {
       file.renderTo(media, { autoplay: false, controls: true });
     } else {
       const applyBlob = (err: Error | null, url: string) => {
-        if (err || !url) return;
+        if (err || !url) { failed(); return; }
         if (destroyed) { URL.revokeObjectURL(url); return; }
         blobUrl = url;
         media.src = url;
@@ -79,11 +91,12 @@ export function playMagnet(
         }
         if (destroyed) return;
         if (file.blob) {
-          try { applyBlob(null, URL.createObjectURL(await file.blob())); } catch { /* transfer stopped */ }
-        } else file.getBlobURL?.(applyBlob);
+          try { applyBlob(null, URL.createObjectURL(await file.blob())); } catch { failed(); }
+        } else if (file.getBlobURL) file.getBlobURL(applyBlob);
+        else failed();
       })();
     }
-  });
+  })?.on?.('error', failed);
   return {
     fileId,
     destroy() {

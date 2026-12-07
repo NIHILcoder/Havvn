@@ -214,12 +214,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .file {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   padding: 11px 13px; background: var(--row); border: 1px solid var(--line0);
-  cursor: pointer; text-align: left; color: inherit;
+  min-width: 0; text-align: left; color: inherit; overflow-wrap: anywhere;
   transition: border-color .15s ease, background .15s ease;
 }
-.file:hover:not([disabled]) { border-color: var(--blaze-ring); }
+.file:focus-within { border-color: var(--blaze-ring); }
 .file.on { border-color: var(--blaze); background: var(--blaze-bg); }
-.file[disabled] { opacity: .7; cursor: default; }
+.file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.file-actions:empty { display: none; }
+.file-transfer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-end: 8px; overflow-wrap: anywhere; }
+.file-transfer[hidden], .file-transfer [hidden] { display: none; }
+.turn-settings { margin-block: 8px; }
+.turn-settings summary { cursor: pointer; }
 .fn { font-size: 13px; font-weight: 500; }
 .why { font-size: 11px; color: var(--muted); font-family: var(--mono); }
 

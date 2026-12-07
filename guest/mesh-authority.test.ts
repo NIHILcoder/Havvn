@@ -6,6 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import crypto from 'node:crypto';
 import { GuestRoom } from './mesh';
 import { deriveKey, topicHash, encrypt, deriveMemberId, decrypt } from '../electron/sharing/room-crypto';
+import { contentKeyEpoch, mintKeyPages } from '../electron/sharing/room-keyring';
 import { generateIdentityWeb } from '../shared/room-web-crypto';
 import { banSnapshotCanonical, type RoomBanSnapshot } from '../shared/room-bans';
 import { transferCanonical } from '../shared/room-authority';
@@ -17,7 +18,7 @@ function identity() {
   const pair = crypto.generateKeyPairSync('ed25519');
   const pub = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const priv = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-  return { pub, memberId: deriveMemberId(pub), sign: (bytes: Uint8Array) => crypto.sign(null, bytes, priv).toString('base64') };
+  return { pub, priv, memberId: deriveMemberId(pub), sign: (bytes: Uint8Array) => crypto.sign(null, bytes, priv).toString('base64') };
 }
 const A = identity(), B = identity(), C = identity(), X = identity();
 const topic = topicHash(CODE);
@@ -41,6 +42,23 @@ async function fixture(pin = '') {
 }
 
 describe('browser ownership and pin compatibility', () => {
+  it('only accepts owner-signed file keys and learns an older content epoch from a signed page', async () => {
+    const f = await fixture(A.memberId), current = '12'.repeat(32), historical = '34'.repeat(32);
+    const encrypted = file({ enc: true, keyEpoch: contentKeyEpoch(historical) });
+    const config = (from: ReturnType<typeof identity>, secret: string) => ({
+      ownerId: from.memberId, e2e: true, secret, pub: from.pub,
+      sig: from.sign(json(['th-room-e2e:v1', topic, from.memberId, true, secret])),
+    });
+    await f.frame(hello(X, { e2e: true, files: [encrypted], cfg: config(X, historical) }));
+    const entry = f.room.snapshot().files[0];
+    expect(f.room.keysForFile(entry)).toHaveLength(0);
+    const cfg = config(A, current);
+    const [page] = mintKeyPages(topic, cfg, [historical], A.priv);
+    await f.frame(hello(A, { e2e: true, cfg }));
+    expect(f.room.keysForFile(entry)).toHaveLength(0);
+    await f.frame(page);
+    expect(f.room.keysForFile(entry)).toEqual([new Uint8Array(Buffer.from(historical, 'hex'))]);
+  });
   it.each([A.memberId, B.memberId, C.memberId])('walks the verified chain for pin %s and applies the new owner topic/rename', async pin => {
     const f = await fixture(pin), chain = [link(A, B.memberId, 10), link(B, C.memberId, 20)];
     const t = { text: 'new owner topic', at: 21, by: C.memberId };

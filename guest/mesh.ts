@@ -16,6 +16,7 @@ import { ROOM_PROTOCOL_VERSION, GUEST_ROOM_CAPABILITIES, readRoomCapabilities, t
 import { gossipProofs } from '../shared/room-message-auth';
 import { WatchSender, WatchReceiver, watchCanonical, watchHostCanonical, type WatchInput, type WatchPlaybackEvent } from '../shared/room-watch-sync';
 import { parseInvite, codeIsE2E } from '../shared/room-invite';
+import { GuestFileKeys } from './file-keys';
 import {
   chatCanonical, chatContextCanonical, editCanonical, voiceStateCanonical, voiceStateV2Canonical, voiceSignalCanonical,
   rekeyCanonical, kickedCanonical, renameCanonical, topicCanonical, profileCanonical,
@@ -151,6 +152,8 @@ export class GuestRoom {
   private chatReacts = new Map<string, Map<string, Set<string>>>();
   private profileAt = new Map<string, number>();
   private files = new Map<string, GuestFile>();
+  private fileKeys = new GuestFileKeys();
+  private fileKeyOwner = '';
   private typing: Record<string, number> = {};
   private seen = new Set<string>();
   private seenOrder: string[] = [];
@@ -204,7 +207,10 @@ export class GuestRoom {
       onPeer: (wire) => this.attach(wire),
     });
     this.connected = true;
-    this.pingTimer = setInterval(() => { void this.broadcast(this.pingMsg()); }, PING_MS);
+    this.pingTimer = setInterval(() => {
+      void this.broadcast(this.pingMsg());
+      this.requestFileKeyPages();
+    }, PING_MS);
     this.onChange();
   }
 
@@ -231,6 +237,7 @@ export class GuestRoom {
   private teardown(): void {
     if (this.torn) return;
     this.torn = true;
+    this.fileKeys.clear();
     this.helloOutbox.stop(); this.helloAssembly.clear();
     this.voice.leave();
     this.rv?.stop();
@@ -240,6 +247,22 @@ export class GuestRoom {
     if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
     this.connected = false;
     this.onChange();
+  }
+
+  keysForFile(file: GuestFile): Uint8Array<ArrayBuffer>[] {
+    if (this.torn || this.kicked || this.leaving || this.files.get(file.fileId) !== file || !file.enc) return [];
+    return this.fileKeys.lookup(file.keyEpoch);
+  }
+
+  requiresEncryptedFiles(): boolean {
+    return codeIsE2E(this.code) || !!this.fileKeyOwner;
+  }
+
+  private requestFileKeyPages(): void {
+    if (!this.wires.size || this.torn || this.kicked) return;
+    for (const request of this.fileKeys.nextRequestBatch(this.topic)) {
+      void this.broadcast({ t: 'e2e-key-request', memberId: this.identity.memberId, ...request });
+    }
   }
 
   snapshot(): GuestSnapshot {
@@ -738,6 +761,14 @@ export class GuestRoom {
           if (!this.ownerPin || msg.ownerId === this.ownerPin) this.ownerId = String(msg.ownerId);
         }
         if (msg.e2e === true) this.e2e = true;
+        const cfg = msg.cfg;
+        if (cfg?.e2e && (cfg.ownerId === this.ownerId || this.fileKeyOwner !== this.ownerId && this.transferChain.some(link => link.by === cfg.ownerId))) {
+          if (await this.fileKeys.adoptConfig(cfg, this.topic)) {
+            this.fileKeyOwner = cfg.ownerId;
+            this.e2e = true;
+            this.requestFileKeyPages();
+          }
+        }
         if (msg.topicMsg) await this.applyTopic(msg.topicMsg);
         for (const f of msg.files || []) await this.adoptFile(f);
         for (const [id, p] of Object.entries(msg.tombSigs || {})) await this.acceptTomb(id, p as any);
@@ -778,6 +809,10 @@ export class GuestRoom {
         if (m) m.lastSeen = Date.now();
         this.addChat(cm);
         this.onChange();
+        break;
+      }
+      case 'e2e-keys': {
+        if (await this.fileKeys.adoptPage(msg, this.topic)) this.onChange();
         break;
       }
       case 'chat-log': {
