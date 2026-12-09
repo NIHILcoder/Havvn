@@ -1,0 +1,25 @@
+[Unit]
+Description=Havvn public network (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=havvn-public
+Group=havvn-public
+WorkingDirectory=/opt/havvn-public
+EnvironmentFile=/etc/havvn-public/%i.env
+ExecStart=/usr/bin/node /opt/havvn-public/public-service.cjs %i
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+StateDirectory=havvn-public-%i
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
