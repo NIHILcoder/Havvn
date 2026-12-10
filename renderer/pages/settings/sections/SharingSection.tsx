@@ -20,6 +20,7 @@ import { useTranslation } from '../../../utils/i18nContext';
 import { NetworkProfile } from '../../../../shared/types';
 import { parseTrackers, hasOnlyInvalidTrackers, MAX_CUSTOM_TRACKERS } from '../../../../shared/trackers';
 import { useClipboardCopy } from '../../../utils/useClipboardCopy';
+import { PublicShareRegistryCard } from './PublicShareRegistryCard';
 
 export const SharingSection: React.FC = () => {
   const { t } = useTranslation();
@@ -147,6 +148,8 @@ export const SharingSection: React.FC = () => {
 
   return (
     <>
+      <PublicShareRegistryCard />
+
       {/* ── Mobile web remote ────────────────────────────────────────────── */}
       <SettingsCard title={t('settings.card.webRemote')} icon="qr-code">
         <SettingRow

@@ -1,0 +1,40 @@
+.room-publications-entry { display: inline-flex; min-width: 0; }
+.room-publications-count {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.room-publications-count::before { content: '·'; margin-right: 5px; }
+
+.room-publications-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.room-publications-list {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.room-publications-row { padding: 8px 0; }
+.room-publications-row + .room-publications-row { border-top: 1px solid var(--color-border-subtle); }
+.room-publications-details { flex: 1 1 128px; display: grid; min-width: 0; gap: 3px; }
+.room-publications-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.room-publications-meta { display: flex; flex-wrap: wrap; column-gap: 9px; }
+.room-publications-actions { display: flex; flex-wrap: wrap; gap: 2px; }
+.room-publications-empty, .room-publications-feedback { margin: 0; }
+.room-publications-list + .room-publications-feedback { margin-top: 8px; }
+.room-publications-meta, .room-publications-empty, .room-publications-feedback { color: var(--color-text-secondary); font-size: 12px; }
+.room-publications-meta [data-state='protected'] { color: var(--color-success); }
+.room-publications-meta [data-state='unavailable'], .room-publications-feedback[data-error='true'] { color: var(--color-warning); }
+
+@media (max-width: 420px) {
+  .room-publications-row { gap: 4px; }
+  .room-publications-details { flex-basis: 100%; }
+  .room-publications-actions { margin-inline-start: auto; }
+  .room-publications-count::before { margin-right: 3px; }
+}
