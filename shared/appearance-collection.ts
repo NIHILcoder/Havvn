@@ -1,4 +1,4 @@
-import { DEFAULT_APPEARANCE, getThemeGlass, type Appearance } from './appearance';
+import { DEFAULT_APPEARANCE, getThemeGlass, type Appearance, type SCENIC_BACKGROUNDS } from './appearance';
 import type { AppearanceProfile } from './appearance-profile';
 import { FONT_OPTIONS, type Theme } from './theme';
 import { contrastingTextColor } from './contrast';
@@ -6,7 +6,7 @@ import { contrastingTextColor } from './contrast';
 type Palette = readonly [base: string, surface: string, raised: string, text: string,
   secondary: string, muted: string, accent: string, companion: string];
 export interface CollectionSpec {
-  id: Exclude<Appearance['background'], 'none' | 'aurora' | 'aero' | 'sunset' | 'image'>;
+  id: typeof SCENIC_BACKGROUNDS[number];
   name: string;
   dark: Palette;
   light: Palette;

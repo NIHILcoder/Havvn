@@ -30,6 +30,7 @@ import Icon from './Icon';
 import { IS_MAC } from '../layout/WindowControls';
 import { PopoutWindowControls } from '../layout/PopoutWindowControls';
 import { THEME_EDITOR_FRAME } from '../../shared/dock-windows';
+import { LensSelection } from './LensSelection';
 import { registerCommandWindow } from '../commands/windows';
 import { useTranslation } from '../utils/i18nContext';
 import {
@@ -994,6 +995,7 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
         <button id={`${tabId}-glass`} aria-controls={`${tabId}-panel`} tabIndex={tab === 'glass' ? 0 : -1} type="button" role="tab" aria-selected={tab === 'glass'} className={tab === 'glass' ? 'active' : ''} onClick={() => setTab('glass')}>
           {t('appearance.glassTab')}
         </button>
+        <LensSelection value={tab} />
       </div>
 
       {tab === 'glass' ? (
@@ -1157,6 +1159,7 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
                 {label(p.labelKey)}
               </button>
             ))}
+            <LensSelection value={previewPage} />
           </div>
           <p className="ted-preview-hint">{t('settings.theme.preview.hint')}</p>
           <div className="te-gallery">

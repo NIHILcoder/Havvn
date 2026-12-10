@@ -9,4 +9,7 @@ html[data-app-background="deco"], [data-scene="deco"] { --ap-scene: url("../asse
 html[data-app-background="synthwave"], [data-scene="synthwave"] { --ap-scene: url("../assets/scenes/synthwave.svg"); }
 html[data-app-background="arcane"], [data-scene="arcane"] { --ap-scene: url("../assets/scenes/arcane.svg"); }
 html[data-app-background="arctic"], [data-scene="arctic"] { --ap-scene: url("../assets/scenes/arctic.svg"); }
-html[data-app-background]:not([data-app-background="none"]):not([data-app-background="image"]):not([data-app-background="aurora"]):not([data-app-background="aero"]):not([data-app-background="sunset"]) body::before { background-image: var(--ap-overlay), var(--ap-scene); }
+/* Keep this fallback below the live, video and custom wallpaper selectors. */
+html:where([data-app-background]:not([data-app-background="none"])) body::before {
+  background-image: var(--ap-overlay), var(--ap-scene);
+}

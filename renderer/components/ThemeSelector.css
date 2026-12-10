@@ -290,7 +290,7 @@
   align-items: center;
   justify-content: center;
   background: var(--color-accent-primary);
-  color: white;
+  color: var(--color-text-on-accent);
   border-radius: var(--radius-sm); /* squared HUD */
   box-shadow: var(--shadow-sm);
 }

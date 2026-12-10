@@ -24,6 +24,12 @@ describe('appearance boundaries', () => {
     p.scopes.pop(); p.radii.cards = 12;
     expect(DEFAULT_APPEARANCE.scopes).toHaveLength(6); expect(DEFAULT_APPEARANCE.radii.cards).toBeNull();
   });
+  it('round-trips the lens with its default surface scopes', () => {
+    const glass = getThemeGlass(APPEARANCE_PRESETS.lens);
+    const theme = { id: 'lens', name: 'Lens', dark: {}, light: {}, glass };
+    expect(glass).toMatchObject({ material: 'lens', quality: 'full', scopes: ['sidebar', 'header', 'menus', 'dialogs', 'panels', 'player'] });
+    expect(validateTheme(JSON.parse(JSON.stringify(theme)))).toEqual({ ok: true, theme, warnings: [] });
+  });
   it('rejects non-finite values, missing settings and unsupported enums', () => {
     for (const patch of [{ intensity: NaN }, { opacity: 0 }, { blur: 41 }, { acrylic: 'yes' }, { scopes: ['sidebar', 'sidebar'] },
       { quality: 'ultra' }, { background: 'url(https://example.org)' }, { version: 2 }, { radii: { ...DEFAULT_APPEARANCE.radii, cards: -1 } },

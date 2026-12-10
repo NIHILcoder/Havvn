@@ -244,15 +244,15 @@ export const ChatSample: React.FC = () => (
     <div className="room-members">
       <div className="room-member" title="Direct">
         <DemoAvatar from="#22c55e" to="#15803d" online />
-        <span className="room-member-name">Mara</span>
+        <span className="room-member-info"><span className="room-member-name">Mara</span><span className="room-member-status">Online</span></span>
         <span className="room-member-have">3/4</span>
-        <button type="button" className="room-member-mute" title="Mute"><Icon name="eye-off" size={13} /></button>
-        <button type="button" className="room-member-kick" title="Remove"><Icon name="x-circle" size={13} /></button>
+        <span className="room-member-more" aria-hidden="true"><Icon name="more-horizontal" size={16} /></span>
       </div>
       <div className="room-member" title="You">
         <DemoAvatar from="#3b82f6" to="#1e40af" ring online />
-        <span className="room-member-name"><Icon name="star" size={11} className="room-member-owner" />You</span>
+        <span className="room-member-info"><span className="room-member-identity"><Icon name="star" size={12} className="room-member-owner" /><span className="room-member-name">You</span></span><span className="room-member-status">Owner · Online</span></span>
         <span className="room-member-have">4/4</span>
+        <span className="room-member-more" aria-hidden="true"><Icon name="more-horizontal" size={16} /></span>
       </div>
     </div>
   </div>

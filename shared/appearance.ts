@@ -5,11 +5,12 @@ export const SCENIC_BACKGROUNDS = ['cyberpunk', 'steampunk', 'solarpunk', 'cosmo
   'sakura', 'deco', 'synthwave', 'arcane', 'arctic'] as const;
 export const MAX_WALLPAPER_LENGTH = 2_800_000;
 export const APPEARANCE_SCOPES = ['sidebar', 'header', 'menus', 'dialogs', 'panels', 'player'] as const;
+export const APPEARANCE_MATERIALS = ['solid', 'frosted', 'liquid', 'lens'] as const;
 export type AppearanceScope = typeof APPEARANCE_SCOPES[number];
 export type NativeMaterial = 'acrylic' | 'mica';
 export interface Appearance {
   version: 1;
-  material: 'solid' | 'frosted' | 'liquid';
+  material: typeof APPEARANCE_MATERIALS[number];
   acrylic: boolean;
   nativeMaterial: NativeMaterial;
   intensity: number;
@@ -21,7 +22,7 @@ export interface Appearance {
   quality: 'full' | 'light';
   motion: boolean;
   scopes: AppearanceScope[];
-  background: 'none' | 'aurora' | 'aero' | 'sunset' | 'image' | typeof SCENIC_BACKGROUNDS[number];
+  background: 'none' | 'living' | 'aurora' | 'aero' | 'sunset' | 'image' | 'video' | typeof SCENIC_BACKGROUNDS[number];
   wallpaper: string;
   backgroundDim: number;
   radii: { panels: number | null; cards: number | null; buttons: number | null; inputs: number | null };
@@ -72,9 +73,9 @@ export function validateAppearance(value: unknown): Appearance | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).some(key => !Object.prototype.hasOwnProperty.call(DEFAULT_APPEARANCE, key)) || v.version !== 1 ||
-      typeof v.material !== 'string' || !['solid', 'frosted', 'liquid'].includes(v.material) ||
+      !APPEARANCE_MATERIALS.some(material => material === v.material) ||
       typeof v.quality !== 'string' || !['full', 'light'].includes(v.quality) ||
-      typeof v.background !== 'string' || !['none', 'aurora', 'aero', 'sunset', 'image', ...SCENIC_BACKGROUNDS].includes(v.background) ||
+      typeof v.background !== 'string' || !['none', 'living', 'aurora', 'aero', 'sunset', 'image', 'video', ...SCENIC_BACKGROUNDS].includes(v.background) ||
       typeof v.acrylic !== 'boolean' || typeof v.motion !== 'boolean' || !validWallpaper(v.wallpaper) ||
       (v.nativeMaterial !== undefined && v.nativeMaterial !== 'acrylic' && v.nativeMaterial !== 'mica') ||
       !Array.isArray(v.scopes) || v.scopes.length > APPEARANCE_SCOPES.length ||
@@ -96,11 +97,13 @@ export const APPEARANCE_PRESETS: Record<string, Appearance> = {
   frosted: { ...DEFAULT_APPEARANCE, material: 'frosted', opacity: 86, blur: 28, intensity: 45, scopes: [...APPEARANCE_SCOPES] },
   liquid: { ...DEFAULT_APPEARANCE, material: 'liquid', background: 'aurora', opacity: 70, highlight: 65,
     intensity: 70, depth: 45, scopes: [...APPEARANCE_SCOPES] },
+  lens: { ...DEFAULT_APPEARANCE, material: 'lens', opacity: 57, blur: 4, tint: 0, highlight: 75,
+    intensity: 85, depth: 48, scopes: [...APPEARANCE_SCOPES] },
   aero: { ...DEFAULT_APPEARANCE, material: 'liquid', background: 'aero', opacity: 74, highlight: 80,
     tint: 14, intensity: 75, depth: 35, scopes: [...APPEARANCE_SCOPES] },
 };
 export const APPEARANCE_MIRROR_ATTRS = ['data-material', 'data-acrylic', 'data-glass-scopes', 'data-glass-quality',
-  'data-glass-motion', 'data-app-background', 'data-radius-overrides', 'data-native-material', 'data-resource-mode'] as const;
+  'data-glass-motion', 'data-app-background', 'data-app-background-video', 'data-radius-overrides', 'data-native-material', 'data-resource-mode'] as const;
 export function supportsAcrylic(platform: string, release: string): boolean {
   const parts = release.split('.').map(Number);
   return platform === 'win32' && parts.length >= 3 && parts.every(Number.isFinite) &&

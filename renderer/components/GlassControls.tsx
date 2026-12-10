@@ -2,9 +2,20 @@ import React, { useState } from 'react';
 import { Button } from './Button';
 import { Select } from './Select';
 import { Toggle } from './Toggle';
+import { GlassRefraction } from './GlassRefraction';
 import { useTranslation } from '../utils/i18nContext';
-import { APPEARANCE_PRESETS, APPEARANCE_SCOPES, getThemeGlass, type ThemeGlass, type AppearanceScope } from '../../shared/appearance';
+import { APPEARANCE_MATERIALS, APPEARANCE_PRESETS, APPEARANCE_SCOPES, getThemeGlass, type ThemeGlass, type AppearanceScope } from '../../shared/appearance';
 import './GlassControls.css';
+
+const presets = (['minimal', 'frosted', 'liquid', 'lens', 'aero'] as const)
+  .map(key => ({ key, glass: getThemeGlass(APPEARANCE_PRESETS[key]) }));
+
+function matchesPreset(value: ThemeGlass, preset: ThemeGlass) {
+  const { scopes, radii, ...fields } = preset;
+  return Object.entries(fields).every(([key, field]) => value[key as keyof typeof fields] === field)
+    && scopes.length === value.scopes.length && scopes.every(scope => value.scopes.includes(scope))
+    && Object.entries(radii).every(([area, radius]) => value.radii[area as keyof typeof radii] === radius);
+}
 function GlassRow({ label, description, control, stack }: { label: string; description?: string; control: React.ReactNode; stack?: boolean }) {
   return <div className={stack ? 'glass-row glass-row--stack' : 'glass-row'}><div className="glass-label"><span>{label}</span>
     {description && <p className="ap-hint">{description}</p>}</div><div className="glass-control">{control}</div></div>;
@@ -13,6 +24,7 @@ function GlassRow({ label, description, control, stack }: { label: string; descr
 export function GlassControls({ value: prefs, onChange }: { value: ThemeGlass; onChange: (value: ThemeGlass, key?: string) => void }) {
   const { t } = useTranslation();
   const [preview, setPreview] = useState('aero');
+  const sample = React.useRef<HTMLDivElement>(null);
   const update = (patch: Partial<ThemeGlass>) => onChange({ ...prefs, ...patch }, Object.keys(patch).length === 1 ? Object.keys(patch)[0] : undefined);
   const slider = (key: 'intensity' | 'opacity' | 'blur' | 'tint' | 'highlight' | 'depth', min: number, max: number) => (
     <label className="ap-slider"><input type="range" min={min} max={max} value={prefs[key]} aria-label={t(`appearance.${key}`)}
@@ -20,17 +32,19 @@ export function GlassControls({ value: prefs, onChange }: { value: ThemeGlass; o
       <output>{Math.round(prefs[key])}{key === 'blur' ? ' px' : '%'}</output></label>
   );
   return <div className="glass-controls">
-    <GlassRow label={t('appearance.presets')} stack control={<div className="ap-presets">
-      {(['minimal', 'frosted', 'liquid', 'aero'] as const).map(key => <Button key={key} variant="secondary" size="sm"
-        onClick={() => update(getThemeGlass(APPEARANCE_PRESETS[key]))}>
+    <GlassRow label={t('appearance.presets')} stack control={<div className="ap-presets" role="group" aria-label={t('appearance.presets')}>
+      {presets.map(({ key, glass }) => <Button key={key} variant="secondary" size="sm"
+        aria-pressed={matchesPreset(prefs, glass)} onClick={() => update(glass)}>
         {t(`appearance.preset.${key}`)}</Button>)}
     </div>} />
-    <GlassRow label={t('appearance.material')} control={<Select value={prefs.material} ariaLabel={t('appearance.material')}
-      options={(['solid', 'frosted', 'liquid'] as const).map(value => ({ value, label: t(`appearance.material.${value}`) }))}
+    <GlassRow label={t('appearance.material')} description={prefs.material === 'lens' ? t('appearance.material.lensHint') : undefined}
+      control={<Select value={prefs.material} ariaLabel={t('appearance.material')}
+      options={APPEARANCE_MATERIALS.map(value => ({ value, label: t(`appearance.material.${value}`) }))}
       onChange={value => update({ material: value as ThemeGlass['material'] })} />} />
     <GlassRow label={t('appearance.intensity')} control={slider('intensity', 0, 100)} />
-    <div className={`ap-preview ap-preview--${preview}`}>
+    <div ref={sample} className={`ap-preview ap-preview--${preview}`}>
       <div className="ap-preview-surface">
+        {prefs.material === 'lens' && <GlassRefraction />}
         <strong>{t('appearance.preview')}</strong><p>{t('appearance.previewText')}</p>
         <div className="ap-preview-progress"><span /></div>
         <Button size="sm" variant="primary">{t('appearance.previewButton')}</Button>
@@ -40,6 +54,11 @@ export function GlassControls({ value: prefs, onChange }: { value: ThemeGlass; o
           aria-pressed={preview === value} onClick={() => setPreview(value)}>{t(`appearance.preview.${value}`)}</Button>)}
       </div>
     </div>
+    <label className="ap-preview-shift" hidden={prefs.material !== 'lens'}>
+      {t('appearance.previewShift')}
+      <input type="range" min="0" max="100" defaultValue="50"
+        onChange={event => sample.current?.style.setProperty('--ap-preview-x', event.target.value + '%')} />
+    </label>
     <details className="ap-advanced">
       <summary>{t('appearance.advanced')}</summary>
       <GlassRow label={t('appearance.opacity')} control={slider('opacity', 45, 98)} />
