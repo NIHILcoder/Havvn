@@ -9,6 +9,7 @@
 
 import React, { useState } from 'react';
 import { Icon, SpeedGraph } from '../components';
+import { GlassRefraction } from '../components/GlassRefraction';
 import { formatSpeed } from '../utils/format-helpers';
 import { useTranslation } from '../utils/i18nContext';
 
@@ -76,12 +77,13 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       )}
       <div className="status-bar-footer">
       <footer className="status-bar">
-        <div className="status-bar-section">
-          <div className="status-item" role="status">
+        <GlassRefraction variant="panel" strength={.5} />
+        <div className="status-bar-section status-overview">
+          <div className="status-item" role="status" title={t(`statusbar.service.${availability}`)}>
             <span className={`status-dot status-service-${availability}`} aria-hidden="true" />
             <span>{t(`statusbar.service.${availability}`)}</span>
           </div>
-          {roomCount > 0 && <div className="status-item"><Icon name="message-square" size={12} /><span>{t(roomPresence?.othersOnline ? 'statusbar.roomPeersFound' : 'statusbar.roomPeersWaiting')}</span></div>}
+          {roomCount > 0 && <div className="status-item status-room-info"><Icon name="message-square" size={12} /><span>{t(roomPresence?.othersOnline ? 'statusbar.roomPeersFound' : 'statusbar.roomPeersWaiting')}</span></div>}
           <div className="status-item">
             <Icon name="activity" size={12} />
             <span>{activeDownloads} {t('statusbar.active')}</span>
@@ -98,7 +100,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <div className="status-bar-section status-voice-call">
             <span className={`status-voice-dot${voiceCall.muted ? ' muted' : ''}`} />
             <button className="status-voice-name" onClick={onOpenVoiceRoom} title={t('statusbar.openCall')}>
-              <Icon name="headphones" size={12} /> {voiceCall.name}
+              <Icon name="headphones" size={12} /> <span>{voiceCall.name}</span>
             </button>
             <button
               className={`status-voice-btn${voiceCall.muted ? ' active' : ''}`}
@@ -137,19 +139,22 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           </div>
         )}
 
-        <div className="status-bar-section">
+        <div className="status-bar-section status-rates">
           <button
+            type="button"
             className="status-graph-btn"
-            onClick={() => setShowGraph(!showGraph)}
+            aria-expanded={showGraph}
+            aria-label={showGraph ? t('statusbar.hideGraph') : t('statusbar.showGraph')}
+            onClick={() => setShowGraph(open => !open)}
             title={showGraph ? t('statusbar.hideGraph') : t('statusbar.showGraph')}
           >
             <Icon name="activity" size={14} />
           </button>
-          <div className="status-item status-item-download">
+          <div className="status-item status-item-download" title={t('speedGraph.download')}>
             <Icon name="download" size={12} />
             <span>{formatSpeed(totalDownSpeed)}</span>
           </div>
-          <div className="status-item status-item-upload">
+          <div className="status-item status-item-upload" title={t('speedGraph.upload')}>
             <Icon name="upload" size={12} />
             <span>{formatSpeed(totalUpSpeed)}</span>
           </div>

@@ -33,13 +33,59 @@ html[data-material] body::before {
 html[data-app-background="image"] body::before {
   background-image: linear-gradient(color-mix(in srgb, var(--color-bg-primary) var(--ap-dim), transparent),color-mix(in srgb, var(--color-bg-primary) var(--ap-dim), transparent)), var(--ap-wallpaper);
 }
-html[data-app-background="aurora"] body::before { background-image: var(--ap-overlay),radial-gradient(ellipse at 10% 20%, #2968bd, transparent 65%),radial-gradient(ellipse at 90% 80%, #18bca7, transparent 60%),linear-gradient(135deg,#192651,#573386); }
-html[data-app-background="aero"] body::before { background-image: var(--ap-overlay),radial-gradient(ellipse at 20% 20%,#c4efff,transparent 50%),radial-gradient(ellipse at 85% 80%,#47dca1,transparent 60%),linear-gradient(140deg,#058ade,#a6deed); }
-html[data-app-background="sunset"] body::before { background-image: var(--ap-overlay),radial-gradient(ellipse at 90% 10%,#e7ad6b,transparent 60%),linear-gradient(140deg,#603c99,#ad547a,#252b60); }
+html[data-app-background="aurora"] body::before,
+[data-scene="aurora"] { background-image: var(--ap-overlay),radial-gradient(ellipse at 10% 20%, #2968bd, transparent 65%),radial-gradient(ellipse at 90% 80%, #18bca7, transparent 60%),linear-gradient(135deg,#192651,#573386); }
+html[data-app-background="aero"] body::before,
+[data-scene="aero"] { background-image: var(--ap-overlay),radial-gradient(ellipse at 20% 20%,#c4efff,transparent 50%),radial-gradient(ellipse at 85% 80%,#47dca1,transparent 60%),linear-gradient(140deg,#058ade,#a6deed); }
+html[data-app-background="sunset"] body::before,
+[data-scene="sunset"] { background-image: var(--ap-overlay),radial-gradient(ellipse at 90% 10%,#e7ad6b,transparent 60%),linear-gradient(140deg,#603c99,#ad547a,#252b60); }
+[data-scene="living"],
+html:is([data-app-background="living"], [data-app-background="video"]:not([data-app-video-ready])) body::before {
+  background-image: var(--ap-overlay),
+    radial-gradient(ellipse 66% 108% at 8% 2%, #121633 30%, #29479b 53%, #58bde1 64%,
+      #befcfa 67%, #e8ffff 67.25%, #4fb5cc 67.6%, #187599a6 70%, transparent 80%),
+    radial-gradient(ellipse 64% 106% at 96% 105%, #171a39 36%, #494491 56%, #9381db 63%,
+      #e4a5d9 66.6%, #fff1e0 67%, #d680c2 67.35%, #98449870 69%, transparent 78%),
+    linear-gradient(135deg, #091531, #183d53 55%, #1a1837);
+  background-size: 100% 100%, 155% 145%, 158% 148%, cover;
+  background-position: center, 14% 42%, 32% 80%, center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-glass-motion="on"]:not([data-reduce-motion]):is([data-app-background="living"],
+    [data-app-background="video"]:not([data-app-video-ready])) body::before {
+    /* Rasterize the ribbons once. Only move their shared texture on the compositor. */
+    inset: -8vh -13vw;
+    background-size: 100% 100%, 155vw 145vh, 158vw 148vh, cover;
+    background-position: center, 46% 17%, 56% 57%, center;
+    /* Each step moves the wallpaper roughly one CSS pixel at laptop widths. */
+    animation: ap-background-drift 24s steps(288) infinite alternate;
+    animation-play-state: var(--ap-drift-state, running);
+    @media (max-width: 1440px) and (max-height: 1000px) {
+      animation-timing-function: steps(240);
+    }
+  }
+}
+@keyframes ap-background-drift {
+  from { transform: translate3d(12vw, -7vh, 0); }
+  to { transform: translate3d(-12vw, 7vh, 0); }
+}
+html[data-glass-paused], html[data-material="lens"]:has(.downloads-scroll[data-scrolling]) { --ap-drift-state: paused; }
+.ap-background-video {
+  position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2;
+  object-fit: cover; pointer-events: none; visibility: hidden;
+}
+html[data-app-background="video"][data-app-video-ready] .ap-background-video { visibility: visible; }
+html[data-app-background="video"][data-app-video-ready] body::before { background-image: var(--ap-overlay); }
 html[data-radius-overrides~="panels"] :is(.um-card,.player-modal) { border-radius: var(--ap-radius-panels); }
 html[data-radius-overrides~="cards"] :is(.stg-card,.download-item,.dock-panel,.ap-preview-surface) { border-radius: var(--ap-radius-cards); }
 html[data-radius-overrides~="buttons"] :is(.btn,.um-x,.rooms-profile-chip,.filter-toggle,.filter-chip-clear,.refine-wrap,.min-seeds) { border-radius: var(--ap-radius-buttons); clip-path: none; }
-html[data-radius-overrides~="inputs"] :is(.stg-text,.custom-select-trigger,.number-input,input:not([type="range"]):not([type="color"]):not([type="checkbox"]),textarea) { border-radius: var(--ap-radius-inputs); clip-path: none; }
+html[data-radius-overrides~="inputs"] :is(.stg-text,.custom-select-trigger,.number-input,input:not([type="range"]):not([type="color"]):not([type="checkbox"]),textarea) { border-radius: var(--ap-field-radius, var(--ap-radius-inputs)); clip-path: none; }
+html[data-radius-overrides~="inputs"] :is(.search-box, .modern-search-box, .search-query-input,
+  .hd-search, .rooms-lobby-search, .room-file-search, .room-chat-search, .tcm-file-search,
+  .tsm-input-wrap, .items-search, .media-library-search label) {
+  border-radius: var(--ap-radius-inputs);
+  & > input { --ap-field-radius: 0px; }
+}
 html:not([data-material="solid"])[data-glass-scopes~="sidebar"] .sidebar,
 html:not([data-material="solid"])[data-glass-scopes~="header"] :is(.titlebar,.page-header,.status-bar),
 html:not([data-material="solid"])[data-glass-scopes~="menus"] :is(.custom-select-dropdown,.dropdown-menu,.query-history-menu,.context-menu,.pc-menu),
@@ -55,7 +101,8 @@ html:not([data-material="solid"]) .ap-preview-surface {
 }
 /* Navigation sits directly on native glass; dialogs keep a denser reading surface. */
 html[data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="sidebar"] .sidebar,
-html[data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="header"] :is(.titlebar,.page-header,.status-bar) {
+html[data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="header"]
+  :is(.titlebar,.status-bar,:where(html:not([data-material="lens"])) .page-header) {
   --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(36%, calc(var(--ap-opacity) - 34%)), transparent);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -66,17 +113,1424 @@ html[data-acrylic="active"][data-app-background="none"]:not([data-material="soli
   -webkit-backdrop-filter: none;
 }
 html[data-theme="light"][data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="sidebar"] .sidebar,
-html[data-theme="light"][data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="header"] :is(.titlebar,.page-header,.status-bar) {
+html[data-theme="light"][data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="header"]
+  :is(.titlebar,.status-bar,:where(html:not([data-material="lens"])) .page-header) {
   --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(84%, var(--ap-opacity)), transparent);
 }
 html:not([data-material="solid"])[data-glass-scopes~="dialogs"] :is(.um-card,.ted) {
   --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(88%, var(--ap-opacity)), transparent);
 }
 html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, transparent); --ap-sheen: linear-gradient(transparent, transparent); }
+
+.glass-panel-probe,
+.glass-refraction {
+  display: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@property --ap-menu-thickness {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+/* The neck starts flush with the trigger. Only the moving end overlaps the plate. */
+.glass-menu-bridge { display: none; }
+@media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="menus"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion], [data-resource-mode="economy"]) .glass-menu-bridge {
+    display: block;
+    position: fixed;
+    z-index: 1001;
+    pointer-events: none;
+    user-select: none;
+    opacity: 0;
+    background: linear-gradient(90deg, var(--ap-rim), transparent 34% 66%, var(--ap-rim)),
+      color-mix(in srgb, var(--color-bg-elevated) 80%, transparent);
+    clip-path: shape(from 0 0, hline to 100%, curve to 100% 100% with 75% 14% / 75% 86%,
+      hline to 0, curve to 0 0 with 25% 86% / 25% 14%, close);
+  }
+}
+
+@property --ap-press-depth {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --ap-scroll-bend {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="menus"] .glass-lens-menu,
+  html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header {
+    --ap-optical-blur: calc(var(--ap-blur) * .55);
+    --ap-lens-rim: color-mix(in srgb, white calc(10% + var(--ap-highlight) * .62), transparent);
+    --ap-lens-edge: color-mix(in srgb, var(--color-text-primary) calc(9% + var(--ap-highlight) * .28), transparent);
+    border: 1px solid var(--ap-lens-edge);
+    box-shadow: inset 0 1px 1px var(--ap-lens-rim), inset 0 -3px 6px rgb(0 0 0 / 15%),
+      0 7px 22px rgba(0,0,0,var(--ap-lens-shadow-depth, var(--ap-depth)));
+  }
+
+  html[data-material="lens"][data-glass-scopes~="menus"] .glass-lens-menu {
+    --ap-menu-thickness: 1;
+    --ap-optical-blur: calc(var(--ap-blur) * (.25 + .30 * var(--ap-menu-thickness)));
+    --ap-menu-opacity: max(64%, calc(max(70%, var(--ap-opacity)) - (1 - var(--ap-menu-thickness)) * 12%));
+    --ap-lens-rim: color-mix(in srgb, white calc(10% + var(--ap-highlight) * (.78 - .16 * var(--ap-menu-thickness))), transparent);
+    --ap-lens-shadow-depth: calc(var(--ap-depth) * (.65 + .35 * var(--ap-menu-thickness)));
+    --ap-lens-fill: color-mix(in srgb, var(--color-accent-primary) var(--ap-tint), var(--color-bg-elevated));
+    border-radius: 18px;
+    background: var(--ap-glint), linear-gradient(152deg, rgb(255 255 255 / 8%), transparent 48%),
+      color-mix(in srgb, var(--ap-lens-fill) var(--ap-menu-opacity), transparent);
+    backdrop-filter: blur(var(--ap-blur)) saturate(1.15);
+  }
+
+  html[data-material="lens"] .glass-lens-menu[data-glass-reveal] { animation: none; }
+  .glass-lens-menu[inert] { pointer-events: none; }
+
+  html[data-material="lens"][data-glass-scopes~="menus"] .query-history-menu {
+    padding: 6px;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="menus"] .query-history-menu :is(.query-history-heading, .query-history-option svg) {
+    color: var(--color-text-secondary);
+  }
+
+  html[data-material="lens"][data-glass-scopes~="menus"] .query-history-menu .query-history-option {
+    border-radius: 10px;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="header"] .page-header,
+  html[data-material="lens"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .titlebar {
+    --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(75%, var(--ap-opacity)), transparent);
+  }
+
+  /* The search toolbar floats above its scrollport, which keeps its resting inset. */
+  html[data-material="lens"][data-glass-scopes~="header"] .search-page {
+    --ap-search-toolbar-height: 56px;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header {
+    --ap-lens-fill: color-mix(in srgb, var(--color-accent-primary) var(--ap-tint), var(--color-bg-secondary));
+    height: auto;
+    min-height: var(--ap-search-toolbar-height);
+    margin: 10px 14px 0;
+    padding: 10px 16px;
+    border-radius: 20px;
+    background: var(--ap-glint), linear-gradient(156deg, rgb(255 255 255 / 9%), transparent 65%),
+      color-mix(in srgb, var(--ap-lens-fill) max(66%, var(--ap-opacity)), transparent);
+    z-index: 1;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header::before {
+    content: none;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header .tab-btn {
+    border-radius: var(--radius-full);
+  }
+
+  html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header + .page-content {
+    margin-block-start: calc(-1 * var(--ap-search-toolbar-height));
+    padding-block-start: calc(var(--search-content-pad-start, 1.25rem) + var(--ap-search-toolbar-height));
+    scroll-padding-block-start: var(--ap-search-toolbar-height);
+    mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 18%) 22px, black var(--ap-search-toolbar-height));
+  }
+
+  html[data-material="lens"] .ap-preview-surface,
+  html[data-material="lens"][data-glass-scopes~="player"] .pc {
+    position: relative;
+    border: 1px solid color-mix(in srgb, var(--ap-rim) 65%, transparent);
+    box-shadow: inset 0 1px 1px var(--ap-rim), 0 5px 16px rgba(0,0,0,var(--ap-depth));
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc {
+    --ap-player-tint: color-mix(in srgb, #10141c max(67%, var(--ap-opacity)), transparent);
+    --ap-player-accent: color-mix(in srgb, var(--color-accent-primary) 40%, white);
+    border-radius: 16px;
+    background: var(--ap-glint), var(--ap-sheen), var(--ap-player-tint);
+    flex-shrink: 0;
+
+    /* A broad shadow separates pale glass from a bright shot. On dark
+       footage keep the contact shadow short and pick out the top edge. */
+    &[data-lens-video-tone="light"] {
+      box-shadow: inset 0 1px 1px rgb(255 255 255 / calc(var(--ap-highlight) * .46)),
+        0 1px 3px rgb(0 6 24 / var(--ap-depth)), 0 7px 18px rgb(0 6 24 / calc(var(--ap-depth) * 1.35));
+    }
+    &[data-lens-video-tone="dark"] {
+      box-shadow: inset 0 1px 1px rgb(255 255 255 / calc(var(--ap-highlight) * .87)),
+        0 1px 3px rgb(0 6 24 / calc(var(--ap-depth) * .6)), 0 3px 9px rgb(0 6 24 / var(--ap-depth));
+    }
+  }
+
+  /* Keep the browser's subtitle area clear when a video has a text track. */
+  html[data-material="lens"][data-glass-scopes~="player"] :is(
+    .player-stage > .player-video:not(:has(track)) + .pc,
+    .room-player-stage:has(> .room-player-video:not(.room-player-video-hidden, :has(track))) + .pc
+  ) {
+    margin: -58px 10px 8px;
+    z-index: 1;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc > :is(.pc-btn, .pc-time),
+  html[data-material="lens"][data-glass-scopes~="player"] .pc-rate-wrap > .pc-btn {
+    color: #f3f5f7;
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc .pc-btn:is(:hover, .active) {
+    color: var(--ap-player-accent);
+    background: rgb(255 255 255 / 13%);
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc:has(.pc-btn:active, .pc-bar:not(.pc-bar-static):active, .pc-vol:active) {
+    box-shadow: inset 0 1px 2px rgb(255 255 255 / 54%), inset 0 0 18px rgb(255 255 255 / 15%),
+      0 5px 16px rgba(0,0,0,var(--ap-depth));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-material="lens"][data-glass-scopes~="player"][data-glass-motion="on"]:not([data-reduce-motion]) .pc {
+      transition: box-shadow 140ms ease-out;
+    }
+
+    html[data-material="lens"][data-glass-scopes~="player"][data-glass-motion="on"]:not([data-reduce-motion]) .pc .pc-btn {
+      transition: color var(--transition-fast), background var(--transition-fast), scale 140ms ease-out;
+    }
+
+    html[data-material="lens"][data-glass-scopes~="player"][data-glass-motion="on"]:not([data-reduce-motion]) .pc .pc-btn:active {
+      scale: .94;
+    }
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc .pc-fill,
+  html[data-material="lens"][data-glass-scopes~="player"] .pc .pc-fill::after {
+    background: var(--ap-player-accent);
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc :is(.pc-bar, .pc-buffer) {
+    background: rgb(255 255 255 / 35%);
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc .pc-vol {
+    --color-accent-primary: var(--ap-player-accent);
+    --color-border-default: rgb(255 255 255 / 27%);
+  }
+
+  html[data-material="lens"][data-glass-scopes~="player"] .pc :is(.pc-btn, .pc-bar, .pc-vol):focus-visible {
+    clip-path: none;
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  @supports (backdrop-filter: url("#havvn-lens")) {
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="panels"]:not([data-acrylic="active"][data-app-background="none"])
+      :is(.download-item, .stg-card, .stg-glass, .toggle-slider, .glass-notice, .event-center-panel, .room-glass-panel, .media-library-tools, .media-play:enabled) > :is(.glass-panel-probe, .glass-refraction) {
+      display: block;
+    }
+
+    html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="player"] .pc,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="menus"] .glass-lens-menu,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="sidebar"]:not([data-acrylic="active"][data-app-background="none"]) .sidebar,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] :is(.page-header, .download-views-toolbar),
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .titlebar {
+      --ap-refraction: initial;
+      backdrop-filter: blur(var(--ap-optical-blur, var(--ap-blur))) saturate(1.15) var(--ap-refraction, saturate(1));
+    }
+
+    html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-card > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="player"] .pc > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="menus"] .glass-lens-menu > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="sidebar"]:not([data-acrylic="active"][data-app-background="none"]) .sidebar > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] :is(.page-header, .download-views-toolbar) > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .titlebar > .glass-refraction {
+      display: block;
+    }
+  }
+}
+
 html[data-material]:is([data-acrylic="active"], :not([data-app-background="none"]), :not([data-material="solid"])) .app-container { background: transparent; }
 html[data-material]:is([data-acrylic="active"], :not([data-app-background="none"]), :not([data-material="solid"])) :is(.stg-page,.search-page,.downloads-page,.rooms-page) { background: transparent; }
 html[data-acrylic="active"] .popout-root { background: var(--ap-panel-bg) !important; }
+
+.glass-menu-ink { display: contents; }
+
+/* The glass moves underneath the button label. Keep the native button as
+   the stable target for clicks, keyboard focus and anchored menu geometry. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion])
+    [data-lens-tone] button:is(.btn, .pc-btn, .tab-btn, .custom-select-trigger, .um-x) {
+    /* Restoring paint from the pseudo-element must be instantaneous. */
+    transition-property: color, filter, box-shadow;
+  }
+}
+
+/* Clip only the travelling light, leaving the surface shadow intact. */
+.glass-refraction:has(> .glass-press-light) { overflow: clip; }
+.glass-press-light {
+  position: absolute;
+  width: 260px;
+  height: 128px;
+  translate: -50% -50%;
+  pointer-events: none;
+  background: radial-gradient(ellipse closest-side, rgb(255 255 255 / calc(var(--ap-highlight) * .10)),
+    color-mix(in srgb, var(--color-accent-primary) calc(var(--ap-highlight) * .22), transparent) 42%,
+    rgb(255 255 255 / calc(var(--ap-highlight) * .19)) 54%, transparent);
+}
+
+button[data-lens-button] {
+  position: relative;
+  isolation: isolate;
+  overflow: visible !important;
+  clip-path: none !important;
+  transform: none !important;
+  scale: none !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+button[data-lens-button]::before {
+  content: '';
+  position: absolute;
+  inset: var(--ap-button-inset);
+  z-index: -1;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: inherit;
+  border-color: var(--ap-button-edge);
+  border-radius: inherit;
+  background: var(--ap-button-face);
+  transform-origin: center;
+  box-shadow: inset 0 1px 3px rgb(3 12 27 / 16%),
+    inset 0 -1px 2px rgb(255 255 255 / calc(var(--ap-highlight) * .38));
+}
+
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  /* The ink and the plate are siblings, so the ink blends with the rendered tone. */
+  html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] {
+    --ap-tone-density: max(72%, var(--ap-menu-opacity, var(--ap-opacity, 84%)));
+    --ap-glint: radial-gradient(ellipse 230px 90px at var(--ap-x, 18%) var(--ap-y, 0%), rgb(255 255 255 / calc(var(--ap-highlight) * .14)), transparent);
+    --ap-sheen: linear-gradient(158deg, rgb(255 255 255 / calc(var(--ap-highlight) * .075)), transparent 46%, rgb(255 255 255 / calc(var(--ap-highlight) * .03)));
+    --ap-tone-layer: 1;
+    --ap-tone-sheen: var(--ap-glint), var(--ap-sheen);
+    background: transparent !important;
+    backdrop-filter: none !important;
+    z-index: auto !important;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .titlebar[data-lens-tone] { --ap-tone-layer: var(--z-sticky); }
+
+  html[data-material="lens"][data-glass-scopes~="panels"] {
+    /* Avoid dimming the wallpaper twice beneath the reading surface. */
+    &[data-glass-quality="full"][data-app-background]:not([data-app-background="none"])
+      :is(.main-content, .popout-root):is(.stg-main, :has(.stg-page, .downloads-page, .stg-card, .event-center, .watch-history-page)) {
+      --ap-panel-bg: color-mix(in srgb, var(--color-bg-primary) 36%, transparent);
+    }
+
+    & .downloads-page > .page-content { background: transparent; }
+
+    /* Only the current section and pending save bar need an optical layer. */
+    & .stg-nav {
+      background: color-mix(in srgb, var(--color-bg-secondary) 74%, transparent);
+      border-color: color-mix(in srgb, var(--color-text-primary) 13%, transparent);
+    }
+
+    & .stg-head {
+      background: linear-gradient(110deg, color-mix(in srgb, var(--color-bg-primary) 84%, transparent),
+        color-mix(in srgb, var(--color-bg-primary) 65%, transparent));
+      box-shadow: inset 0 1px var(--ap-rim);
+    }
+
+    & :is(.stg-head-sub, .stg-nav-grp-h) { color: var(--color-text-secondary); }
+    & .stg-nav-search input {
+      background: color-mix(in srgb, var(--color-bg-primary) 66%, transparent);
+      border-radius: var(--ap-radius-inputs, 18px);
+    }
+    & :is(.stg-nav-item, .stg-nav-result) {
+      clip-path: none;
+      border-radius: var(--ap-radius-buttons, 16px);
+    }
+    & :is(.stg-glass, .stg-nav-item.on) {
+      position: relative;
+      isolation: isolate;
+      border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+      box-shadow: inset 0 1px var(--ap-rim), 0 4px 12px rgb(0 6 24 / 12%);
+    }
+    & .stg-nav-item.on {
+      padding: 7px 9px;
+      background: color-mix(in srgb, var(--color-accent-primary) 20%, var(--color-bg-secondary));
+      border-color: color-mix(in srgb, var(--color-accent-primary) 44%, transparent);
+    }
+    & .stg-nav-selection > .glass-refraction {
+      --ap-fixed-glass-color: color-mix(in srgb, var(--color-accent-primary) 30%, var(--color-bg-secondary));
+    }
+    & .stg-save {
+      margin: 0 clamp(8px, 3cqi, 24px) 12px;
+      padding: 12px 16px;
+      border-radius: var(--ap-radius-cards, 20px);
+      background: color-mix(in srgb, var(--color-bg-secondary) 90%, transparent);
+    }
+    &[data-glass-quality="full"] .stg-save.stg-glass[data-lens-tone] {
+      z-index: 10 !important;
+      --ap-tone-density: max(75%, var(--ap-opacity));
+    }
+
+    & .downloads-scroll {
+      border-color: transparent;
+      border-radius: 0;
+    }
+
+    /* Padding is part of the virtualizer's measured row, including after expansion. */
+    & .downloads-vrow { padding: 3px 4px; }
+
+    & :is(.stg-card, .download-item) {
+      position: relative;
+      border: 1px solid color-mix(in srgb, var(--color-text-primary) 14%, transparent);
+      border-radius: var(--ap-radius-cards, 16px);
+      background: color-mix(in srgb, var(--color-bg-secondary) max(80%, var(--ap-opacity)), transparent);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+    }
+
+    & .stg-card {
+      border-radius: var(--ap-radius-cards, 20px);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 6px 16px rgb(0 0 0 / 8%);
+    }
+
+    /* A single rim on the outer curve. An inset plate with the same radius
+       as the bordered card leaves two non-concentric arcs at each corner. */
+    &[data-glass-quality="full"] .stg-card[data-lens-tone] {
+      border-color: transparent;
+      box-shadow: 0 6px 16px rgb(0 0 0 / 8%);
+      & > .glass-refraction { inset: -1px; }
+      & > .stg-card-h {
+        --heading-radius: max(0px, calc(var(--ap-radius-cards, 20px) - 1px));
+        border-radius: var(--heading-radius) var(--heading-radius) 0 0;
+        background: linear-gradient(color-mix(in srgb, var(--color-text-primary) 3%, transparent), transparent);
+      }
+    }
+
+    & .stg-card-h {
+      border-radius: inherit;
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+      background: color-mix(in srgb, var(--color-text-primary) 3%, transparent);
+    }
+
+    & .stg-card :is(.stg-row-desc, .stg-card-ht p) {
+      color: var(--color-text-secondary);
+    }
+
+    & .stg-row:not(.stg-row--stack):has(> .stg-row-ctl > .toggle-container:only-child > .toggle-switch:only-child) {
+      flex-direction: row;
+      align-items: center;
+      gap: var(--space-4);
+      overflow-wrap: anywhere;
+
+      & > .stg-row-ctl { min-width: 0; }
+    }
+
+    & .stg-card :is(.custom-select-trigger, .stg-text, .number-input) {
+      border-radius: var(--ap-radius-inputs, 11px);
+      clip-path: none;
+    }
+
+    & .stg-card .btn, & .download-item .btn {
+      border-radius: var(--ap-radius-buttons, 11px);
+      clip-path: none;
+    }
+
+    & .download-item::before {
+      top: 16px;
+      bottom: 16px;
+      left: 3px;
+      width: 3px;
+      border-radius: 3px;
+    }
+
+    & .download-item :is(.trow-tile, .download-type-icon) {
+      border-radius: var(--ap-radius-buttons, 12px);
+      clip-path: none;
+    }
+
+    & .download-item:is(:hover, :focus-within) {
+      border-color: color-mix(in srgb, var(--color-text-primary) 34%, transparent);
+      box-shadow: inset 0 1px 0 var(--ap-rim);
+    }
+
+    & .download-item.selected {
+      border-color: var(--color-accent-primary);
+      box-shadow: inset 0 0 0 1px var(--color-accent-primary);
+    }
+
+    & .download-item.selected > .glass-refraction {
+      --ap-fixed-glass-color: color-mix(in srgb, var(--color-accent-primary) 12%, var(--color-bg-secondary));
+    }
+
+    /* Each checked row keeps its own marker, even in a multi-selection.
+       Animate the existing stripe and checkbox, never the virtualized row. */
+    &[data-glass-quality="full"]:not([data-resource-mode="economy"]) {
+      & .download-item.selected::before { scale: 1.35 1; }
+      & .download-item.selected > .download-checkbox { scale: 1.1; }
+      @media (prefers-reduced-motion: no-preference) {
+        &[data-glass-motion="on"]:not([data-reduce-motion]) .download-item::before {
+          transition: scale 235ms cubic-bezier(.22, 1.65, .35, 1);
+        }
+        &[data-glass-motion="on"]:not([data-reduce-motion]) .download-item > .download-checkbox {
+          transition: opacity var(--transition-fast), scale 210ms cubic-bezier(.22, 1.65, .35, 1);
+          &:active { scale: .86; }
+        }
+      }
+    }
+
+    /* Use the palette for dense text, status indicators and form controls.
+       Keep the optical plate below them without clipping menus or focus rings. */
+    &[data-glass-quality="full"] :is(.stg-card, .stg-glass, .download-item, .event-center-panel, .room-glass-panel, .media-library-tools)[data-lens-tone] {
+      z-index: 0 !important;
+      --ap-tone-layer: -1;
+      --ap-tone-density: max(57%, calc(var(--ap-opacity) * 1.12 - 12%));
+      --ap-optical-blur: calc(var(--ap-blur) * .34);
+    }
+
+    /* A notice can contain status icons, error details and recovery actions.
+       Keep their theme colours, and scroll only the content inside the rim. */
+    & .glass-notice {
+      border-radius: var(--ap-radius-cards, 18px);
+      border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent) !important;
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 6px 18px rgb(0 6 24 / 16%);
+    }
+
+    & .glass-notice:not(.download-undo-notice) {
+      position: relative;
+      isolation: isolate;
+    }
+
+    &:has(.download-undo-notice) [data-rht-toaster=""] {
+      bottom: calc(50px + var(--download-undo-height, 0px)) !important;
+    }
+
+    & .toast.glass-notice {
+      min-width: min(320px, 100%);
+      & .toast-message { min-width: 0; }
+      & .toast-icon, & .toast-close { border-radius: 50%; }
+      & .toast-icon {
+        width: 30px;
+        height: 30px;
+        background: color-mix(in srgb, currentColor 14%, transparent);
+      }
+    }
+
+    &[data-glass-quality="full"] .glass-notice[data-lens-tone] {
+      --ap-tone-layer: -1;
+      --ap-tone-density: max(78%, var(--ap-opacity));
+      --ap-optical-blur: max(5px, var(--ap-blur));
+    }
+
+    &[data-glass-quality="full"] .download-undo-notice[data-lens-tone] {
+      z-index: 900 !important;
+      padding: 0;
+      overflow: clip;
+      & .download-undo-content {
+        max-height: calc(min(55vh, 520px) - 2px);
+        padding: 16px;
+        overflow: auto;
+        overscroll-behavior: contain;
+      }
+    }
+
+    & :is(.stg-card, .stg-glass, .download-item, .glass-notice, .event-center-panel, .room-glass-panel, .media-library-tools) > .glass-refraction {
+      --ap-fixed-glass-color: var(--color-bg-secondary);
+      box-shadow: inset 1px 3px 4px rgb(255 255 255 / calc(var(--ap-highlight) * .22)),
+        inset -1px -3px 5px rgb(0 6 24 / calc(var(--ap-highlight) * .19)), 0 4px 12px rgb(0 6 24 / 12%);
+    }
+
+    & .download-item > .glass-refraction {
+      --ap-tone-density: max(70%, var(--ap-opacity));
+      --ap-tone-sheen: linear-gradient(160deg, rgb(255 255 255 / calc(var(--ap-highlight) * .045)), transparent 54%);
+      box-shadow: inset 0 1px 2px rgb(255 255 255 / calc(var(--ap-highlight) * .12)), 0 2px 6px #0000000d;
+      &::before { opacity: calc(var(--ap-highlight) * .38); }
+    }
+
+    /* Put the optics on the small control over the artwork. The grid doesn't
+       need a separate backdrop texture for every full-size cover. */
+    &[data-glass-quality="full"] .media-play[data-lens-tone] {
+      --ap-tone-layer: -1;
+      --ap-tone-density: 55%;
+      --ap-fixed-glass-color: #091626;
+      --ap-optical-blur: min(2px, var(--ap-blur));
+      z-index: 0 !important;
+    }
+
+    &[data-glass-quality="full"] .watch-history-page[data-scrolling] .media-play {
+      background: #0a162bbd !important;
+      & > :is(.glass-panel-probe, .glass-refraction) { display: none !important; }
+    }
+
+    /* Skip plates on rows that are passing through the viewport or being
+       replaced during a burst of status changes. */
+    &[data-glass-quality="full"] .downloads-scroll:is([data-scrolling], [data-filtering]) .download-item {
+      --ap-scroll-color: var(--color-bg-secondary);
+      &.selected { --ap-scroll-color: color-mix(in srgb, var(--color-accent-primary) 12%, var(--color-bg-secondary)); }
+      background: color-mix(in srgb, var(--ap-scroll-color) max(65%, var(--ap-opacity)), transparent);
+      & :is(.glass-panel-probe, .glass-panel-rim) { display: none; }
+      & > .glass-refraction {
+        backdrop-filter: none;
+      }
+    }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page:has(.downloads-scroll[data-scrolling])
+    :is(.page-header, .download-views-toolbar)[data-lens-tone] > .glass-refraction {
+    backdrop-filter: none;
+    background: var(--ap-tone-sheen), color-mix(in srgb, var(--color-bg-secondary) var(--ap-tone-density), transparent);
+    & > .glass-panel-rim { display: none; }
+  }
+
+  /* A blur on the backdrop itself would cut the dialog off from the scene. */
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-backdrop:has(> .um-card[data-lens-tone]) {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-backdrop:has(> .um-card[data-lens-tone])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: rgb(5 9 18 / 32%);
+    backdrop-filter: blur(2px);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-card[data-lens-tone] {
+    /* Keep semantic form colours in the selected palette. The negative layer
+       stays inside this flex item, behind even unpositioned form controls. */
+    z-index: 0 !important;
+    --ap-tone-layer: -1;
+    --ap-optical-blur: max(2px, calc(var(--ap-blur) * .8));
+    --ap-tone-density: max(81%, var(--ap-opacity));
+    border-radius: var(--ap-radius-panels, 24px);
+    border-color: transparent;
+    box-shadow: 0 18px 48px rgb(0 0 0 / calc(.12 + var(--ap-depth)));
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card > .glass-refraction {
+    --ap-fixed-glass-color: var(--color-bg-elevated);
+    /* The dialog clips at its padding edge. Keep its continuous outline
+       and the directional highlight on this same inner curve. */
+    border-radius: max(0px, calc(var(--ap-radius-panels, 24px) - 1px));
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 19%),
+      inset 0 1px 1px rgb(255 255 255 / 22%), inset 0 -3px 6px rgb(0 0 0 / 10%);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone]::before { content: none; }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .um-head .um-title {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: max(16px, var(--font-size-lg));
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .um-head .um-x {
+    border-radius: var(--ap-radius-buttons, 50%);
+    clip-path: none;
+    color: var(--color-text-secondary);
+    background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+    border-color: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .um-head .um-x:hover:enabled {
+    color: var(--color-text-primary);
+    background: color-mix(in srgb, var(--color-text-primary) 14%, transparent);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .um-foot > .btn,
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] :is(.add-downloads-files, .tfs-body) .btn {
+    border-radius: var(--ap-radius-buttons, 14px);
+    clip-path: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .um-body :is(.input, .custom-select-trigger),
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .tfs-body :is(.search-box, .download-defaults-preview, .file-item) {
+    border-radius: var(--ap-radius-inputs, 12px);
+    clip-path: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .um-body .input::placeholder {
+    color: var(--color-text-secondary);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] .add-downloads textarea:focus-visible {
+    outline-offset: -2px;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] > .tfs-body .file-icon {
+    border-radius: var(--ap-radius-buttons, 9px);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone] .add-downloads-list {
+    border-radius: var(--ap-radius-inputs, 12px);
+    background: color-mix(in srgb, var(--color-bg-primary) 40%, transparent);
+  }
+
+  /* The dialog owns the refraction. Its virtual rows only paint colour and edges. */
+  html[data-material="lens"][data-glass-scopes~="dialogs"] .um-card:is(.tcm-modal,
+    :has(> .tfs-body, > .um-body > :is(.add-downloads, .add-download-link, .tfs-folders))) {
+    --transfer-recess: color-mix(in srgb, var(--color-bg-primary) 58%, transparent);
+    --transfer-line: color-mix(in srgb, var(--color-text-primary) 13%, transparent);
+    --transfer-edge: inset 0 1px 0 rgb(255 255 255 / calc(var(--ap-highlight) * .22));
+    --transfer-active: color-mix(in srgb, var(--color-accent-primary) 14%, transparent);
+    border-radius: var(--ap-radius-panels, 24px);
+
+    & :is(.um-head, .um-foot) {
+      border-color: var(--transfer-line);
+      background: color-mix(in srgb, var(--color-bg-secondary) 28%, transparent);
+    }
+    & .um-foot { box-shadow: var(--transfer-edge); }
+    & :is(.btn, .tfs-folder-option) { clip-path: none; border-radius: var(--ap-radius-buttons, 14px); }
+    & :is(.input, .tcm-input, .tcm-tracker-input, .tcm-file-search, .search-box, .custom-select-trigger, .tcm-seed-call select) {
+      background: var(--transfer-recess);
+      border-radius: var(--ap-radius-inputs, 12px);
+      clip-path: none;
+      box-shadow: inset 0 1px 3px rgb(0 6 24 / 12%);
+    }
+    & :is(.add-downloads-list, .tcm-peers-table, .tcm-tracker-list, .tfs-folders) {
+      border-radius: var(--ap-radius-cards, 16px);
+      border: 1px solid var(--transfer-line);
+      background: var(--transfer-recess);
+    }
+    & :is(.add-downloads-row, .tfs-folder-option) {
+      border-color: var(--transfer-line);
+      background: transparent;
+    }
+    & :is(.add-downloads-row:not([data-issue]), .tfs-folder-option):hover {
+      background: var(--transfer-active);
+    }
+    & .add-downloads-row:has(input:checked) { background-color: color-mix(in srgb, var(--color-accent-primary) 7%, transparent); }
+    & .add-downloads-row[data-issue] { background-color: color-mix(in srgb, var(--color-warning) 6%, transparent); }
+    & .add-downloads-row[data-issue="invalid"] { background-color: color-mix(in srgb, var(--color-error) 7%, transparent); }
+    & :is(.file-selector-stats, .tcm-transfer) {
+      background: linear-gradient(115deg, var(--transfer-active), transparent), var(--transfer-recess);
+      border-color: var(--transfer-line);
+      box-shadow: var(--transfer-edge);
+    }
+    & :is(.tcm-transfer, .tcm-info-box, .tcm-preview-box, .tcm-seed-call) { border-radius: var(--ap-radius-cards, 16px); }
+    & :is(.tfs-size-track, .tcm-transfer [role="progressbar"]) > span {
+      background: linear-gradient(90deg, var(--color-accent-primary), color-mix(in srgb, var(--color-accent-primary) 66%, white));
+      box-shadow: var(--transfer-edge);
+    }
+    & .file-item {
+      background: var(--transfer-recess);
+      border: 1px solid var(--transfer-line);
+      border-radius: var(--ap-radius-cards, 14px);
+      transition: none;
+    }
+    & .file-item.selected {
+      background: var(--transfer-active);
+      border-color: color-mix(in srgb, var(--color-accent-primary) 42%, transparent);
+      box-shadow: var(--transfer-edge);
+    }
+    & .file-item:hover {
+      transform: none;
+      box-shadow: var(--transfer-edge);
+      border-color: var(--color-accent-primary);
+    }
+    & :is(.file-item, .file-item.selected) .file-icon {
+      color: var(--color-text-primary);
+      border-radius: var(--ap-radius-buttons, 10px);
+      background: var(--transfer-recess);
+    }
+    & :is(.file-size, .tcm-file-size, .tcm-files-hint, .tcm-field-desc) { color: var(--color-text-secondary); }
+    & .tcm-tabs {
+      padding: 6px;
+      background: color-mix(in srgb, var(--color-bg-elevated) 94%, transparent);
+      border-color: var(--transfer-line);
+    }
+    & .tcm-tab { border-radius: var(--ap-radius-buttons, 12px); }
+    & .tcm-file-info > svg { color: var(--color-accent-primary); }
+    & .tcm-priority-btns {
+      background: var(--transfer-recess);
+      border: 1px solid var(--transfer-line);
+      border-radius: var(--ap-radius-buttons, 16px);
+      padding: 3px;
+      gap: 1px;
+    }
+    & .tcm-priority-btn { background: transparent; border-color: transparent; padding: 5px 8px; }
+    & .tcm-priority-btn:hover:enabled { background: var(--transfer-active); }
+    & .tcm-priority-btn.active {
+      color: var(--color-text-primary);
+      background: var(--transfer-active);
+      border-color: color-mix(in srgb, var(--color-accent-primary) 50%, transparent);
+      box-shadow: var(--transfer-edge);
+    }
+  }
+
+  html[data-material="lens"][data-glass-scopes~="dialogs"]:is([data-reduce-motion], [data-glass-motion="off"]) :is(.um-backdrop, .um-card) {
+    animation: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .sidebar[data-lens-tone] {
+    --ap-tone-layer: 0;
+    /* Keep semantic counters legible in the chosen app palette over any wallpaper. */
+    --ap-fixed-glass-color: var(--color-bg-secondary);
+    z-index: var(--z-dropdown) !important;
+    box-shadow: inset -1px 0 var(--ap-rim);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .sidebar[data-lens-tone] > :is(.sidebar-header, .sidebar-nav, .sidebar-footer) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* The selected button is the anchor. The plate never participates in flex
+     or grid sizing, and travels below the ink and the keyboard focus ring. */
+  @supports (anchor-scope: --ap-selected) {
+    html[data-material="lens"][data-glass-quality="full"]:not([data-resource-mode="economy"]) {
+      /* A single panel follows the active category across the nested groups.
+         Keep the scrolling list as the coordinate system in both layouts. */
+      &[data-glass-scopes~="panels"] .stg-nav-list {
+        position: relative;
+        isolation: isolate;
+        scroll-padding: 6px 12px;
+        anchor-scope: --ap-category;
+        & .stg-nav-item.on {
+          anchor-name: --ap-category;
+          background: transparent;
+          border-color: transparent;
+          &:not(:focus-visible) { box-shadow: none; }
+        }
+        &:has(.stg-nav-item.on) > .stg-nav-selection {
+          display: block;
+          position: absolute;
+          position-anchor: --ap-category;
+          top: anchor(top);
+          left: anchor(left);
+          width: anchor-size(width);
+          height: anchor-size(height);
+          z-index: -1 !important;
+          pointer-events: none;
+          border-radius: var(--ap-radius-buttons, 16px);
+          border-color: color-mix(in srgb, var(--color-accent-primary) 44%, transparent);
+          background: color-mix(in srgb, var(--color-accent-primary) 20%, var(--color-bg-secondary));
+        }
+        /* Reserve the active dot so the next tab doesn't move under a click. */
+        @media (max-width: 768px) {
+          & .stg-nav-item:not(.on)::after { content: ''; width: 5px; flex: none; }
+        }
+      }
+
+      &[data-glass-scopes~="sidebar"] .sidebar :is(.pillar-switch, .sidebar-filters, .sidebar-utils, .nav-section),
+      &[data-glass-scopes~="panels"] :is(.tabs-list, .watch-history-tabs, .rss-tabs, .create-torrent-page .options-tabs, .event-center-filters),
+      &[data-glass-scopes~="dialogs"] :is(.tcm-tabs, .ted-tabs, .ted-preview-tabs, .command-palette-results) {
+        anchor-scope: --ap-selected;
+        isolation: isolate;
+        &:not(.tcm-tabs) { position: relative; }
+        &.pillar-switch { z-index: 1; }
+        /* These rows always have equal heights. Keep their movement entirely
+           independent of measuring the new downloads list during React commit. */
+        &.sidebar-filters {
+          display: grid;
+          grid-auto-rows: 1fr;
+          & > button.active ~ .lens-selection {
+            position-anchor: auto;
+            inset: 0 0 auto;
+            width: auto;
+            height: calc(100% / var(--ap-filter-count));
+            translate: 0 calc(100% * var(--ap-filter-index));
+          }
+        }
+
+        & > button, & > button .nav-subitem-badge { transition: none; }
+        & > button { border-radius: 12px; }
+        & > .pillar-btn:not(:hover) { background: transparent; border-color: transparent; }
+        & > :is(button.active, button.on, .command-palette-result[aria-selected="true"]) {
+          anchor-name: --ap-selected;
+          background: transparent;
+          border-color: transparent;
+          &:not(:focus-visible) { box-shadow: none; }
+          &:is(.rss-tab, .tcm-tab, .tab-btn, [role="tab"]:not(.pillar-btn)) { color: var(--color-text-primary); }
+        }
+        & > :is(button.active, button.on, .command-palette-result[aria-selected="true"]) ~ .lens-selection {
+          display: block;
+          position: absolute;
+          position-anchor: --ap-selected;
+          left: anchor(left);
+          top: anchor(top);
+          width: anchor-size(width);
+          height: anchor-size(height);
+          z-index: -1 !important;
+          pointer-events: none;
+          border-radius: 12px;
+          --ap-tone-density: 6%;
+          --ap-fixed-glass-color: var(--color-accent-primary);
+          --ap-tone-sheen: none;
+          --ap-optical-blur: 0px;
+          &::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            border-radius: inherit;
+            border: 1px solid color-mix(in srgb, var(--color-accent-primary) 44%, var(--ap-rim));
+            background: radial-gradient(ellipse 75% 52% at 25% 0%, rgb(255 255 255 / calc(var(--ap-highlight) * .32)), transparent),
+              radial-gradient(ellipse 48% 34% at 78% 104%, rgb(255 255 255 / calc(var(--ap-highlight) * .25)), transparent),
+              color-mix(in srgb, var(--color-accent-primary) 17%, transparent);
+            box-shadow: inset 0 1px 1px var(--ap-rim), inset 0 -1px 2px #ffffff38, 0 2px 5px #06112919;
+          }
+        }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        &[data-glass-motion="on"]:not([data-reduce-motion]) .lens-selection {
+          --ap-travel: 1;
+          &[data-travelling] > :is(.glass-panel-probe, .glass-refraction) { display: block; }
+        }
+        &[data-glass-motion="on"][data-glass-scopes~="sidebar"]:not([data-reduce-motion]) .sidebar-filters > .lens-selection {
+          transition: translate 210ms cubic-bezier(.28, .72, .24, 1);
+        }
+      }
+    }
+  }
+
+  /* Only the new heading and its first glass surface settle in. Never
+     snapshot the outgoing page or transform a scroll/focus container. */
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion], [data-resource-mode="economy"]) {
+      --ap-section-duration: 215ms;
+      &[data-glass-scopes~="header"] .main-content .page-header h1,
+      &[data-glass-scopes~="panels"] .main-content :is(.stg-head, .rooms-header, .event-center-head, .watch-history-header, .swarm-title, .rss-title-row) h1 {
+        animation: ap-section-title var(--ap-section-duration) cubic-bezier(.2,.7,.25,1);
+      }
+      & .main-content :is(.rooms-header, .event-center-tools, .media-library-tools, .page-header, .stg-col > .stg-card:first-child)[data-lens-tone] > .glass-refraction {
+        animation: ap-section-glass var(--ap-section-duration) cubic-bezier(.2,.7,.25,1);
+      }
+    }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] [data-lens-tone]:not([popover]) > .glass-refraction {
+    visibility: visible;
+    z-index: var(--ap-tone-layer);
+    background: var(--ap-tone-sheen);
+    backdrop-filter: blur(var(--ap-optical-blur, var(--ap-blur))) saturate(1.15) var(--ap-refraction);
+  }
+
+  /* The built-in ribbons are already soft. Preserve the bright seams and
+     honour stronger blur preferences without blurring the default twice. */
+  html[data-material="lens"][data-glass-quality="full"][data-app-background="living"]
+    [data-lens-tone] > .glass-refraction[data-panel-glass] {
+    backdrop-filter: blur(max(0px, calc(var(--ap-blur) - 4px))) var(--ap-refraction);
+  }
+  html[data-material="lens"][data-glass-quality="full"]
+    :is(.downloads-page > .page-header, .download-views-toolbar, .titlebar) > .glass-refraction[data-panel-glass] {
+    --ap-fixed-glass-color: color-mix(in srgb, var(--color-bg-secondary) 42%, #121925);
+    --ap-tone-density: max(64%, var(--ap-opacity));
+  }
+  html[data-material="lens"][data-glass-quality="full"][data-theme="light"]
+    :is(.downloads-page > .page-header, .download-views-toolbar, .titlebar) > .glass-refraction[data-panel-glass] {
+    --ap-fixed-glass-color: color-mix(in srgb, var(--color-bg-secondary) 42%, #f0f3f8);
+  }
+
+  /* The panel follows the theme while the untinted bevel transmits more light. */
+  html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] > .glass-refraction[data-panel-glass] {
+    --pane-color: color-mix(in srgb, var(--ap-fixed-glass-color, var(--color-bg-secondary)) var(--ap-tone-density), transparent);
+    --pane-shoulder: min(14px, 30%);
+    /* Local edge response for repeated panels. For a backdrop channel C,
+       white adds H(1-C) and shadow subtracts D*C. Weights below 100%
+       leave the rest transparent. Reuse the tint gradient so rows don't
+       need a second filter or an extra background layer. */
+    --pane-lip: color-mix(in srgb, white calc(var(--ap-highlight) * .22), black calc(var(--ap-depth) * 100%));
+    background: var(--ap-tone-sheen), linear-gradient(to bottom,
+      color-mix(in srgb, var(--pane-color) 12%, var(--pane-lip)), var(--pane-color) var(--pane-shoulder),
+      var(--pane-color) calc(100% - var(--pane-shoulder)), var(--pane-lip));
+
+    & > .glass-panel-rim {
+      position: absolute;
+      inset: auto var(--ap-radius-cards, 20px) 0;
+      height: 5px;
+      mask: linear-gradient(transparent, black 85%),
+        linear-gradient(to right, transparent, black 30px, black calc(100% - 30px), transparent);
+      mask-composite: intersect;
+    }
+  }
+
+  /* Opposing reflections fade along the sides and follow the actual corner radius. */
+  html[data-material="lens"][data-glass-quality="full"] :is(.stg-card, .stg-glass, .download-item, .glass-notice, .event-center-panel, .room-glass-panel, .media-library-tools, .media-play, .toggle-slider, .ap-preview-surface, .um-card, .downloads-page > .page-header, .download-views-toolbar)[data-lens-tone] > .glass-refraction::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(ellipse 104px 62px at var(--ap-x, 12%) var(--ap-y, 0%), white, transparent),
+      radial-gradient(ellipse 86px 38px at calc(100% - var(--ap-x, 12%)) calc(100% - var(--ap-y, 0%)), #effaffcc, transparent),
+      linear-gradient(136deg, white, #ffffff24 26%, transparent 48%, #ffffff15 73%, #ffffffdc);
+    opacity: calc(var(--ap-highlight) * .8);
+    mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+    mask-composite: exclude;
+  }
+
+  /* A broad shoulder and two narrow highlights leave the reading area clear. */
+  html[data-material="lens"][data-glass-quality="full"] :is(.glass-lens-menu, .pc)[data-lens-tone]:not([popover]) > .glass-refraction::before,
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone][popover]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    padding: 1px;
+    background: linear-gradient(132deg, white, #ffffff35 24%, transparent 46%, #ffffff12 60%, #ffffffed),
+      radial-gradient(ellipse 42% 60% at var(--ap-x, 30%) 0%, white, transparent);
+    mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+    mask-composite: exclude;
+    opacity: var(--ap-highlight);
+  }
+
+  /* The moving lights only reach the rounded lip. The centre of the plate
+     stays clear and the large backdrop does not need new gradients per frame. */
+  .glass-reflections {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--ap-highlight);
+    mask:
+      linear-gradient(black, #0009 20%, #0003 44%, transparent) top / 100% 11px no-repeat,
+      linear-gradient(to top, black, #0009 20%, #0003 44%, transparent) bottom / 100% 11px no-repeat,
+      linear-gradient(to right, black, transparent) left / 9px 100% no-repeat,
+      linear-gradient(to left, black, transparent) right / 9px 100% no-repeat;
+  }
+  .glass-reflections > span {
+    position: absolute;
+    inset: 0 auto auto 0;
+    translate: -50% -50%;
+    width: 244px;
+    height: 146px;
+    will-change: transform;
+    background: radial-gradient(ellipse closest-side, white 6%, #ffffffdb 23%, #fcffff50 58%, transparent);
+  }
+  .glass-reflections > span + span {
+    width: 188px;
+    height: 132px;
+    background: radial-gradient(ellipse closest-side, #eeffffed, #e6f4ff76 39%, transparent 92%);
+  }
+  /* The moving highlight blends with the actual pixels of the bottom bevel.
+     Its narrow colour bands disappear with the wallpaper or the pointer. */
+  .glass-prism { display: none; }
+  html[data-app-background]:not([data-app-background="none"]) .glass-prism {
+    display: block;
+    position: absolute;
+    inset: auto 0 0;
+    height: 4px;
+    overflow: clip;
+    pointer-events: none;
+    mask: linear-gradient(to right, transparent 12px, black 28px, black calc(100% - 28px), transparent calc(100% - 12px));
+    mix-blend-mode: hard-light;
+    opacity: var(--ap-highlight);
+  }
+  .glass-prism > span {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    translate: -50% 0;
+    width: 138px;
+    height: 4px;
+    background: linear-gradient(98deg, #8652ff, #238aff 26%, #32ffe0 43%, #fffbc9 53%, #ffad52 64%, #ff569a 80%, #936bff);
+    mask: radial-gradient(ellipse 50% 100% at 50% 100%, black 22%, #0009 52%, transparent);
+  }
+  html[data-app-background]:not([data-app-background="none"]) .glass-reflections > span + span {
+    background:
+      radial-gradient(ellipse 46% 50% at 43% 50%, #8befffaf, transparent),
+      radial-gradient(ellipse 39% 48% at 58% 50%, #ffd1dca3, transparent),
+      radial-gradient(ellipse closest-side, white, transparent);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] :is(
+    .titlebar-brand, .titlebar-actions > button, .titlebar-controls > button, .page-title, .page-title-block,
+    .search-header-actions > button, .page-actions > .btn, .page-header .dropdown-wrapper > .btn,
+    .pc-btn, .pc-time, .pc-bar, .pc-vol
+  ),
+  html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface[data-lens-tone] > :not(.glass-refraction),
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] > .glass-menu-ink {
+    position: relative;
+    z-index: calc(var(--ap-tone-layer) + 1);
+    mix-blend-mode: difference;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] :is(
+    .titlebar-brand, .titlebar-actions > button, .titlebar-controls > button, .page-title, .page-title-block,
+    .search-header-actions > button, .page-actions > .btn, .page-header .dropdown-wrapper > .btn,
+    .pc-btn, .pc-time
+  ),
+  html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface[data-lens-tone] > :not(.glass-refraction),
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] :is(.glass-menu-ink, .custom-select-list) {
+    --color-text-primary: white;
+    --color-text-secondary: white;
+    --color-text-tertiary: white;
+    --color-text-muted: #eee;
+    --color-bg-hover: rgb(255 255 255 / 12%);
+    color: white;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] {
+    margin: 10px 14px 0;
+    padding: 10px 14px;
+    border: 1px solid var(--ap-rim);
+    border-radius: 20px;
+    box-shadow: inset 0 1px 1px var(--ap-rim), 0 5px 16px rgba(0,0,0,var(--ap-depth));
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone]::before { content: none; }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions .btn {
+    border-radius: var(--ap-radius-buttons, 12px);
+    clip-path: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions .btn-secondary {
+    background: rgb(255 255 255 / 9%);
+    border-color: rgb(255 255 255 / 22%);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions .btn-secondary:is(:hover, [aria-expanded="true"]):not(:disabled) {
+    background: rgb(255 255 255 / 19%);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface[data-lens-tone] > .btn-primary,
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions > .btn-primary {
+    mix-blend-mode: normal;
+    color: var(--color-text-on-accent);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] {
+    padding: 6px 8px;
+    border: 1px solid color-mix(in srgb, var(--ap-rim) 62%, transparent);
+    border-radius: 14px;
+    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-rim) 55%, transparent);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page
+    :is(.page-header, .download-views-toolbar)[data-lens-tone] {
+    border-color: transparent;
+    box-shadow: 0 5px 16px rgba(0,0,0,var(--ap-depth));
+    & > .glass-refraction {
+      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 13%), inset 0 2px 6px rgb(255 255 255 / 8%);
+    }
+  }
+
+  @media (max-width: 720px) {
+    html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .download-list-controls {
+      column-gap: 4px;
+    }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .download-view-picker {
+    flex: 1 1 112px;
+    max-width: min(100%, 220px);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
+    .download-filters-trigger, .download-sort-trigger
+  ) { padding-inline: 8px; }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .custom-select-trigger {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .custom-select-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(.modern-search-box, .download-list-controls .btn, .custom-select-trigger) {
+    --color-text-primary: white;
+    --color-text-tertiary: #ddd;
+    --color-text-muted: #ddd;
+    --color-bg-hover: rgb(255 255 255 / 15%);
+    position: relative;
+    z-index: calc(var(--ap-tone-layer) + 1);
+    mix-blend-mode: difference;
+    color: white;
+    background: rgb(255 255 255 / 7%);
+    border-color: rgb(255 255 255 / 20%);
+    border-radius: var(--ap-radius-buttons, 9px);
+    clip-path: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
+    .download-list-controls .btn:enabled:hover, .download-list-controls .btn[aria-expanded="true"],
+    .custom-select-trigger:enabled:hover, .custom-select-trigger.open,
+    .download-filters-trigger[data-active-filters]
+  ) {
+    background: rgb(255 255 255 / 18%);
+    border-color: rgb(255 255 255 / 38%);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
+    .modern-search-box:focus-within, .download-list-controls .btn:focus-visible, .custom-select-trigger:focus-visible
+  ) {
+    outline: 2px solid rgb(255 255 255 / 84%);
+    outline-offset: 1px;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
+    .modern-search-box:focus-within svg, .custom-select-trigger.open .custom-select-icon
+  ) { color: white; }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu:is([data-lens-tone], [data-glass-reveal]) {
+    --ap-menu-fold: calc((1 - var(--ap-menu-thickness)) / .72);
+    --ap-menu-height-fold: var(--ap-menu-fold);
+    --ap-menu-width-fold: var(--ap-menu-fold);
+    --ap-menu-insets:
+      calc(var(--ap-menu-reveal-top, 0px) * var(--ap-menu-height-fold))
+      calc(var(--ap-menu-reveal-right, 0px) * var(--ap-menu-width-fold))
+      calc(var(--ap-menu-reveal-bottom, 0px) * var(--ap-menu-height-fold))
+      calc(var(--ap-menu-reveal-left, 0px) * var(--ap-menu-width-fold));
+    --ap-menu-cap: calc(18px * (1 - var(--ap-menu-fold)) + 4px * var(--ap-menu-arc, 0));
+    --ap-menu-radius:
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tl, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tr, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-br, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-bl, 0px) * var(--ap-menu-fold));
+    --ap-menu-clip: inset(var(--ap-menu-insets) round var(--ap-menu-radius));
+    --ap-menu-x: calc(var(--ap-menu-reveal-offset-x, 0px) * var(--ap-menu-fold));
+    --ap-menu-y: calc(var(--ap-menu-reveal-offset-y, 0px) * var(--ap-menu-fold));
+    --ap-menu-translate: var(--ap-menu-x) var(--ap-menu-y);
+
+    &[data-glass-reveal].context-menu {
+      /* Finish the cut before revealing labels on tall, edge-clamped menus. */
+      --ap-point-fold: clamp(0, (var(--ap-menu-fold) - .18) / .82, 1);
+      --ap-menu-height-fold: calc(pow(var(--ap-point-fold), 2) * (3 - 2 * var(--ap-point-fold)));
+      --ap-menu-width-fold: var(--ap-menu-height-fold);
+      --ap-menu-ink-progress: clamp(0, 1 - var(--ap-menu-fold) * 5, 1);
+    }
+
+    /* Leave the trigger before widening across its neighbours. The signed
+       arc peaks halfway through travel, including for upward popovers. */
+    &[data-glass-fusion] {
+      --ap-menu-arc: calc(4 * var(--ap-menu-fold) * (1 - var(--ap-menu-fold)));
+      /* Finish expanding before the ink fades in, so the first and last
+         labels stay inside the rounded clip even on a tall list. */
+      --ap-menu-height-fold: calc(pow(var(--ap-menu-fold), 2) * (3 - 2 * var(--ap-menu-fold)));
+      --ap-menu-width-fold: calc(var(--ap-menu-height-fold) * (1 + .6 * pow(1 - var(--ap-menu-fold), 2)));
+      /* Ease the near edge out of the button before the neck detaches.
+         A sixth power here used to skip most of the gap in one frame. */
+      --ap-menu-depart: clamp(0, calc((1 - var(--ap-menu-fold)) / .45), 1);
+      --ap-menu-contact: calc(1 - pow(var(--ap-menu-depart), 2) * (3 - 2 * var(--ap-menu-depart)));
+      --ap-menu-x: calc(var(--ap-menu-reveal-offset-x) * var(--ap-menu-width-fold));
+      --ap-menu-y: calc(var(--ap-menu-reveal-offset-y) * var(--ap-menu-contact) + var(--ap-menu-lift) * var(--ap-menu-arc));
+
+      /* At the shared endpoint the button itself is the visible material. */
+      --ap-menu-split: clamp(0, calc(5 * (1 - var(--ap-menu-fold))), 1);
+      &:not([data-lens-tone]), &:not([popover]) > .glass-refraction, &[popover]::backdrop {
+        opacity: var(--ap-menu-split);
+      }
+
+      /* Trace the moving cut edge, which is inside the final plate border. */
+      &:not([popover]) > .glass-refraction::after, &[popover]::after {
+        content: '';
+        position: absolute;
+        pointer-events: none;
+        inset: var(--ap-menu-insets);
+        border-radius: var(--ap-menu-radius);
+        box-shadow: inset 0 0 0 1px var(--ap-rim), inset 0 2px 3px #ffffff42, inset 0 -2px 4px #ffffff38;
+        opacity: min(var(--ap-menu-split), calc(8 * var(--ap-menu-fold)));
+      }
+    }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-glass-reveal]:not([data-lens-tone]) {
+    clip-path: var(--ap-menu-clip);
+    translate: var(--ap-menu-translate);
+    /* Until the refraction map is ready the shell itself is the plate. */
+    & > :is(.glass-menu-ink, .custom-select-list) {
+      translate: calc(-1 * var(--ap-menu-x)) calc(-1 * var(--ap-menu-y));
+    }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] {
+    --ap-tone-layer: var(--z-dropdown);
+    /* Contact darkening fades as the lens lifts and its penumbra spreads. */
+    --ap-elevation: calc(var(--ap-menu-thickness) * (1 - .45 * var(--ap-press-depth, 0)));
+    --ap-tone-menu-shadow:
+      inset 0 1px 1px var(--ap-lens-rim),
+      inset 0 3px 7px rgb(255 255 255 / calc(var(--ap-highlight) * .18)),
+      inset 0 -3px 6px rgb(5 13 32 / var(--ap-depth)),
+      0 2px 5px rgb(0 6 24 / calc(var(--ap-depth) * (1 - .5 * var(--ap-elevation)))),
+      0 calc(10px * var(--ap-elevation)) calc(8px + 18px * var(--ap-elevation)) rgb(0 6 24 / var(--ap-lens-shadow-depth));
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .context-menu[data-lens-tone] { --ap-tone-layer: var(--z-modal); }
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-glass-portal][data-lens-tone] { --ap-tone-layer: 1000; }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone]:not([popover]) {
+    position: absolute !important;
+    & > .glass-refraction { inset: -1px; }
+    z-index: auto !important;
+    clip-path: none !important;
+    translate: none !important;
+    overflow: visible !important;
+    animation: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] > .glass-refraction {
+    clip-path: var(--ap-menu-clip);
+    translate: var(--ap-menu-translate);
+  }
+
+  /* Only the plate travels. Keep labels and hit targets in their final coordinates. */
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-glass-reveal] {
+    & > .glass-menu-ink { display: block; }
+    &[data-lens-tone] > .glass-menu-ink { clip-path: var(--ap-menu-clip); }
+    & > :is(.glass-menu-ink, .custom-select-list) {
+      --ap-ink-progress: var(--ap-menu-ink-progress, clamp(0, 1 - var(--ap-menu-height-fold) * 7, 1));
+      opacity: calc(pow(var(--ap-ink-progress), 2) * (3 - 2 * var(--ap-ink-progress)));
+    }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] > .glass-refraction,
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone][popover]::backdrop {
+    box-sizing: border-box;
+    border: 1px solid var(--ap-lens-edge);
+    box-shadow: var(--ap-tone-menu-shadow);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] > .glass-menu-ink {
+    display: block;
+    min-height: 0;
+    max-height: inherit;
+    overflow: auto;
+    border-radius: inherit;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone][popover] {
+    mix-blend-mode: difference;
+    clip-path: var(--ap-menu-clip) !important;
+    &::after { translate: var(--ap-menu-translate); }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] .custom-select-option.selected {
+    background: rgb(255 255 255 / 12%);
+    color: white;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] .custom-select-check {
+    color: white;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] [data-lens-menu-highlight] {
+    position: relative;
+    isolation: isolate;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] [data-lens-menu-highlight]::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    pointer-events: none;
+    box-sizing: border-box;
+    width: var(--ap-menu-highlight-width);
+    height: var(--ap-menu-highlight-height);
+    translate: var(--ap-menu-highlight-x) var(--ap-menu-highlight-y);
+    border: 1px solid rgb(255 255 255 / 27%);
+    border-radius: 9px;
+    background: linear-gradient(168deg, rgb(255 255 255 / 19%), rgb(255 255 255 / 9%));
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] [data-lens-highlighted]:is(:hover, .query-history-option.active):not(.danger, .context-menu-item-danger, .selected) {
+    background: transparent;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone][popover]::backdrop {
+    position: fixed;
+    inset: auto;
+    left: var(--ap-popup-left);
+    top: var(--ap-popup-top);
+    width: var(--ap-popup-width);
+    height: var(--ap-popup-height);
+    border-radius: 18px;
+    background: var(--ap-tone-sheen);
+    clip-path: var(--ap-menu-clip);
+    translate: var(--ap-menu-translate);
+    backdrop-filter: blur(var(--ap-optical-blur, var(--ap-blur))) saturate(1.15) var(--ap-refraction);
+    pointer-events: none;
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone]:not([inert]) :is(button:enabled, [role="option"]:not([aria-disabled="true"])):active {
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 24%), inset 0 -1px rgb(255 255 255 / 18%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) .glass-lens-menu[data-lens-tone] [data-lens-menu-highlight]::before {
+      transition: translate 210ms cubic-bezier(.28, .72, .24, 1), width 145ms ease-out, height 145ms ease-out;
+    }
+
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) .search-page > .page-header[data-lens-tone] {
+      --ap-scroll-refraction: var(--ap-scroll-bend);
+      transition: --ap-scroll-bend 170ms cubic-bezier(.16, 1, .3, 1);
+    }
+
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) :is(.pc, .glass-lens-menu, .downloads-page > .page-header)[data-lens-tone] {
+      --ap-press-depth: 0;
+      transition: --ap-press-depth 190ms cubic-bezier(.16, 1, .3, 1), box-shadow 140ms ease-out;
+      /* The moving glass owns the shadow. Fading the old container shadow
+         leaves a full-size outline behind the still-collapsed menu. */
+      &.glass-lens-menu { transition-property: --ap-press-depth; }
+    }
+
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) :is(
+      .pc:has(.pc-btn:enabled:active, .pc-bar:not(.pc-bar-static):active, .pc-vol:enabled:active),
+      .glass-lens-menu:not([inert]):has(:is(button:enabled, [role="option"]:not([aria-disabled="true"])):active),
+      .downloads-page > .page-header:has(.page-actions .btn:enabled:active)
+    )[data-lens-tone] {
+      --ap-press-depth: 1;
+      transition-duration: 85ms, 140ms;
+    }
+
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) :is(.pc, .glass-lens-menu, .downloads-page > .page-header)[data-lens-tone]:not([popover]) > .glass-refraction,
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) .glass-lens-menu[data-lens-tone][popover]::backdrop {
+      /* Anchor the far side so the nearer edge gives under the pressed control. */
+      transform-origin: calc(100% - var(--ap-x, 50%)) calc(100% - var(--ap-y, 50%));
+      scale: calc(1 - .006 * var(--ap-press-depth)) calc(1 - .055 * var(--ap-press-depth));
+    }
+
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) [data-lens-tone][data-lens-pointer=""] {
+      --ap-edge-top-light: calc(var(--ap-edge-top) * var(--ap-highlight));
+      --ap-edge-right-light: calc(var(--ap-edge-right) * var(--ap-highlight));
+      --ap-edge-bottom-light: calc(var(--ap-edge-bottom) * var(--ap-highlight));
+      --ap-edge-left-light: calc(var(--ap-edge-left) * var(--ap-highlight));
+      --ap-tone-sheen:
+        radial-gradient(48px 3px at var(--ap-x) 0%, rgb(255 255 255 / var(--ap-edge-top-light)), rgb(0 0 0 / calc(var(--ap-edge-top-light) * .28)) 76%, transparent) top / 100% 3px no-repeat,
+        radial-gradient(3px 36px at 100% var(--ap-y), rgb(255 255 255 / var(--ap-edge-right-light)), rgb(0 0 0 / calc(var(--ap-edge-right-light) * .28)) 76%, transparent) right / 3px 100% no-repeat,
+        radial-gradient(48px 3px at var(--ap-x) 100%, rgb(255 255 255 / var(--ap-edge-bottom-light)), rgb(0 0 0 / calc(var(--ap-edge-bottom-light) * .28)) 76%, transparent) bottom / 100% 3px no-repeat,
+        radial-gradient(3px 36px at 0% var(--ap-y), rgb(255 255 255 / var(--ap-edge-left-light)), rgb(0 0 0 / calc(var(--ap-edge-left-light) * .28)) 76%, transparent) left / 3px 100% no-repeat,
+        var(--ap-glint), var(--ap-sheen);
+    }
+  }
+}
+
+@keyframes ap-section-title {
+  from { opacity: .52; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes ap-section-glass {
+  from { transform: translateY(4px) scale(.983, .97); }
+  72% { transform: translateY(0) scale(1, 1.006); }
+  to { transform: none; }
+}
+
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html[data-material="lens"] .glass-lens-menu,
   html[data-material] :is(.sidebar,.titlebar,.page-header,.status-bar,.um-card,.ted,.stg-card,.custom-select-dropdown,.dropdown-menu,.pc,.main-content,.popout-root,.ap-preview-surface) {
     background: var(--color-bg-secondary) !important; backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important; box-shadow: none !important;

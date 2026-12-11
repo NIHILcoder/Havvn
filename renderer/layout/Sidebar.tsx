@@ -9,9 +9,11 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { LensSelection } from '../components/LensSelection';
 import { Icon, IconName, LogoMark, Wordmark, Identicon } from '../components';
 import { useTranslation } from '../utils/i18nContext';
 import { ErrorMessage } from '../components/ErrorMessage';
+import { GlassRefraction } from '../components/GlassRefraction';
 import type { RoomSummary } from '../../shared/types';
 import { useDownloadViews } from '../utils/download-views';
 import { useNavigation } from '../utils/navigation';
@@ -116,6 +118,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'paused', label: t('filter.paused'), icon: 'pause', colorClass: 'paused' },
     { id: 'error', label: t('filter.error'), icon: 'alert-triangle', colorClass: 'error' },
   ];
+  const activeFilter = currentPage === 'downloads' && !savedViews.activeId
+    ? filterItems.findIndex(filter => filter.id === filterMode) : -1;
 
   const utilItems: UtilItem[] = [
     ...preferences.utilities.filter(item => item.visible).map(item => {
@@ -129,6 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside className="sidebar">
+      <GlassRefraction variant="chrome" strength={.7} />
       {/* Header */}
       <div className="sidebar-header">
         <div className="sidebar-logo" aria-hidden="true">
@@ -159,6 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="pillar-label">{t('nav.rooms')}</span>
           {totalOnline > 0 && <span className="pillar-count">{totalOnline}</span>}
         </button>
+        <LensSelection value={pillar} />
       </div>
 
       {/* Contextual middle */}
@@ -179,25 +185,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>;
           })}
           {favoriteError && <p className="sidebar-favorite-error" role="alert"><ErrorMessage error={favoriteError} /></p>}
+          <LensSelection value={`${currentPage}:${activeRoomId}:${savedViews.activeId}`} />
         </div>}
         {pillar === 'transfers' ? (
           <div className="nav-section">
             <div className="nav-section-title">{t('nav.menu')}</div>
-            {filterItems.map((filter) => (
-              <button
-                key={filter.id}
-                className={`nav-subitem ${currentPage === 'downloads' && !archiveVisible && !savedViews.activeId && filterMode === filter.id ? 'active' : ''} ${filter.colorClass || ''}`}
-                onClick={() => { onNavigate('downloads'); onFilterChange(filter.id); }}
-              >
-                <span className="nav-subitem-icon">
-                  <Icon name={filter.icon} size={14} />
-                </span>
-                <span>{filter.label}</span>
-                <span className={`nav-subitem-badge ${filter.colorClass || ''}`}>
-                  {downloadCounts[filter.id] || 0}
-                </span>
-              </button>
-            ))}
+            <div className="sidebar-filters" style={{
+              '--ap-filter-count': filterItems.length, '--ap-filter-index': activeFilter,
+            } as React.CSSProperties}>
+              {filterItems.map((filter, index) => (
+                <button
+                  key={filter.id}
+                  className={`nav-subitem ${activeFilter === index ? 'active' : ''} ${filter.colorClass || ''}`}
+                  aria-pressed={activeFilter === index}
+                  onClick={() => { onNavigate('downloads'); onFilterChange(filter.id); }}
+                >
+                  <span className="nav-subitem-icon">
+                    <Icon name={filter.icon} size={14} />
+                  </span>
+                  <span>{filter.label}</span>
+                  <span className={`nav-subitem-badge ${filter.colorClass || ''}`}>
+                    {downloadCounts[filter.id] || 0}
+                  </span>
+                </button>
+              ))}
+              <span hidden className="lens-selection" aria-hidden="true" />
+            </div>
             {pinnedViews.length > 0 && <>
               <div className="nav-section-title">{t('views.pinned')}</div>
               {pinnedViews.map(view => <button key={view.id} type="button"
@@ -209,6 +222,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {preferences.showHistory && <button className={`nav-subitem ${currentPage === 'watch-history' ? 'active' : ''}`} onClick={() => onNavigate('watch-history')}>
               <span className="nav-subitem-icon"><Icon name="film" size={14} /></span><span>{t('library.title')}</span>
             </button>}
+            <LensSelection value={currentPage === 'downloads' ? savedViews.activeId ?? null : currentPage} />
           </div>
         ) : (
           <div className="nav-section">
@@ -251,7 +265,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="room-nav-item person"
                     onClick={() => (p.roomId && onOpenRoom ? onOpenRoom(p.roomId) : onNavigate('rooms'))}
                   >
-                    <Identicon seed={p.avatarSeed} size={26} online />
+                    <Identicon seed={p.avatarSeed} memberId={p.memberId} size={26} online />
                     <span className="room-nav-text">
                       <span className="room-nav-name">{p.name}</span>
                       <span className="room-nav-sub">{p.roomName}</span>
@@ -260,6 +274,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ))}
               </>
             )}
+            <LensSelection value={activeRoomId} />
           </div>
         )}
       </nav>
@@ -278,6 +293,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Icon name={util.icon} size={17} />
             </button>
           ))}
+          <LensSelection value={currentPage} />
         </div>
         <div className="sidebar-version">
           Havvn{appVersion ? ` v${appVersion}` : ''}
