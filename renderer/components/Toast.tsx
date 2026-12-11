@@ -1,13 +1,14 @@
 /**
  * Toast Component
  * 
- * Notification toasts that appear in the top-right corner.
+ * Notification toasts that appear above the download undo notice.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from '../utils/i18nContext';
 import { Icon } from './Icon';
 import { ErrorMessage } from './ErrorMessage';
+import { PanelRefraction } from './GlassRefraction';
 import './Toast.css';
 import { RecoveryError, type ErrorRecoveryContext } from './RecoveryError';
 
@@ -59,7 +60,8 @@ export const Toast: React.FC<ToastProps> = ({
   };
 
   return (
-    <div className={`toast toast-${variant} ${isExiting ? 'toast-exit' : ''}`}>
+    <div className={`toast glass-notice toast-${variant} ${isExiting ? 'toast-exit' : ''}`}>
+      <PanelRefraction />
       <div className="toast-icon">
         <Icon name={getIcon()} size={18} />
       </div>

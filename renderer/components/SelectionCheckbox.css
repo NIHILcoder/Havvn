@@ -9,7 +9,7 @@
 .selection-checkbox > input:indeterminate + .selection-checkbox-mark::after { width: 6px; height: 2px; border-radius: 1px; }
 .selection-checkbox > input:focus-visible + .selection-checkbox-mark { outline: 1px solid var(--color-border-focus); outline-offset: 3px; }
 .selection-checkbox > input:hover:not(:disabled) + .selection-checkbox-mark { border-color: var(--color-accent-primary); }
-.selection-checkbox > input:disabled { cursor: default; }
+.selection-checkbox > input[type="checkbox"]:disabled { cursor: default; opacity: 0; }
 .selection-checkbox > input:disabled + .selection-checkbox-mark { opacity: .5; }
 
 .selection-checkbox-mark[data-state="checked"],.selection-checkbox-mark[data-state="mixed"] { border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }

@@ -17,7 +17,9 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { GlassRefraction } from './GlassRefraction';
 import { useAnchoredOverlayDismiss } from '../utils/useAnchoredOverlayDismiss';
+import { menuTrigger, useLensMenuReveal } from '../utils/useLensMenuReveal';
 import { useHostWindow, resolveHostWindow, portalTargetFor } from '../utils/hostWindow';
 
 export interface DropdownMenuItem {
@@ -27,6 +29,8 @@ export interface DropdownMenuItem {
   /** Destructive action — appends the shared `.danger` item skin. */
   danger?: boolean;
   disabled?: boolean;
+  /** Selected state for a mutually exclusive choice in the menu. */
+  checked?: boolean;
   onSelect: () => void;
 }
 
@@ -103,13 +107,15 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
   // that window's viewport — mixing the two windows here is what let the menu
   // hang off the right edge of a narrow detached panel.
   useLayoutEffect(() => {
-    if (!open || !portal || !wrapperRef.current) { setPos(null); return; }
+    if (!open || !portal || !wrapperRef.current) return;
     const win = resolveHostWindow(wrapperRef.current, host).window;
-    const r = wrapperRef.current.getBoundingClientRect();
+    const r = menuTrigger(wrapperRef.current).getBoundingClientRect();
     const mw = menuRef.current?.offsetWidth ?? 220;
     const mh = menuRef.current?.offsetHeight ?? 240;
     setPos(clampMenuPos(r, mw, mh, win.innerWidth, win.innerHeight));
   }, [open, portal, items.length, host]);
+  const menuPresent = useLensMenuReveal(menuRef, wrapperRef, open, positioned);
+  useLayoutEffect(() => { if (!menuPresent) setPos(null); }, [menuPresent]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,10 +144,11 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
     };
   }, [open, host]);
 
-  const menu = open ? (
+  const menu = menuPresent ? (
     <div
       ref={menuRef}
-      className={menuClassName}
+      className={`${menuClassName} glass-lens-menu`}
+      data-glass-portal={portal ? '' : undefined}
       role="menu"
       data-dialog-owner={wrapperRef.current?.closest<HTMLElement>('[data-modal-focus-owner]')?.dataset.modalFocusOwner}
       onKeyDown={event => {
@@ -154,22 +161,26 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
       }}
       style={portal ? { position: 'fixed', left: pos?.x ?? -9999, top: pos?.y ?? -9999, right: 'auto', marginTop: 0, maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', boxSizing: 'border-box', visibility: pos ? 'visible' : 'hidden', zIndex: 1000 } : undefined}
     >
-      {items.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          className={`${itemClassName}${item.danger ? ' danger' : ''}`.trim() || undefined}
-          role="menuitem"
-          disabled={item.disabled}
-          onClick={() => {
-            setOpen(false);
-            item.onSelect();
-          }}
-        >
-          {item.icon}
-          <span>{item.label}</span>
-        </button>
-      ))}
+      <GlassRefraction strength={1.1} animatedStrength />
+      <div className="glass-menu-ink">
+        {items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`${itemClassName}${item.danger ? ' danger' : ''}`.trim() || undefined}
+            role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={item.checked}
+            disabled={item.disabled}
+            onClick={() => {
+              setOpen(false);
+              item.onSelect();
+            }}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </div>
     </div>
   ) : null;
 

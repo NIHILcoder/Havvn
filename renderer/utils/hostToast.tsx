@@ -82,6 +82,7 @@ import {
 } from 'react-hot-toast';
 import { usePortalTarget } from './hostWindow';
 import { ErrorMessage } from '../components/ErrorMessage';
+import { PanelRefraction } from '../components/GlassRefraction';
 
 /** The exact shape of react-hot-toast's default export — what a realm binds to. */
 export type ToastApi = typeof globalToast;
@@ -195,10 +196,12 @@ export interface HostToasterProps {
 export const HostToaster: React.FC<HostToasterProps> = ({ toasterId, target }) => {
   const node = <Toaster position={TOAST_POSITION} toasterId={toasterId} toastOptions={TOAST_OPTIONS}>
     {item => {
-      if (item.type !== 'error') return <ToastBar toast={item} />;
-      const message = resolveValue(item.message, item);
-      return <ToastBar toast={{ ...item, message: typeof message === 'string'
-        ? <ErrorMessage error={message} details /> : message }} />;
+      const message = item.type === 'error' ? resolveValue(item.message, item) : item.message;
+      return <ToastBar toast={{ ...item, className: `glass-notice ${item.className ?? ''}`,
+        message: item.type === 'error' && typeof message === 'string'
+          ? <ErrorMessage error={message} details /> : message }}>
+        {({ icon, message: content }) => <><PanelRefraction />{icon}{content}</>}
+      </ToastBar>;
     }}
   </Toaster>;
   return target ? createPortal(node, target) : node;

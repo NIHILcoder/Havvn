@@ -4,6 +4,7 @@
 
 import React from 'react';
 import { useFieldLabel } from '../utils/fieldLabel';
+import { PanelRefraction } from './GlassRefraction';
 import './Toggle.css';
 
 interface ToggleProps {
@@ -60,7 +61,7 @@ export const Toggle: React.FC<ToggleProps> = ({
         aria-describedby={ariaDescribedBy ?? field?.descriptionId}
         tabIndex={disabled ? -1 : 0}
       >
-        <span className="toggle-slider" />
+        <span className="toggle-slider"><PanelRefraction thumb /></span>
       </button>
       {label && <span className="toggle-label">{label}</span>}
     </div>

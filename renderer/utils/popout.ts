@@ -29,6 +29,7 @@ import { registerCommandWindow } from '../commands/windows';
 import { HostWindowProvider } from './hostWindow';
 import { APPEARANCE_MIRROR_ATTRS } from '../../shared/appearance';
 import { installAppearanceMotion } from './appearance';
+import { installAppearanceVideo } from './appearance-video';
 
 const MIRROR_ATTRS = ['style', 'data-theme', 'data-density', 'data-reduce-motion', ...APPEARANCE_MIRROR_ATTRS];
 
@@ -186,6 +187,7 @@ export function usePopout(frameName: string, title: string, containerName?: stri
   useEffect(() => {
     if (!popout) return;
     const stopMotion = installAppearanceMotion(popout.document);
+    const stopVideo = installAppearanceVideo(popout.document);
     const src = document.documentElement;
     const sync = () => {
       if (popout.closed) return;
@@ -210,7 +212,7 @@ export function usePopout(frameName: string, title: string, containerName?: stri
       setTimeout(() => { try { if (w && !w.closed) w.close(); } catch { /* gone */ } }, 0);
     };
     popout.addEventListener('beforeunload', onGone);
-    return () => { stopMotion(); mo.disconnect(); popout.removeEventListener('beforeunload', onGone); };
+    return () => { stopMotion(); stopVideo(); mo.disconnect(); popout.removeEventListener('beforeunload', onGone); };
   }, [popout]);
 
   // Late stylesheets. The clone in openPopout is a SNAPSHOT: a React.lazy chunk

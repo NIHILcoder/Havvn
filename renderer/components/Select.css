@@ -126,6 +126,7 @@
   margin: 0;
   max-height: var(--select-list-max-height, 250px);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 /* Custom Scrollbar for list */
