@@ -6,6 +6,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../utils/i18nContext';
+import { formatSpeed } from '../utils/format-helpers';
 import './SpeedGraph.css';
 
 interface SpeedDataPoint {
@@ -22,13 +23,7 @@ interface SpeedGraphProps {
     height?: number;
 }
 
-const formatSpeed = (bytes: number): string => {
-    if (bytes === 0) return '0 B/s';
-    const k = 1024;
-    const sizes = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-};
+const padding = { top: 10, bottom: 20, left: 86, right: 10 };
 
 export const SpeedGraph: React.FC<SpeedGraphProps> = ({
     downloadSpeed,
@@ -41,8 +36,8 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [history, setHistory] = useState<SpeedDataPoint[]>([]);
     const speedRef = useRef({ download: downloadSpeed, upload: uploadSpeed });
-    const [hoveredPoint, setHoveredPoint] = useState<{ x: number; data: SpeedDataPoint } | null>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
+    const [cursor, setCursor] = useState<{ x: number; fraction: number } | null>(null);
+    const hoveredPoint = cursor && history[Math.round(cursor.fraction * (history.length - 1))];
 
     // Update speed ref whenever props change
     useEffect(() => {
@@ -74,25 +69,18 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
         const canvas = canvasRef.current;
         const rect = canvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
-        const padding = { left: 55, right: 10 };
         const graphWidth = rect.width - padding.left - padding.right;
 
-        if (x < padding.left || x > rect.width - padding.right) {
-            setHoveredPoint(null);
+        if (graphWidth <= 0 || x < padding.left || x > rect.width - padding.right) {
+            setCursor(null);
             return;
         }
 
-        // Find closes data point
-        const relativeX = x - padding.left;
-        const index = Math.round((relativeX / graphWidth) * (history.length - 1));
-
-        if (index >= 0 && index < history.length) {
-            setHoveredPoint({ x, data: history[index] });
-        }
+        setCursor({ x: x + canvas.offsetLeft, fraction: (x - padding.left) / graphWidth });
     };
 
     const handleMouseLeave = () => {
-        setHoveredPoint(null);
+        setCursor(null);
     };
 
     // Draw the graph
@@ -105,23 +93,22 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
 
         const dpr = window.devicePixelRatio || 1;
         const rect = canvas.getBoundingClientRect();
-        canvas.width = rect.width * dpr;
-        canvas.height = rect.height * dpr;
-        ctx.scale(dpr, dpr);
+        const pixelWidth = Math.round(rect.width * dpr), pixelHeight = Math.round(rect.height * dpr);
+        if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+        if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         const width = rect.width;
         const graphHeight = rect.height;
-        const padding = { top: 10, bottom: 20, left: 55, right: 10 };
         const graphWidth = width - padding.left - padding.right;
         const drawHeight = graphHeight - padding.top - padding.bottom;
 
         // Clear canvas
         ctx.clearRect(0, 0, width, graphHeight);
 
-        // Check if light theme
-        const isLightTheme = document.documentElement.getAttribute('data-theme') === 'light';
-        const gridColor = isLightTheme ? 'rgba(0, 0, 0, 0.1)' : 'rgba(255, 255, 255, 0.1)';
-        const labelColor = isLightTheme ? 'rgba(0, 0, 0, 0.5)' : 'rgba(255, 255, 255, 0.5)';
+        const palette = getComputedStyle(canvas);
+        const gridColor = palette.getPropertyValue('--color-border-default');
+        const labelColor = palette.getPropertyValue('--color-text-secondary');
 
         // Find max value for scaling with adaptive minimum
         const allSpeeds = history.length > 0 ? history.flatMap(p => [p.download, p.upload]) : [0];
@@ -207,7 +194,7 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
 
             // Calculate points
             const points: [number, number][] = data.map((value, index) => {
-                const x = padding.left + (index / (historyLength - 1)) * graphWidth;
+                const x = padding.left + (index / (data.length - 1)) * graphWidth;
                 const y = padding.top + drawHeight - (value / roundedMax) * drawHeight;
                 return [x, y];
             });
@@ -251,11 +238,10 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
 
                 // Create gradient fill
                 const gradient = ctx.createLinearGradient(0, padding.top, 0, padding.top + drawHeight);
-                const rgbaColor = color.replace('rgb', 'rgba').replace(')', `, ${fillOpacity})`);
-                const rgbaColorTransparent = color.replace('rgb', 'rgba').replace(')', ', 0)');
-                gradient.addColorStop(0, rgbaColor);
-                gradient.addColorStop(1, rgbaColorTransparent);
+                gradient.addColorStop(0, color);
+                gradient.addColorStop(1, 'transparent');
 
+                ctx.globalAlpha = fillOpacity;
                 ctx.fillStyle = gradient;
                 ctx.fill();
             }
@@ -264,26 +250,10 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
         };
 
         // Draw upload first (behind)
-        drawLine(history.map(p => p.upload), 'rgb(251, 191, 36)', 0.2);
+        drawLine(history.map(p => p.upload), palette.getPropertyValue('--color-status-upload'), 0.2);
         // Draw download on top
-        drawLine(history.map(p => p.download), 'rgb(74, 222, 128)', 0.2);
-
-        // Draw hover indicator
-        if (hoveredPoint) {
-            const relativeX = hoveredPoint.x;
-
-            // Vertical line
-            ctx.strokeStyle = isLightTheme ? 'rgba(0, 0, 0, 0.3)' : 'rgba(255, 255, 255, 0.3)';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([3, 3]);
-            ctx.beginPath();
-            ctx.moveTo(relativeX, padding.top);
-            ctx.lineTo(relativeX, padding.top + drawHeight);
-            ctx.stroke();
-            ctx.setLineDash([]);
-        }
-
-    }, [history, historyLength, hoveredPoint]);
+        drawLine(history.map(p => p.download), palette.getPropertyValue('--color-status-download'), 0.2);
+    }, [history, height]);
 
     return (
         <div className="speed-graph expanded">
@@ -311,7 +281,6 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
             </div>
 
             <div
-                ref={containerRef}
                 className="speed-graph-canvas-container"
                 style={{ height }}
                 onMouseMove={handleMouseMove}
@@ -319,24 +288,22 @@ export const SpeedGraph: React.FC<SpeedGraphProps> = ({
             >
                 <canvas ref={canvasRef} className="speed-graph-canvas" />
 
-                {hoveredPoint && (
+                {cursor && hoveredPoint && <>
+                    <span className="speed-graph-cursor" style={{ left: cursor.x }} aria-hidden="true" />
                     <div
                         className="speed-graph-tooltip"
-                        style={{
-                            left: hoveredPoint.x,
-                            transform: hoveredPoint.x > 200 ? 'translateX(-100%)' : 'translateX(0)',
-                        }}
+                        style={{ left: `clamp(0px, ${cursor.x}px - var(--tip-width) / 2, 100% - var(--tip-width))` }}
                     >
                         <div className="tooltip-row download">
                             <span className="tooltip-label">↓ {t('speedGraph.download')}:</span>
-                            <span className="tooltip-value">{formatSpeed(hoveredPoint.data.download)}</span>
+                            <span className="tooltip-value">{formatSpeed(hoveredPoint.download)}</span>
                         </div>
                         <div className="tooltip-row upload">
                             <span className="tooltip-label">↑ {t('speedGraph.upload')}:</span>
-                            <span className="tooltip-value">{formatSpeed(hoveredPoint.data.upload)}</span>
+                            <span className="tooltip-value">{formatSpeed(hoveredPoint.upload)}</span>
                         </div>
                     </div>
-                )}
+                </>}
             </div>
         </div>
     );

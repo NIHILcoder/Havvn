@@ -140,6 +140,13 @@ if (!process.versions.electron) {
         win.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
         win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
       };
+      const menuKey = async (name, virtualKey, chars) => {
+        const cdp = win.webContents.debugger;
+        if (!cdp.isAttached()) cdp.attach('1.3');
+        const event = { key: name, code: name, windowsVirtualKeyCode: virtualKey, nativeVirtualKeyCode: virtualKey };
+        await cdp.sendCommand('Input.dispatchKeyEvent', { ...event, type: chars ? 'keyDown' : 'rawKeyDown', ...(chars ? { text: chars } : {}) });
+        await cdp.sendCommand('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+      };
       const bootstrap = async () => {
         await win.loadFile(html);
         await run(
@@ -157,6 +164,15 @@ if (!process.versions.electron) {
         var base=fixtureRows[0];fixtureRows=Array.from({length:1000},(_,i)=>({...base,id:'item-'+i,name:(i%2===0?'Film ':'Archive ')+i,status:i%2===0?'downloading':'paused',category:i%3===0?'movies':null,savePath:i%3===0?'D:/media/movies':'D:/other',totalSize:(i+1)*1048576,createdAt:new Date(1735689600000-i*1000)}));
         model.updateDownloads(()=>fixtureRows);
         function button(key,root=document){return [...root.querySelectorAll('button')].find(node=>node.textContent.trim()===t(key));}
+        function sortTrigger(){return document.querySelector('.download-sort-trigger');}
+        function menuAction(trigger,key){
+          dom.flushSync(()=>document.querySelector(trigger).click());
+          var action=[...document.querySelectorAll('[role=menuitem],[role=menuitemradio]')].find(node=>node.textContent.trim()===t(key));
+          if(!action)throw Error('Missing menu action '+key);
+          action.click();
+        }
+        function sortBy(key){menuAction('.download-sort-trigger',key);}
+        function viewAction(key){menuAction('.download-view-actions-trigger',key);}
         function input(key,value){var node=[...document.querySelectorAll('.download-views-form label')].find(label=>label.textContent.startsWith(t(key)))?.querySelector('input');if(!node)throw Error('Missing field '+key);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}));}
         function chooser(key){return [...document.querySelectorAll('.custom-select-trigger')].find(node=>node.getAttribute('aria-label')===t(key));}
         function chooseText(text){var node=[...document.querySelectorAll('[role=option]')].find(node=>node.textContent.trim()===text);if(!node)throw Error('Missing option '+text);node.click();}
@@ -181,6 +197,10 @@ if (!process.versions.electron) {
       await check(
         "Actual title bar and virtualized rows are rendered",
         '!!document.querySelector(".titlebar .titlebar-commands")&&document.querySelectorAll(".downloads-vrow").length>0&&document.querySelectorAll(".downloads-vrow").length<100',
+      );
+      await check(
+        "Torrent search and download-list search are labelled separately",
+        '!!button("downloads.searchTorrents")&&document.querySelector(".modern-search-input").getAttribute("aria-label")===t("downloads.searchInList")&&t("downloads.searchTorrents")!==t("downloads.searchInList")',
       );
       await run('button("views.conditions").click()');
       await pause();
@@ -210,16 +230,26 @@ if (!process.versions.electron) {
       await pause();
       await check(
         "All conditions combine and the filtered count is correct",
-        'document.querySelector(".results-count")?.textContent.includes("67")',
+        'document.querySelector(".results-count")?.textContent.includes("67")&&document.querySelectorAll(".download-filter-chip").length===5&&document.querySelector(".modern-search-input").value==="Film"&&!document.querySelector("[data-filter-key=name]")',
       );
-      await run('button("downloads.sortName").click()');
-      await pause();
-      await run('button("downloads.sortName").click()');
-      await pause();
+      await run('sortBy("downloads.sortName")');
+      await check("Changing the criterion keeps descending order", 'sortTrigger().dataset.sortBy==="name"&&sortTrigger().dataset.sortDirection==="desc"');
+      await run('sortBy("downloads.sortAscending")');
+      await check("Sort direction changes independently", 'sortTrigger().dataset.sortBy==="name"&&sortTrigger().dataset.sortDirection==="asc"');
+      await run('sortBy("downloads.sortName")');
+      await check("Reselecting the criterion keeps ascending order", 'sortTrigger().dataset.sortDirection==="asc"');
+      await run('sortTrigger().focus()');
+      await menuKey('Enter', 13, '\r');
+      await check("Sort menu opens by keyboard and identifies the active option", 'sortTrigger().getAttribute("aria-expanded")==="true"&&document.querySelector("[role=menuitemradio][aria-checked=true]")?.textContent.trim()===t("downloads.sortName")&&!!document.activeElement?.closest("[role=menu]")');
+      await run('var previousSortFocus=document.activeElement');
+      await menuKey('ArrowDown', 40);
+      await check("Sort menu moves focus with Arrow Down", 'document.activeElement!==previousSortFocus&&!!document.activeElement?.closest("[role=menu]")');
+      await menuKey('Escape', 27);
+      await check("Closing the sort menu restores focus", 'sortTrigger().getAttribute("aria-expanded")==="false"&&document.activeElement===sortTrigger()');
       await run('button("downloads.tools").click()');
       await pause();
       await run('button("downloads.detailedView").click()');
-      await run('button("views.save").click()');
+      await run('viewAction("views.save")');
       await pause();
       await run('input("views.name","Фильмы 100–500 МиБ");submit()');
       await pause();
@@ -229,7 +259,17 @@ if (!process.versions.electron) {
         'config()?.mode==="detailed"&&config().sort.by==="name"&&config().sort.direction==="asc"&&config().conditions.minBytes===104857600&&config().pinned&&!!document.querySelector(".sidebar .download-view-name")',
       );
       await capture("wide.png");
-      await run('document.querySelector(".modern-search-input").focus()');
+      await run('var originalViewId=config().id;sortBy("downloads.sortDescending")');
+      await check('Editing a saved view marks its action menu', 'document.querySelector(".download-view-actions-trigger").dataset.modified==="true"');
+      await run('viewAction("views.update")');
+      await check('Updating saves the new direction without replacing the view', 'config().id===originalViewId&&config().sort.direction==="desc"&&!document.querySelector(".download-view-actions-trigger").dataset.modified');
+      await run('sortBy("downloads.sortAscending")');
+      await check('Restoring the original direction marks the view as changed', 'document.querySelector(".download-view-actions-trigger").dataset.modified==="true"');
+      await run('viewAction("views.update")');
+      await check('The restored direction is saved', 'config().id===originalViewId&&config().sort.direction==="asc"');
+      await run('document.querySelector("h1").tabIndex=-1;document.querySelector("h1").focus()');
+      key("f", ["control"]);
+      await check("Ctrl+F focuses the download-list search", 'document.activeElement===document.querySelector(".modern-search-input")');
       key("a", ["control"]);
       await pause();
       await check(
@@ -253,7 +293,7 @@ if (!process.versions.electron) {
         "A live status change immediately updates membership and selection",
         'document.querySelector(".results-count")?.textContent.includes("66")&&document.querySelector(".bulk-actions-count")?.textContent.includes("66")',
       );
-      await run('button("views.rename").click()');
+      await run('viewAction("views.rename")');
       await pause();
       await run('input("views.name","Кино");submit()');
       await pause();
@@ -261,13 +301,13 @@ if (!process.versions.electron) {
         "Rename updates the pinned entry without changing view identity",
         'config()?.name==="Кино"&&document.querySelector(".sidebar .download-view-name")?.textContent==="Кино"',
       );
-      await run('button("views.unpin").click()');
+      await run('viewAction("views.unpin")');
       await pause();
       await check(
         "Unpin removes only the shortcut",
         '!document.querySelector(".sidebar .download-view-name")&&views.getSnapshot().catalog.views.length===1',
       );
-      await run('button("views.pin").click()');
+      await run('viewAction("views.pin")');
       await pause();
       await run(
         "fixtureCategories=[];fixtureRows=fixtureRows.map(row=>({...row,category:null}));model.updateDownloads(()=>fixtureRows)",
@@ -309,7 +349,7 @@ if (!process.versions.electron) {
       await bootstrap();
       await check(
         "Renderer restart restores the active view and its layout",
-        'config()?.name==="Кино"&&config().sort.by==="name"&&config().sort.direction==="asc"&&document.querySelector(".sort-chip.active")?.textContent.includes(t("downloads.sortName"))&&!!document.querySelector(".downloads-list-detailed")&&document.querySelector(".results-count")?.textContent.includes("67")',
+        'config()?.name==="Кино"&&config().sort.by==="name"&&config().sort.direction==="asc"&&sortTrigger().dataset.sortBy==="name"&&sortTrigger().dataset.sortDirection==="asc"&&!!document.querySelector(".downloads-list-detailed")&&document.querySelector(".results-count")?.textContent.includes("67")',
       );
       await run('button("views.conditions").click()');
       await pause();
@@ -354,8 +394,20 @@ if (!process.versions.electron) {
       );
       key("Escape");
       await pause();
+      await check(
+        "Narrow saved view keeps search, filters, sort and view actions visible",
+        '[".modern-search-input",".download-filters-trigger",".download-sort-trigger",".download-view-actions-trigger"].every(selector=>{const rect=document.querySelector(selector)?.getBoundingClientRect();return rect?.width>0&&rect.left>=0&&rect.right<=innerWidth+1;})',
+      );
       await capture("narrow.png");
-      await run('button("views.delete").click()');
+      await run('sortTrigger().click()');
+      await check("Sort menu fits in the narrow viewport", '(()=>{const menu=document.querySelector("[role=menuitemradio]")?.closest("[role=menu]");if(!menu)return false;const rect=menu.getBoundingClientRect();return rect.left>=0&&rect.top>=0&&rect.right<=innerWidth+1&&rect.bottom<=innerHeight+1;})()');
+      await capture("narrow-sort-menu.png");
+      key("Escape");
+      await check("Sort menu dismisses before the view menu opens", '!document.querySelector("[role=menuitemradio]")');
+      await run('document.querySelector(".download-view-actions-trigger").click()');
+      await check("Saved-view actions remain available in the narrow menu", '(()=>{const menu=document.querySelector("[role=menu]");return !!menu&&!!button("views.rename",menu)&&!!button("views.delete",menu);})()');
+      await capture("narrow-view-menu.png");
+      await run('button("views.delete",document.querySelector("[role=menu]")).click()');
       await pause();
       await check(
         "Deleting a preset uses the shared confirmation dialog",

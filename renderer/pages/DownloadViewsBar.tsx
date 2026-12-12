@@ -2,8 +2,10 @@ import { ErrorMessage } from '../components/ErrorMessage';
 import React, { useRef, useState } from "react";
 import Button from "../components/Button";
 import Icon from "../components/Icon";
+import { DropdownMenu } from "../components/DropdownMenu";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
+import { GlassRefraction } from '../components/GlassRefraction';
 import { NumberInput } from '../components/NumberInput';
 import { useConfirm } from "../components/ConfirmDialog";
 import { useTranslation } from "../utils/i18nContext";
@@ -23,7 +25,10 @@ import { formatBytes } from '../utils/format-helpers';
 const DownloadViewsBar: React.FC<{
   config: DownloadViewConfig;
   onApply: (config: DownloadViewConfig) => void;
-}> = ({ config, onApply }) => {
+  search?: React.ReactNode;
+  sort?: React.ReactNode;
+  resultCount?: number;
+}> = ({ config, onApply, search, sort, resultCount }) => {
   const { t } = useTranslation(),
     categories = useCategories(),
     { catalog, error: storageError } = useDownloadViews();
@@ -39,11 +44,12 @@ const DownloadViewsBar: React.FC<{
     [max, setMax] = useState("");
   const { confirm } = useConfirm();
   const changed = !!active && !sameViewConfig(active, config);
-  const root = useRef<HTMLDivElement>(null), conditionKeys = activeDownloadConditions(config.conditions);
+  const root = useRef<HTMLDivElement>(null);
+  const conditionKeys = activeDownloadConditions(config.conditions).filter(key => key !== 'name' || !search);
   const clear = (key?: DownloadConditionKey) => {
     onApply({ ...config, conditions: clearDownloadCondition(config.conditions, key) });
     requestAnimationFrame(() => (root.current?.querySelector<HTMLButtonElement>('.download-filter-chip')
-      ?? root.current?.querySelector<HTMLButtonElement>('.download-views-toolbar button'))?.focus());
+      ?? root.current?.querySelector<HTMLButtonElement>('.download-filters-trigger'))?.focus());
   };
   const conditionLabel = (key: DownloadConditionKey) => t(`views.chip.${key}`);
   const conditionValue = (key: DownloadConditionKey): string => {
@@ -90,127 +96,83 @@ const DownloadViewsBar: React.FC<{
       value: `id:${draft.category}`,
       label: t("views.categoryMissing"),
     });
+  const openFilters = () => {
+    setDraft({ ...config.conditions });
+    setMin(config.conditions.minBytes === undefined ? "" : String(config.conditions.minBytes / 1048576));
+    setMax(config.conditions.maxBytes === undefined ? "" : String(config.conditions.maxBytes / 1048576));
+    setError("");
+    setDialog("filters");
+  };
+  const openSave = () => {
+    setName("");
+    setPinned(true);
+    setError("");
+    setDialog("save");
+  };
+  const viewActionsLabel = changed ? `${t("views.actions")} · ${t("views.modified")}` : t("views.actions");
   return (
     <div className="download-views" ref={root}>
       <div className="download-views-toolbar">
-        <Select
-          ariaLabel={t("views.title")}
-          className="download-views-select"
-          value={catalog.activeId ?? ""}
-          options={[
-            { value: "", label: t("views.current") },
-            ...catalog.views.map((view) => ({
-              value: view.id,
-              label: view.name,
-            })),
-          ]}
-          onChange={(id) => attempt(() => downloadViews.select(id || null))}
-        />
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={<Icon name="filter" size={14} />}
-          onClick={() => {
-            setDraft({ ...config.conditions });
-            setMin(
-              config.conditions.minBytes === undefined
-                ? ""
-                : String(config.conditions.minBytes / 1048576),
-            );
-            setMax(
-              config.conditions.maxBytes === undefined
-                ? ""
-                : String(config.conditions.maxBytes / 1048576),
-            );
-            setError("");
-            setDialog("filters");
-          }}
-        >
-          {t("views.conditions")}
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={storageError}
-          onClick={() => {
-            setName("");
-            setPinned(true);
-            setError("");
-            setDialog("save");
-          }}
-        >
-          {t("views.save")}
-        </Button>
-        {active && (
-          <>
-            {changed && (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() =>
-                  attempt(() => {
-                    downloadViews.save(
-                      active.name,
-                      config,
-                      active.pinned,
-                      active.id,
-                    );
-                  })
-                }
-              >
-                {t("views.update")}
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setName(active.name);
-                setError("");
-                setDialog("rename");
-              }}
-            >
-              {t("views.rename")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-pressed={active.pinned}
-              onClick={() => attempt(() => downloadViews.pin(active.id))}
-            >
-              {t(active.pinned ? "views.unpin" : "views.pin")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                void confirm({
-                  title: t("views.delete"),
-                  message: `${t("views.deleteConfirm")} «${active.name}»`,
-                  danger: true,
-                }).then((ok) => {
-                  if (ok) attempt(() => downloadViews.remove(active.id));
-                });
-              }}
-            >
-              {t("views.delete")}
-            </Button>
-          </>
-        )}
-        {changed && (
-          <span className="download-views-note">{t("views.modified")}</span>
-        )}
+        <GlassRefraction variant="chrome" strength={.8} />
+        {search}
+        <div className="download-list-controls">
+          <Button type="button" className="download-filters-trigger" size="sm" variant="secondary"
+            icon={<Icon name="filter" size={14} />} onClick={openFilters} aria-haspopup="dialog"
+            data-active-filters={conditionKeys.length > 0 || undefined}>
+            {t("views.conditions")}
+          </Button>
+          {sort}
+          <div className="download-view-picker">
+            <Select
+              ariaLabel={t("views.title")}
+              className="download-views-select"
+              value={catalog.activeId ?? ""}
+              options={[
+                { value: "", label: t("views.current") },
+                ...catalog.views.map(view => ({ value: view.id, label: view.name })),
+              ]}
+              onChange={id => attempt(() => downloadViews.select(id || null))}
+            />
+            <DropdownMenu portal
+              renderTrigger={({ open, toggle }) => (
+                <Button type="button" className="download-view-actions-trigger" size="sm" variant="secondary" iconOnly
+                  icon={<Icon name="more-horizontal" size={16} />} aria-haspopup="menu" aria-expanded={open}
+                  aria-label={viewActionsLabel} title={viewActionsLabel} data-modified={changed || undefined} onClick={toggle} />
+              )}
+              items={[
+                ...(active && changed ? [{ key: "update", label: t("views.update"),
+                  onSelect: () => attempt(() => downloadViews.save(active.name, config, active.pinned, active.id)) }] : []),
+                { key: "save", label: t("views.save"), disabled: storageError, onSelect: openSave },
+                ...(active ? [
+                  { key: "rename", label: t("views.rename"), onSelect: () => {
+                    setName(active.name);
+                    setError("");
+                    setDialog("rename");
+                  } },
+                  { key: "pin", label: t(active.pinned ? "views.unpin" : "views.pin"), onSelect: () => attempt(() => downloadViews.pin(active.id)) },
+                  { key: "delete", label: t("views.delete"), danger: true, onSelect: () => {
+                    void confirm({ title: t("views.delete"), message: `${t("views.deleteConfirm")} «${active.name}»`, danger: true })
+                      .then(ok => { if (ok) attempt(() => downloadViews.remove(active.id)); });
+                  } },
+                ] : []),
+              ]} />
+          </div>
+        </div>
       </div>
-      {conditionKeys.length > 0 && <div className="download-active-filters" role="group" aria-label={t('views.activeFilters')}>
-        <div className="download-active-filters-heading"><span>{t('views.activeCount').replace('{count}', String(conditionKeys.length))}</span>
-          <Button size="sm" variant="ghost" onClick={() => clear()}>{t('views.clearFilters')}</Button></div>
-        <div className="download-filter-chips">{conditionKeys.map(key => {
-          const label = conditionLabel(key), value = conditionValue(key);
-          return <Button key={key} size="sm" variant="secondary" className="download-filter-chip" data-filter-key={key}
-            title={`${label}: ${value}`} aria-label={t('views.clearCondition').replace('{label}', label).replace('{value}', value)} onClick={() => clear(key)}>
-            <span>{label}: {value}</span><Icon name="x" size={12} />
-          </Button>;
-        })}</div>
+      {(conditionKeys.length > 0 || resultCount !== undefined) && <div className="download-active-filters">
+        {conditionKeys.length > 0 && <div className="download-filter-chips" role="group" aria-label={t('views.activeFilters')}>
+          {conditionKeys.map(key => {
+            const label = conditionLabel(key), value = conditionValue(key);
+            return <Button key={key} size="sm" variant="secondary" className="download-filter-chip" data-filter-key={key}
+              title={`${label}: ${value}`} aria-label={t('views.clearCondition').replace('{label}', label).replace('{value}', value)} onClick={() => clear(key)}>
+              <span>{label}: {value}</span><Icon name="x" size={12} />
+            </Button>;
+          })}
+        </div>}
+        <div className="download-filter-summary">
+          {conditionKeys.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => clear()}>{t('views.clearFilters')}</Button>}
+          {resultCount !== undefined && <span className="results-count">{t('downloads.resultCount').replace('{count}', String(resultCount))}</span>}
+        </div>
       </div>}
       {missingCategory && (
         <p className="download-views-note">{t("views.categoryMissingHint")}</p>

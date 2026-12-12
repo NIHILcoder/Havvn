@@ -17,10 +17,8 @@
   overflow: hidden;
 }
 .downloads-page > .page-header { height: auto; min-height: var(--topbar-height); flex-wrap: wrap; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
-.downloads-page .page-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: auto; }
-.downloads-page .page-actions > * { flex-shrink: 0; }
-.downloads-page .page-actions > .dropdown-wrapper { min-width: max-content; }
-.downloads-page .page-actions .btn-label { white-space: nowrap; overflow-wrap: normal; }
+.downloads-page .page-actions { width: auto; flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
+.downloads-page .page-actions .btn-label { white-space: normal; overflow-wrap: anywhere; }
 
 /* (fadeIn/slideDown keyframes, .page-loading and .spinner come from base.css —
    it injects after page CSS, so local duplicates would lose anyway.) */
@@ -62,30 +60,22 @@
   .view-mode-toggle { display: none; }
 }
 
-/* === Search + sort — one flat toolbar row === */
-.modern-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-bottom: var(--space-3);
-}
-
+/* Search shares the toolbar with list controls. */
 .modern-search-wrapper {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  flex: 1;
-  min-width: 240px;
+  flex: 1 1 240px;
+  min-width: min(100%, 220px);
 }
 
 .modern-search-box {
   flex: 1;
-  min-width: 200px;
+  min-width: 0;
+  min-height: 32px;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px var(--space-3);
+  padding: 3px var(--space-3);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
@@ -106,6 +96,7 @@
 
 .modern-search-input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
@@ -142,23 +133,7 @@
   color: var(--color-text-primary);
 }
 
-.results-count {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 4px var(--space-3);
-  background: var(--color-accent-bg);
-  border: 1px solid rgba(var(--color-accent-rgb), 0.25);
-  border-radius: var(--radius-sm); /* squared HUD */
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-accent-primary);
-  white-space: nowrap;
-}
-
-/* Sort chips */
-.filter-chips-section,
-.sort-options-section {
+.filter-chips-section {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -177,16 +152,14 @@
   white-space: nowrap;
 }
 
-.filter-chips,
-.sort-chips {
+.filter-chips {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
 }
 
-.filter-chip,
-.sort-chip {
+.filter-chip {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -204,39 +177,16 @@
   white-space: nowrap;
 }
 
-.filter-chip:hover,
-.sort-chip:hover {
+.filter-chip:hover {
   border-color: var(--color-border-strong);
   color: var(--color-text-primary);
 }
 
-.filter-chip.active,
-.sort-chip.active {
+.filter-chip.active {
   background: var(--color-accent-bg);
   border-color: rgba(var(--color-accent-rgb), 0.5);
   color: var(--color-accent-primary);
   font-weight: var(--font-weight-semibold);
-}
-
-.clear-filters-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 4px var(--space-3);
-  background: transparent;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-sm); /* squared HUD */
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-  height: 26px;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.clear-filters-btn:hover {
-  color: var(--color-error);
-  border-color: var(--color-error);
 }
 
 /* === Dropdown menus (page-header actions) === */
@@ -933,9 +883,6 @@ input[type="checkbox"].download-checkbox {
   max-width: 100%;
 }
 
-.downloads-page .page-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
-.downloads-page .page-actions .btn-label { white-space: normal; overflow-wrap: anywhere; }
-.downloads-page .page-actions > .dropdown-wrapper { min-width: 0; }
 .downloads-completion-actions, .remove-confirm { display: flex; flex-wrap: wrap; gap: 8px; }
 .download-item-detailed, .download-item-compact { container: download-row / inline-size; }
 .download-detailed-header { flex-wrap: wrap; }
