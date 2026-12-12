@@ -1,13 +1,44 @@
-.add-downloads { display: grid; gap: 12px; }
+.add-downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .add-downloads > p { margin: 0; color: var(--color-text-secondary); font-size: 12px; line-height: 1.6; }
 .add-downloads > label { font-size: 12px; }
-.add-downloads textarea { width: 100%; resize: vertical; min-height: 96px; font: inherit; padding: 10px; }
+.add-downloads textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 96px;
+  font: 12px/1.6 var(--font-mono, monospace);
+  white-space: pre;
+  overflow: auto;
+  padding: 10px;
+}
 .add-downloads textarea:focus { outline: none; border-color: var(--color-accent-primary); }
 .add-downloads textarea:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: 2px; }
-.add-downloads > .btn { justify-self: start; }
+.add-downloads-files { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .add-downloads-list { max-height: 290px; overflow: auto; border: 1px solid var(--color-border-default); }
 .add-downloads-row { display: flex; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid var(--color-border-default); }
 .add-downloads-row:last-child { border-bottom: 0; }
-.add-downloads-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.add-downloads-source { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.add-downloads-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 12px 8px;
+  font-size: 13px;
+  font-weight: var(--font-weight-semibold);
+}
+.add-downloads-summary [role="status"] {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.add-downloads-row > svg { flex: none; color: var(--color-accent-primary); }
+.add-downloads-row[data-issue] { --source-issue: var(--color-warning); }
+.add-downloads-row[data-issue="invalid"] { --source-issue: var(--color-error); }
+.add-downloads-row[data-issue] :is(svg, small) {
+  color: color-mix(in srgb, var(--source-issue) 62%, var(--color-text-primary));
+}
+.add-downloads-row:not([data-issue]):hover { background-color: var(--color-bg-hover); }
 .add-downloads-row strong { display: block; font-size: 12px; font-weight: 500; }
 .add-downloads-row small { display: block; color: var(--color-text-secondary); font-size: 11px; margin-top: 4px; }

@@ -2,7 +2,7 @@ import { ErrorMessage } from './ErrorMessage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { TorrentFile } from '../../shared/types';
 import { fileProgress } from '../../shared/file-progress';
-import { Icon, IconName } from './Icon';
+import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { useTranslation } from '../utils/i18nContext';
@@ -11,7 +11,7 @@ import { RESOURCE_ECONOMY } from '../../shared/resource-mode';
 import { useVisibleWork } from '../utils/visible-work';
 import { useHostWindow } from '../utils/hostWindow';
 import { VirtualFileList } from './VirtualFileList';
-import { reconcileTorrentFiles, torrentFileKey } from '../utils/torrent-files';
+import { reconcileTorrentFiles, torrentFileIcon, torrentFileKey } from '../utils/torrent-files';
 import './FilePreview.css';
 
 interface FilePreviewProps {
@@ -66,22 +66,6 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ downloadId, onClose })
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
-
-  const getFileIcon = React.useMemo(() => {
-    const iconCache = new Map<string, IconName>();
-    return (fileName: string): IconName => {
-      const ext = fileName.split('.').pop()?.toLowerCase() || '';
-      if (iconCache.has(ext)) return iconCache.get(ext)!;
-      let icon: IconName = 'file';
-      if (['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v'].includes(ext)) icon = 'film';
-      else if (['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma'].includes(ext)) icon = 'music';
-      else if (['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'ico'].includes(ext)) icon = 'image';
-      else if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) icon = 'archive';
-      else if (['pdf', 'doc', 'docx', 'txt', 'rtf', 'odt'].includes(ext)) icon = 'file-text';
-      iconCache.set(ext, icon);
-      return icon;
-    };
-  }, []);
 
   const getFileTypeColor = React.useMemo(() => {
     const colorCache = new Map<string, string>();
@@ -222,7 +206,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ downloadId, onClose })
             <div className={`fp-item ${isDone ? 'fp-item--done' : ''}`}>
               {/* Icon */}
               <div className="fp-item-icon" style={{ color: getFileTypeColor(file.name) }}>
-                <Icon name={getFileIcon(file.name)} size={22} />
+                <Icon name={torrentFileIcon(file.name)} size={22} />
                 <span className="fp-ext-badge">{ext}</span>
               </div>
 

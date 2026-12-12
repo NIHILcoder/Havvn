@@ -91,6 +91,52 @@
   gap: 0;
 }
 
+.tcm-transfer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 14px;
+  margin-bottom: 6px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.tcm-transfer > span { display: flex; align-items: center; gap: 6px; }
+.tcm-transfer > span:first-child { margin-right: auto; gap: 10px; flex-wrap: wrap; }
+.tcm-transfer strong { color: var(--color-text-primary); font-size: 19px; letter-spacing: -.03em; }
+.tcm-transfer svg { color: var(--color-accent-primary); }
+.tcm-transfer [role="progressbar"] { flex: 0 0 100%; background: var(--color-border-default); height: 6px; border-radius: 6px; }
+.tcm-transfer [role="progressbar"] > span { display: block; height: 100%; border-radius: inherit; background: var(--color-accent-primary); }
+
+.tcm-file-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+}
+.tcm-file-search:focus-within { border-color: var(--color-accent-primary); }
+.tcm-file-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  border: none;
+  padding: 10px 0;
+}
+.tcm-file-search input::placeholder { color: var(--color-text-secondary); }
+.tcm-file-search span { font-variant-numeric: tabular-nums; }
+
 /* Group label */
 .tcm-group-label {
   font-size: 0.7rem;
@@ -330,13 +376,17 @@
 
 .tcm-file-size {
   font-size: 0.72rem;
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Priority buttons */
 .tcm-priority-btns {
   display: flex;
   gap: 0.25rem;
+  max-width: 100%;
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -525,6 +575,6 @@
   .tcm-field { gap: var(--space-3); flex-wrap: wrap; }
   .tcm-field-info { flex-basis: 180px; }
   .tcm-file-row { align-items: stretch; flex-direction: column; }
-  .tcm-priority-btns { justify-content: flex-end; }
+  .tcm-priority-btns .tcm-priority-btn { flex: 1 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { .tcm-live-dot { animation: none; } }

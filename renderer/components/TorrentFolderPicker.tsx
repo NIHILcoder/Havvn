@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { Icon } from './Icon';
 import { VirtualFileList } from './VirtualFileList';
 import { useTranslation } from '../utils/i18nContext';
 import './TorrentFolderPicker.css';
@@ -18,6 +19,7 @@ export function TorrentFolderPicker({ folders, onChoose, onClose }: {
     <p className="tfs-folder-count" role="status">{t('filePicker.folderCount').replace('{count}', String(matches.length))}</p>
     <VirtualFileList className="tfs-folders" items={matches} getKey={folder => folder.path} label={t('filePicker.chooseFolder')} estimateSize={56} resetKey={query}
       empty={<p>{t('filePicker.noFolders')}</p>} renderRow={folder => <button type="button" className="tfs-folder-option" title={folder.path} onClick={() => onChoose(folder.path)}>
+        <Icon name="folder" size={17} />
         <span>{folder.path}</span><small>{t('filePicker.folderFiles').replace('{count}', String(folder.count))}</small>
       </button>} />
   </Modal>;

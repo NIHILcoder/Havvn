@@ -5,7 +5,8 @@ import { ErrorMessage } from './ErrorMessage';
  * seed ratio/time, file priorities, tracker management.
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { LensSelection } from './LensSelection';
 import { Download, TorrentFile, TrackerInfo, FilePriority, PeerInfo, TorrentPieces } from '../../shared/types';
 import { peerHostToIPv4 } from '../../shared/ip-range';
 import { Button, Icon, IconName, Toggle } from './index';
@@ -19,7 +20,8 @@ import { classifyMediaKind } from '../../shared/media';
 import { ExternalPlayerModal } from './ExternalPlayerModal';
 import './TorrentControlModal.css';
 import { VirtualFileList } from './VirtualFileList';
-import { reconcileTorrentFiles, torrentFileKey } from '../utils/torrent-files';
+import { filterTorrentFiles, reconcileTorrentFiles, torrentFileIcon, torrentFileKey } from '../utils/torrent-files';
+import { useDownloads } from '../state/downloads';
 import { useEngineCapabilities } from '../utils/useEngineCapabilities';
 import { SeedCallControls } from './SeedCallControls';
 
@@ -45,6 +47,22 @@ const formatBytes = (bytes: number): string => {
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 };
+
+/** Subscribe only while the download tab is visible. No extra engine polling. */
+function TransferSummary({ download }: { download: Download }) {
+  const { t } = useTranslation();
+  const stats = useDownloads(state => state.statsById.get(download.id)) ?? download;
+  const progress = Math.max(0, Math.min(1, stats.progress || 0));
+  const percent = progress === 1 ? 100 : Math.floor(progress * 1000) / 10;
+  return <div className="tcm-transfer">
+    <span><strong>{percent}%</strong> {download.totalSize > 0 && <span>{formatBytes(stats.downloadedBytes)} / {formatBytes(download.totalSize)}</span>}</span>
+    <span title={t('downloads.statDownSpeed')}><Icon name="download" size={15} />{formatSpeed(stats.downSpeedBps)}</span>
+    <span title={t('downloads.statUpSpeed')}><Icon name="upload" size={15} />{formatSpeed(stats.upSpeedBps)}</span>
+    <div role="progressbar" aria-label={t('table.progress')} aria-valuenow={percent}>
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  </div>;
+}
 
 export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
   download,
@@ -91,6 +109,8 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
 
   // Files tab state
   const [files, setFiles] = useState<TorrentFile[]>([]);
+  const [fileSearch, setFileSearch] = useState('');
+  const matchingFiles = useMemo(() => filterTorrentFiles(files, fileSearch), [files, fileSearch]);
   const [externalFile, setExternalFile] = useState<string | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [savingPriority, setSavingPriority] = useState<{ index: number; priority: FilePriority } | null>(null);
@@ -378,6 +398,7 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
               <span className="tcm-tab-label">{t.label}</span>
             </button>
           ))}
+          <LensSelection value={tab} />
         </div>
 
         {/* Content */}
@@ -392,6 +413,7 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
           {/* ── DOWNLOAD TAB ── */}
           {tab === 'download' && (
             <div className="tcm-section">
+              <TransferSummary download={download} />
               {/* Sequential Download */}
               <div className="tcm-field">
                 <div className="tcm-field-info">
@@ -542,21 +564,29 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
                   <div className="tcm-files-hint">
                     {t('tcm.filesHintPre')} <strong>{t('tcm.priority.skip')}</strong> {t('tcm.filesHintPost')}
                   </div>
-                  <VirtualFileList className="tcm-files-list" items={files} getKey={torrentFileKey}
-                    label={t('downloads.files')} estimateSize={65} resetKey={download.id}
+                  <div className="tcm-file-search">
+                    <Icon name="search" size={15} />
+                    <input type="search" placeholder={t('filePicker.searchPlaceholder')} aria-label={t('filePicker.searchPlaceholder')}
+                      value={fileSearch} onChange={event => setFileSearch(event.target.value)} />
+                    <span role="status">{matchingFiles.length} / {files.length}</span>
+                  </div>
+                  <VirtualFileList className="tcm-files-list" items={matchingFiles} getKey={torrentFileKey}
+                    label={t('downloads.files')} estimateSize={65} resetKey={`${download.id}\n${fileSearch}`}
+                    empty={<p className="tcm-files-hint">{t('filePicker.noMatch')}</p>}
                     renderRow={(file, position) => {
                       const idx = torrentFileKey(file, position);
                       const priority: FilePriority = file.priority || 'normal';
+                      const folder = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/'), file.path.lastIndexOf('\\')));
                       return (
                         <div key={idx} className={`tcm-file-row ${priority === 'skip' ? 'skipped' : ''}`}>
                           <div className="tcm-file-info">
-                            <Icon name="file-text" size={14} />
+                            <Icon name={torrentFileIcon(file.name)} size={16} />
                             <div className="tcm-file-details">
-                              <span className="tcm-file-name" title={file.name}>{file.name}</span>
-                              <span className="tcm-file-size">{formatBytes(file.length)}</span>
+                              <span className="tcm-file-name" title={file.path}>{file.name}</span>
+                              <span className="tcm-file-size" title={file.path}>{formatBytes(file.length)}{folder && ` · ${folder}`}</span>
                             </div>
                           </div>
-                          <div className="tcm-priority-btns">
+                          <div className="tcm-priority-btns" role="group" aria-label={file.path}>
                             {classifyMediaKind(file.path) !== 'other' && <Button size="sm" variant="ghost" iconOnly disabled={busy} title={t('external.title')} aria-label={t('external.title')} onClick={() => setExternalFile(file.path)} icon={<Icon name="external-link" size={14} />} />}
                             {(['skip', 'low', 'normal', 'high'] as FilePriority[]).map(p => (
                               <Button
@@ -772,8 +802,7 @@ export const TorrentControlModal: React.FC<TorrentControlModalProps> = ({
     {externalFile && <ExternalPlayerModal downloadId={download.id} relativePath={externalFile} onClose={() => setExternalFile(null)} />}
     {peerMenu && (
       <ContextMenu
-        x={peerMenu.x}
-        y={peerMenu.y}
+        anchor={peerMenu}
         onClose={() => setPeerMenu(null)}
         items={peerHostToIPv4(peerMenu.address) === null
           ? [{

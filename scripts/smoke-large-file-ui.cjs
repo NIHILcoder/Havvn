@@ -1,7 +1,8 @@
 // Build with: npx webpack --config scripts/large-file-ui.webpack.cjs
+const lens = process.argv.includes('--lens');
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...(lens ? ['--lens'] : [])], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
@@ -10,11 +11,11 @@ if (!process.versions.electron) {
   const root = path.resolve(__dirname, '..'), out = path.join(root, 'dist/large-file-ui');
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'havvn-large-files-'));
   app.setPath('userData', path.join(temp, 'profile'));
-  app.disableHardwareAcceleration();
+  if (!lens) app.disableHardwareAcceleration();
   const deadline = setTimeout(() => { console.error('Large-file UI deadline'); app.exit(1); }, 150000);
   app.whenReady().then(async () => {
     const win = new BrowserWindow({ show: false, width: 1120, height: 900, webPreferences: {
-      sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true,
+      sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: !lens,
     } });
     const errors = [], checks = [], metrics = [];
     win.webContents.on('console-message', details => { if (details.level === 'error') errors.push(details.message); });
@@ -26,6 +27,11 @@ if (!process.versions.electron) {
       assert.fail(name + ': ' + JSON.stringify(await run(() => ({ text: document.body.textContent.slice(-1600),
         rows: document.querySelectorAll('[data-file-row]').length, focused: document.activeElement?.outerHTML.slice(0, 250) }))));
     };
+    if (lens) {
+      await require('./fixtures/torrent-lens.cjs')({ app, win, run, until, pause, out });
+      assert.deepEqual(errors, []);
+      win.destroy(); clearTimeout(deadline); app.exit(0); return;
+    }
     const mount = async (kind, count, layout) => {
       await win.loadFile(path.join(out, 'index.html'));
       await until('Fixture loaded', () => !!window.fixture);
