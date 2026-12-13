@@ -5,6 +5,7 @@ import { ErrorMessage } from '../components/ErrorMessage';
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { LensSelection } from '../components/LensSelection';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { RSSFeed, RSSItem, RSSRule } from '../../shared/types';
 import { Button, Icon, EmptyState, CategorySelect, DropdownMenu, useConfirm } from '../components';
@@ -483,6 +484,7 @@ const RSSPage: React.FC = () => {
           <button className={`rss-tab ${tab === 'rules' ? 'active' : ''}`} onClick={() => { setTab('rules'); loadRules(); }}>
             {t('rss.tab.rules')} {rules.length > 0 && `(${rules.length})`}
           </button>
+          <LensSelection value={tab} />
         </div>
       </div>
 
