@@ -63,6 +63,8 @@
   gap: 1rem;
 }
 
+.search-page > .page-content { --search-content-pad-start: 1.25rem; }
+
 /* Search form */
 .search-form {
   flex-shrink: 0;
@@ -1076,7 +1078,7 @@
   .search-page .results-filters .min-seeds { justify-content: space-between; }
 }
 @container search (max-width: 520px) {
-  .search-page > .page-content { padding: 12px; }
+  .search-page > .page-content { padding: 12px; --search-content-pad-start: 12px; }
   .search-page .results-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search-page .results-filters .min-seeds { grid-column: 1 / -1; }
   .search-page .results-add-options, .search-page .search-extra-filters { grid-template-columns: minmax(0, 1fr); }
