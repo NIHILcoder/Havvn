@@ -57,7 +57,7 @@ export function MediaBufferStatus({ media, downloadId, resolving = false, transc
   }, [media]);
   const phase = playbackPhase(snapshot, source, resolving, transcoded);
   const failed = ['decodeError', 'networkError', 'downloadError'].includes(phase);
-  return <div className={`media-buffer-status${failed ? ' has-error' : ''}${resolving ? ' is-resolving' : ''}`}>
+  return <div data-phase={phase} className={`media-buffer-status${failed ? ' has-error' : ''}${resolving ? ' is-resolving' : ''}`}>
     {resolving && !failed && phase !== 'downloadPaused' && <span className="spinner spinner-lg" aria-hidden="true" />}
     {snapshot.attached && <span className="media-buffer-ahead" title={t('player.buffer.hint')}>{t('player.buffer.available')} {Math.floor(ahead)} {t('player.buffer.seconds')}</span>}
     <span className="media-buffer-phase" role="status" aria-live="polite">{t(`player.phase.${phase}`)}</span>

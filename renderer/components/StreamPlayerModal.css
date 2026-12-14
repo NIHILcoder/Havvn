@@ -133,12 +133,15 @@
   flex-direction: column;
   width: 100%;
   min-height: 0;
+  max-height: 100%;
 }
 
 .player-stage:fullscreen {
   background: #000;
   justify-content: center;
 }
+.player-stage:fullscreen .media-buffer-status { position: absolute; top: 0; inset-inline: 0; }
+.player-stage:fullscreen .media-buffer-status:is([data-phase="playing"], [data-phase="paused"]) { display: none; }
 
 .player-stage:fullscreen .player-video {
   max-height: none;
@@ -149,6 +152,8 @@
 
 .player-video {
   width: 100%;
+  min-height: 0;
+  object-fit: contain;
   max-height: 70vh;
   background: #000;
   outline: none;
@@ -561,6 +566,75 @@
 .player-header { position: relative; }
 .player-track-menu { position: static; }
 .player-track-menu > .player-sub-panel { right: 12px; top: calc(100% + 4px); width: 320px; min-width: 0; max-width: calc(100% - 24px); }
+.player-header { gap: 8px; }
+.player-title { flex: 1; }
+.player-track-menu { anchor-scope: --player-trigger; }
+.player-track-menu > button { anchor-name: --player-trigger; }
+.player-track-menu > .player-sub-panel {
+  position-anchor: --player-trigger;
+  right: clamp(12px, anchor(right), 100% - 332px);
+  max-height: min(320px, 52vh);
+}
+.player-menu-title {
+  font-size: 13px;
+  color: var(--color-text-primary);
+  font-weight: 650;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  margin-bottom: 4px;
+}
+.player-track-menu .player-sub-item { flex-shrink: 0; }
+.player-sub-panel .player-sub-empty { text-align: start; line-height: 1.45; }
+@container player (max-width: 760px) {
+  .player-cast-label, .player-badge { display: none; }
+  .player-header { gap: 4px; padding-inline: 8px; }
+  .player-header .player-cast-btn { padding: 7px; }
+}
+@container player (max-width: 460px) {
+  .player-title-icon { display: none; }
+  .player-header { flex-wrap: wrap; }
+  .player-title { flex-basis: 100%; }
+  .player-track-menu > .player-sub-panel { max-height: 42vh; }
+}
+html[data-material="lens"][data-glass-scopes~="player"] .player-modal {
+  & .player-header { background: linear-gradient(120deg, #ffffff0b, transparent); }
+  & :is(.player-title-icon, .player-close, .player-cast-btn, .player-file-chip) { border-radius: 99px; }
+  & .player-cast-btn {
+    background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+    border-color: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+  }
+  & .player-cast-btn:is(:hover, .active) {
+    color: var(--color-text-primary);
+    background: color-mix(in srgb, var(--color-text-primary) 14%, transparent);
+    box-shadow: inset 0 1px 1px #ffffff57;
+  }
+}
+html[data-material="lens"][data-glass-scopes~="menus"] :is(.player-sub-panel, .pc-menu) {
+  padding: 6px;
+  & :is(.player-sub-item, .pc-menu-item) {
+    clip-path: none;
+    border-radius: 11px;
+    min-height: 34px;
+    color: var(--color-text-primary);
+  }
+  & :is(.player-sub-item, .pc-menu-item).active {
+    color: var(--color-text-primary);
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    font-weight: 650;
+  }
+  & .player-sub-item.active:not(:has(.player-playlist-check))::after { content: '✓'; margin-inline-start: auto; }
+}
 .player-next-countdown { position: absolute; z-index: 7; bottom: 80px; right: 20px; width: min(440px, calc(100% - 40px)); padding: 16px; background: var(--color-bg-secondary); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .player-next-countdown p { margin: 0 0 12px; color: var(--color-text-primary); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .player-next-countdown > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.player-stage:has(.player-next-countdown) {
+  position: relative;
+  anchor-scope: --player-transport;
+  & > .pc { anchor-name: --player-transport; }
+  & > .player-next-countdown {
+    position-anchor: --player-transport;
+    bottom: calc(anchor(top, 110px) + 10px);
+    max-height: max(86px, calc(100% - 136px));
+    overflow: auto;
+  }
+}

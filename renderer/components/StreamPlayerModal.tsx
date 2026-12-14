@@ -16,6 +16,7 @@ import { downloadsModel } from '../state/downloads';
 import { Icon } from './Icon';
 import { QRCode } from './QRCode';
 import { PlayerControls } from './PlayerControls';
+import { PlayerMenu } from './PlayerMenu';
 import { MediaBufferStatus } from './MediaBufferStatus';
 import { EpisodePrefetchControl } from './EpisodePrefetchControl';
 import { PlayerPreferencesPanel } from './PlayerPreferencesPanel';
@@ -805,100 +806,79 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
             )}
           </div>
           {playlist.length > 1 && (
-            <div className="player-sub-wrap">
-              <button
-                className={`player-cast-btn ${playlistOpen ? 'active' : ''}`}
-                onClick={() => { setPlaylistOpen((o) => !o); setAudioOpen(false); setSubOpen(false); }}
-                title={t('player.playlist')}
-              >
+            <PlayerMenu kind="playlist" label={t('player.playlist')} open={playlistOpen}
+              onOpenChange={open => { setPlaylistOpen(open); setAudioOpen(false); setSubOpen(false); }}
+              trigger={<>
                 <Icon name="list" size={15} />
                 <span className="player-cast-label">
                   {playlistPos >= 0 ? `${playlistPos + 1}/${playlist.length}` : t('player.playlist')}
                 </span>
+              </>}>
+              <button className={`player-sub-item ${autoNext ? 'active' : ''}`} onClick={toggleAutoNext}>
+                <Icon name="skip-forward" size={13} />
+                <span>{t('player.autoNext')}</span>
+                <span className="player-playlist-check" aria-hidden="true">{autoNext && <Icon name="check" size={14} />}</span>
               </button>
-              {playlistOpen && (
-                <div className="player-sub-panel player-playlist">
-                  <button className={`player-sub-item ${autoNext ? 'active' : ''}`} onClick={toggleAutoNext}>
-                    <Icon name="skip-forward" size={13} />
-                    <span>{t('player.autoNext')}</span>
-                    <span className="player-playlist-check" aria-hidden="true">{autoNext && <Icon name="check" size={14} />}</span>
-                  </button>
-                  {playlist.map((f, i) => (
-                    <button
-                      key={f.index}
-                      className={`player-sub-item ${f.index === activeIndex ? 'active' : ''}`}
-                      onClick={() => { setPlaylistOpen(false); selectFile(f.index); }}
-                      title={f.path}
-                    >
-                      <span className="player-playlist-num">{i + 1}</span>
-                      <span>{f.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+              {playlist.map((f, i) => (
+                <button
+                  key={f.index}
+                  className={`player-sub-item ${f.index === activeIndex ? 'active' : ''}`}
+                  onClick={() => { setPlaylistOpen(false); selectFile(f.index); }}
+                  title={f.path}
+                >
+                  <span className="player-playlist-num">{i + 1}</span>
+                  <span>{f.label}</span>
+                </button>
+              ))}
+            </PlayerMenu>
           )}
           {activeFile?.kind === 'video' && (
-            <div className="player-sub-wrap player-track-menu">
-              <button
-                className={`player-cast-btn ${audioOpen ? 'active' : ''}`}
-                onClick={() => { setAudioOpen((o) => !o); setPlaylistOpen(false); setSubOpen(false); }}
-                title={t('player.audioTracks')}
-              >
+            <PlayerMenu kind="tracks" label={t('player.audioTracks')} open={audioOpen}
+              onOpenChange={open => { setPlaylistOpen(false); setAudioOpen(open); setSubOpen(false); }}
+              trigger={<>
                 <Icon name="music" size={15} />
                 <span className="player-cast-label">{audioTrackIndex !== null ? `A${audioTrackIndex + 1}` : 'A'}</span>
+              </>}>
+              <button
+                className={`player-sub-item ${audioTrackIndex === null ? 'active' : ''}`}
+                onClick={() => selectAudio(null)}
+              >
+                {t('player.audioDefault')}
               </button>
-              {audioOpen && (
-                <div className="player-sub-panel">
-                  <button
-                    className={`player-sub-item ${audioTrackIndex === null ? 'active' : ''}`}
-                    onClick={() => selectAudio(null)}
-                  >
-                    {t('player.audioDefault')}
-                  </button>
-                  <PlayerTrackCatalogState status={audioCatalog.status} empty={!audioTracks.length} kind="audio" onRetry={audioCatalog.retry} />
-                  {audioTracks.map((tr) => (
-                    <button
-                      key={tr.index}
-                      className={`player-sub-item ${audioTrackIndex === tr.index ? 'active' : ''}`}
-                      onClick={() => selectAudio(tr)}
-                    >
-                      <Icon name="music" size={13} />
-                      <span>{tr.label}{tr.isDefault ? ' ●' : ''}</span>
-                    </button>
-                  ))}
-                  <div className="player-sub-empty">{t('player.audioSwitchNote')}</div>
-                </div>
-              )}
-            </div>
+              <PlayerTrackCatalogState status={audioCatalog.status} empty={!audioTracks.length} kind="audio" onRetry={audioCatalog.retry} />
+              {audioTracks.map((tr) => (
+                <button
+                  key={tr.index}
+                  className={`player-sub-item ${audioTrackIndex === tr.index ? 'active' : ''}`}
+                  onClick={() => selectAudio(tr)}
+                >
+                  <Icon name="music" size={13} />
+                  <span>{tr.label}{tr.isDefault ? ' ●' : ''}</span>
+                </button>
+              ))}
+              <div className="player-sub-empty">{t('player.audioSwitchNote')}</div>
+            </PlayerMenu>
           )}
           {activeFile?.kind === 'video' && (
-            <div className="player-sub-wrap player-track-menu">
-              <button
-                className={`player-cast-btn ${subOpen ? 'active' : ''}`}
-                onClick={() => { setSubOpen((o) => !o); setPlaylistOpen(false); setAudioOpen(false); }}
-                title={t('player.subtitles')}
-              >
+            <PlayerMenu kind="tracks" label={t('player.subtitles')} open={subOpen}
+              onOpenChange={open => { setPlaylistOpen(false); setAudioOpen(false); setSubOpen(open); }}
+              trigger={<>
                 <Icon name="file-text" size={15} />
                 <span className="player-cast-label">{subActiveKey ? 'CC ●' : 'CC'}</span>
+              </>}>
+              <button className={`player-sub-item ${!subActiveKey ? 'active' : ''}`} onClick={() => selectSubtitle(null)}>
+                {t('player.subOff')}
               </button>
-              {subOpen && (
-                <div className="player-sub-panel">
-                  <button className={`player-sub-item ${!subActiveKey ? 'active' : ''}`} onClick={() => selectSubtitle(null)}>
-                    {t('player.subOff')}
+              <PlayerTrackCatalogState status={subCatalog.status} empty={!subTracks.length} kind="subtitles" onRetry={subCatalog.retry} />
+              {subTracks.length > 0 && (
+                subTracks.map((tr) => (
+                  <button key={tr.key} className={`player-sub-item ${subActiveKey === tr.key ? 'active' : ''}`} onClick={() => selectSubtitle(tr.key)}>
+                    <Icon name={tr.source === 'embedded' ? 'film' : 'file-text'} size={13} />
+                    <span>{tr.label}</span>
                   </button>
-                  <PlayerTrackCatalogState status={subCatalog.status} empty={!subTracks.length} kind="subtitles" onRetry={subCatalog.retry} />
-                  {subTracks.length > 0 && (
-                    subTracks.map((tr) => (
-                      <button key={tr.key} className={`player-sub-item ${subActiveKey === tr.key ? 'active' : ''}`} onClick={() => selectSubtitle(tr.key)}>
-                        <Icon name={tr.source === 'embedded' ? 'film' : 'file-text'} size={13} />
-                        <span>{tr.label}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
+                ))
               )}
-            </div>
+            </PlayerMenu>
           )}
           <button
             className={`player-cast-btn ${castOpen ? 'active' : ''}`}
@@ -1048,10 +1028,10 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
           </div>
         )}
 
-        <div className="player-note">
+        {(!historyPlayback || transcoded) && <div className="player-note">
           <Icon name="info" size={12} />
           <span>{transcoded ? t('player.transcodingNote') : t('player.note')}</span>
-        </div>
+        </div>}
         {PUBLIC_BROWSER_SHARING_ENABLED && browserSetup && <DirectShareModal accessOnly onClose={() => setBrowserSetup(false)}
           onReady={() => { setBrowserSetup(false); void handleRemote(); }} />}
         {external && <ExternalPlayerModal downloadId={downloadId} relativePath={external.path} position={external.position}

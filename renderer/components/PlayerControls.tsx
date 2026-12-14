@@ -1,8 +1,7 @@
 /**
  * PlayerControls — the Ember control bar shared by the in-app players.
  *
- * Sits UNDER the media element (the concept's `.scrub` row): flat panel, mono
- * timecodes, an ember progress track with a playhead dot and a buffered ghost,
+ * Transport row with mono timecodes, a progress track with a playhead dot,
  * volume, fullscreen. It only drives a plain <video>/<audio> element — playback
  * events keep firing from the element itself, so watch-together sync and the
  * codec-fallback logic see no difference from the native controls.
@@ -10,7 +9,9 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon } from './Icon';
+import { GlassRefraction, PanelRefraction } from './GlassRefraction';
 import { useTranslation } from '../utils/i18nContext';
+import { PlayerMenu } from './PlayerMenu';
 import { readBufferedRanges, type BufferedRange } from '../../shared/playback-buffer';
 import './PlayerControls.css';
 
@@ -75,6 +76,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   // black rectangle — instanceof alone can't tell the difference.
   const [hasVideo, setHasVideo] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLSpanElement>(null);
   const dragging = useRef(false);
   const dragTarget = useRef<number | null>(null);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
@@ -107,6 +110,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   useEffect(() => {
     if (!media) return;
     setRateOpen(false);
+    if (preview.current) preview.current.hidden = true;
     if (rateRef.current !== 1 && media.playbackRate !== rateRef.current) {
       media.playbackRate = rateRef.current;
     }
@@ -152,24 +156,41 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     else { media.currentTime = Math.max(0, next - timeOffset); setTime(media.currentTime); }
   }, [media, canSeek, totalDuration, timeOffset, onSeek]);
 
-  const seekTo = useCallback((clientX: number) => {
+  const pointAt = (event: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
     const bar = barRef.current;
+    const hint = preview.current;
     if (!bar || !media || !canSeek) return;
-    const r = bar.getBoundingClientRect();
-    const frac = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
-    const target = frac * totalDuration;
+    const rect = bar.getBoundingClientRect();
+    if (!rect.width) return;
+    const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const target = fraction * totalDuration;
+    // Hover never asks the decoder for a frame. Only move the floating label.
+    if (hint && bar.offsetParent) {
+      const x = bar.offsetLeft + fraction * bar.offsetWidth;
+      const bottom = bar.offsetParent.clientHeight - bar.offsetTop + 12;
+      const label = fmtTime(target);
+      if (hint.textContent !== label) hint.textContent = label;
+      hint.style.setProperty('--pc-preview-x', x + 'px');
+      hint.style.bottom = bottom + 'px';
+      hint.hidden = false;
+    }
+    if (!commit) return;
     if (onSeek) { dragTarget.current = target; setScrubTime(target); }
     else seek(target);
-  }, [media, canSeek, totalDuration, onSeek, seek]);
-
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (!canSeek) return;
-    dragging.current = true;
-    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* Synthetic events have no active pointer. */ }
-    seekTo(e.clientX);
   };
-  const onPointerMove = (e: React.PointerEvent) => { if (dragging.current) seekTo(e.clientX); };
-  const cancelDrag = () => { dragging.current = false; dragTarget.current = null; setScrubTime(null); };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!canSeek || event.button !== 0) return;
+    dragging.current = true;
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* Synthetic events have no active pointer. */ }
+    pointAt(event, true);
+  };
+  const cancelDrag = () => {
+    dragging.current = false;
+    dragTarget.current = null;
+    setScrubTime(null);
+    if (preview.current) preview.current.hidden = true;
+  };
   const onPointerUp = () => {
     const target = dragTarget.current;
     cancelDrag();
@@ -177,7 +198,11 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     if (onSeek && target !== null) seek(target);
   };
 
-  const toggleMute = useCallback(() => { if (media) media.muted = !media.muted; }, [media]);
+  const toggleMute = useCallback(() => {
+    if (!media) return;
+    if (media.volume === 0) { media.volume = 0.5; media.muted = false; }
+    else media.muted = !media.muted;
+  }, [media]);
   const setVol = (v: number) => {
     if (!media) return;
     media.volume = v;
@@ -229,19 +254,58 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     return () => mediaWindow?.removeEventListener('keydown', onKey);
   }, [media, mediaWindow, toggle, toggleMute, toggleFullscreen, canSeek, absoluteTime, seek, fullscreenTarget, canPip, togglePip]);
 
+  // Only hide controls that cover video. Leave audio and subtitle rows alone.
+  useEffect(() => {
+    const panel = controls.current;
+    const stage = panel?.parentElement;
+    if (!playing || !panel || !stage?.matches('.player-stage, .room-player-cinema') || !fullscreenTarget || rateOpen ||
+        !media || media.classList.contains('room-player-video-hidden')) return;
+    const doc = panel.ownerDocument;
+    const host = doc.defaultView;
+    if (!host) return;
+    let timer: number;
+    const wake = () => {
+      panel.removeAttribute('data-idle');
+      host.clearTimeout(timer);
+      timer = host.setTimeout(() => {
+        if (!dragging.current && !panel.matches(':hover, :has(:focus-visible), :has(:active)') &&
+            host.getComputedStyle(panel).getPropertyValue('--pc-overlay').trim() === '1') {
+          panel.setAttribute('data-idle', '');
+        }
+      }, 2600);
+    };
+    wake();
+    const events = ['pointermove', 'pointerdown', 'pointerup', 'pointerleave', 'focusin', 'focusout'];
+    for (const event of events) stage.addEventListener(event, wake);
+    doc.addEventListener('keydown', wake, true);
+    doc.addEventListener('fullscreenchange', wake);
+    media.addEventListener('seeking', wake);
+    return () => {
+      host.clearTimeout(timer);
+      panel.removeAttribute('data-idle');
+      for (const event of events) stage.removeEventListener(event, wake);
+      doc.removeEventListener('keydown', wake, true);
+      doc.removeEventListener('fullscreenchange', wake);
+      media.removeEventListener('seeking', wake);
+    };
+  }, [playing, media, fullscreenTarget, rateOpen]);
+
+  const level = muted ? 0 : volume;
   const pct = Number.isFinite(totalDuration) ? Math.min(100, displayTime / totalDuration * 100) : 100;
 
   return (
-    <div className="pc">
+    <div className="pc" ref={controls}>
+      <GlassRefraction animatedStrength toneVideo={media?.tagName === 'VIDEO' ? media as HTMLVideoElement : undefined} />
       <button className="pc-btn pc-play" onClick={toggle} title={playing ? t('player.pause') : t('player.play')}>
-        <Icon name={playing ? 'pause' : 'play'} size={15} />
+        <Icon name={playing ? 'pause' : 'play'} size={18} />
       </button>
       <span className="pc-time">{fmtTime(displayTime)}</span>
       <div
         ref={barRef}
         className={`pc-bar ${canSeek ? '' : 'pc-bar-static'}`}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
+        onPointerMove={event => pointAt(event, dragging.current)}
+        onPointerLeave={() => { if (!dragging.current && preview.current) preview.current.hidden = true; }}
         onPointerUp={onPointerUp}
         onPointerCancel={cancelDrag}
         onLostPointerCapture={cancelDrag}
@@ -266,6 +330,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         })}
         <span className="pc-fill" style={{ width: `${pct}%` }} />
       </div>
+      {canSeek && <span className="pc-grip" aria-hidden="true"><PanelRefraction thumb /></span>}
+      {canSeek && <span className="pc-hint" ref={preview} hidden aria-hidden="true" />}
       <span className="pc-time pc-duration">{Number.isFinite(totalDuration) ? fmtTime(totalDuration) : '· · ·'}</span>
       <button className="pc-btn" onClick={toggleMute} title={muted || volume === 0 ? t('player.unmute') : t('player.mute')}>
         <Icon name={muted || volume === 0 ? 'volume-x' : 'volume-2'} size={15} />
@@ -276,28 +342,25 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         min={0}
         max={1}
         step={0.05}
-        value={muted ? 0 : volume}
+        value={level}
+        style={{ '--pc-volume': level } as React.CSSProperties}
+        aria-valuetext={Math.round(level * 100) + '%'}
         onChange={(e) => setVol(Number(e.target.value))}
         aria-label={t('player.volume')}
       />
-      <div className="pc-rate-wrap">
-        <button
-          className={`pc-btn pc-rate ${rate !== 1 ? 'active' : ''}`}
-          onClick={() => setRateOpen((o) => !o)}
-          title={t('player.speed')}
-        >
-          {rate}×
-        </button>
-        {rateOpen && (
-          <div className="pc-menu">
-            {RATES.map((r) => (
-              <button key={r} className={`pc-menu-item ${rate === r ? 'active' : ''}`} onClick={() => applyRate(r)}>
-                {r}×
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <span className="pc-grip" aria-hidden="true" style={{ '--pc-volume': level } as React.CSSProperties}>
+        <PanelRefraction thumb />
+      </span>
+      <span className="pc-hint pc-level" aria-hidden="true">{Math.round(level * 100)}%</span>
+      <PlayerMenu kind="rate" label={t('player.speed')} trigger={rate + '×'} active={rate !== 1}
+        open={rateOpen} onOpenChange={setRateOpen}>
+        {RATES.map(r => (
+          <button type="button" key={r} className={rate === r ? 'pc-menu-item active' : 'pc-menu-item'}
+            aria-pressed={rate === r} onClick={() => applyRate(r)}>
+            {r}× {rate === r && <Icon name="check" size={14} />}
+          </button>
+        ))}
+      </PlayerMenu>
       {children}
       {canPip && (
         <button className="pc-btn" onClick={togglePip} title={pip ? t('player.pipExit') : t('player.pip')}>
