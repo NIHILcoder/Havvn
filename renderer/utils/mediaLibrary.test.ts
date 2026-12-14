@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { MEDIA_LIBRARY_KEY, readMediaLibrary, rememberMediaLibrary, classifyLibraryItem, hideMediaLibraryItem, restoreHiddenMedia, scanMediaLibrary, subscribeMediaLibrary } from './mediaLibrary';
+import { MEDIA_LIBRARY_KEY, readMediaLibrary, rememberMediaLibrary, classifyLibraryItem, removeLibraryItem, restoreLibraryItem, hideMediaLibraryItem, restoreHiddenMedia, scanMediaLibrary, subscribeMediaLibrary } from './mediaLibrary';
 import { libraryKey, mergeMediaLibrary, MEDIA_LIBRARY_LIMIT } from '../../shared/media-library';
 import type { MediaLibrarySource } from '../../shared/media-library';
 import type { Download } from '../../shared/types';
@@ -18,6 +18,31 @@ it('persists classification independently from playback, including a restart, hi
   expect(readMediaLibrary().items[0].manual?.title).toBe('Corrected');
   clearWatchHistory(); rememberMediaLibrary([], watchEntries()); rememberMediaLibrary([{ ...sources[0], download: { ...download, id: 'new' } }], []);
   expect(readMediaLibrary().items[0].manual?.title).toBe('Corrected'); expect(watchEntries()).toEqual([]);
+});
+it('keeps an individually removed card out of history and torrent scans until undone', () => {
+  const file = sources[0].files[0];
+  const secondFile = { ...file, path: 'Show/S01E02.mp4', index: 1 };
+  const both = [{ ...sources[0], files: [file, secondFile] }];
+  const watch: WatchEntry = { identity: 'hash', downloadId: 'one', title: 'Show', path: file.path, fileIndex: 0,
+    position: 22, duration: 100, lastOpened: 1, updatedAt: 1, completed: false };
+  expect(saveWatch(watch, beginWatch(watch.identity, watch.path))).toBe(true);
+  rememberMediaLibrary(both, watchEntries());
+  const item = readMediaLibrary().items.find(row => row.path === file.path)!;
+  expect(classifyLibraryItem(item, { kind: 'series', title: 'My title', season: 1, episode: 1 })).toBe(true);
+  const removed = removeLibraryItem(item)!;
+  const refreshed = [{ ...both[0], download: { ...download, id: 'later' } }];
+
+  expect(rememberMediaLibrary(refreshed, watchEntries())).toBe(true);
+  const persisted = readMediaLibrary();
+  expect(persisted.excluded.has(libraryKey(item))).toBe(true);
+  expect(persisted.items.map(row => row.path)).toEqual([secondFile.path]);
+  expect(mergeMediaLibrary(persisted.items, refreshed, watchEntries(), 1, persisted.excluded)).toEqual(persisted.items);
+  expect(watchEntries()[0].position).toBe(22);
+
+  expect(restoreLibraryItem(removed)).toBe(true);
+  expect(rememberMediaLibrary(refreshed, watchEntries())).toBe(true);
+  expect(readMediaLibrary().items.find(row => row.path === file.path)?.manual?.title).toBe('My title');
+  expect(readMediaLibrary().excluded.size).toBe(0);
 });
 it('bounds the index and prioritizes manual corrections when new media arrive', () => {
   const files = Array.from({ length: 600 }, (_, index) => ({ ...sources[0].files[0], path: 'Show/' + index + '.mp4', index }));

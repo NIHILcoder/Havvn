@@ -2,23 +2,29 @@
 // Runs in a separate Electron profile; never opens the user's downloads/account.
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; }); child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
   const { app, BrowserWindow, ipcMain } = require('electron');
   const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
   const root = path.resolve(__dirname, '..'), out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'havvn-watch-history-'));
-  app.setPath('userData', path.join(out, 'profile')); app.disableHardwareAcceleration();
+  const benchmark = process.argv.includes('--lens-performance');
+  const playerLens = process.argv.includes('--player-lens');
+  app.setPath('userData', path.join(out, 'profile'));
+  if (!benchmark && !playerLens) app.disableHardwareAcceleration();
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-  const deadline = setTimeout(() => { console.error('watch history deadline'); app.exit(1); }, 95000);
+  const deadline = setTimeout(() => { console.error('watch history deadline'); app.exit(1); }, playerLens ? 150000 : 95000);
   app.on('window-all-closed', () => {}); let service;
   app.whenReady().then(async () => {
     const ffmpeg = require('ffmpeg-static');
     const source = path.join(out, 'S01E01.mp4'), second = path.join(out, 'S01E02.mp4');
-    require('node:child_process').execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=320x180:r=10:d=15',
+    const picture = playerLens
+      ? 'gradients=s=1280x720:r=24:d=15:c0=0x141839:c1=0x627af5:c2=0xff785b:c3=0x12102e:n=4:type=spiral:speed=0.03:seed=89,format=yuv420p'
+      : 'color=c=gray:s=320x180:r=10:d=15';
+    require('node:child_process').execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', picture,
       '-f', 'lavfi', '-i', 'sine=frequency=440:duration=15', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=15',
       '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac',
-      '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=rus', '-disposition:a:0', 'default', '-disposition:a:1', '0', '-movflags', '+faststart', source], { windowsHide: true, timeout: 15000 });
+      '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=rus', '-disposition:a:0', 'default', '-disposition:a:1', '0', '-movflags', '+faststart', source], { windowsHide: true, timeout: playerLens ? 60000 : 15000 });
     fs.copyFileSync(source, second);
     let d = { id: 'test', infoHash: 'abc', name: 'Test series', status: 'paused', progress: 1, savePath: out, peers: 0 };
     let files = [source, second].map(p => ({ name: path.basename(p), path: path.basename(p), length: fs.statSync(p).size, downloaded: fs.statSync(p).size, progress: 1 }));
@@ -53,11 +59,13 @@ if (!process.versions.electron) {
       return { ok: true, kind: externalKind, startTime: position, ...(target ? { update: { id: 'handoff', session, entry: { ...target,
         position: 8, duration: 15, completed: false, lastOpened: Date.now(), updatedAt: Date.now() } } } : {}) };
     });
-    const css = ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/pages/WatchHistoryPage.css',
+    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css',
+      'renderer/styles/appearance-scenes.css', 'renderer/styles/appearance.css', 'renderer/pages/WatchHistoryPage.css',
       'renderer/components/StreamPlayerModal.css', 'renderer/components/PlayerControls.css', 'renderer/components/MediaBufferStatus.css', 'renderer/components/PlayerPreferencesPanel.css', 'renderer/components/Modal.css', 'renderer/components/ExternalPlayer.css', 'renderer/components/Select.css']
-      .map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
-    const page = path.join(out, 'preview.html'); fs.writeFileSync(page, '<html><style>' + css + 'body{background:#101114}</style><div id="root"></div></html>');
-    const win = new BrowserWindow({ show: false, width: 1050, height: 720, webPreferences: { nodeIntegration: true, contextIsolation: false, offscreen: true, backgroundThrottling: false } });
+      .map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')
+        .replace(/\.\.\/assets\/scenes\/([a-z]+\.svg)/g, (_, file) => 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(root, 'renderer/assets/scenes', file)).toString('base64'))).join('\n');
+    const page = path.join(out, 'preview.html'); fs.writeFileSync(page, '<html data-theme="dark"><meta charset="utf-8"><style>' + css + 'body{background:#101114}#root{height:100vh}</style><div id="root"></div></html>');
+    const win = new BrowserWindow({ show: false, width: 1050, height: 720, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false } });
     const rendererErrors = [];
     win.webContents.on('console-message', event => { console.log('[renderer]', event.message); if (event.level === 'error') rendererErrors.push(event.message); });
     win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, webPreferences: { offscreen: true, backgroundThrottling: false } } }));
@@ -65,7 +73,9 @@ if (!process.versions.electron) {
     const run = async code => { try { return await win.webContents.executeJavaScript(code); } catch(error) { console.error('Failed renderer step:', code); throw error; } };
     const wait = async expression => {
       for (let i = 0; i < 100; i++) { if (await run(expression)) return; await new Promise(r => setTimeout(r, 100)); }
-      fs.writeFileSync(path.join(out, 'failure.png'), (await win.webContents.capturePage()).toPNG()); console.log('Failure state', await run(`JSON.stringify({calls,toasts,video:current()?{time:current().currentTime,ready:current().readyState,paused:current().paused}:null,error:document.querySelector('.player-message')?.textContent})`),out); throw Error('UI wait failed: ' + expression);
+      console.log('Failure state', await run(`JSON.stringify({calls,toasts,active:document.activeElement?.className,video:current()?{time:current().currentTime,ready:current().readyState,paused:current().paused}:null,error:document.querySelector('.player-message')?.textContent})`),out);
+      fs.writeFileSync(path.join(out, 'failure.png'), (await win.webContents.capturePage()).toPNG());
+      throw Error('UI wait failed: ' + expression);
     };
     const bootstrap = `
       var root=${JSON.stringify(root)},fs=require('fs'),path=require('path'),ts=require(path.join(root,'node_modules/typescript'));
@@ -105,6 +115,17 @@ if (!process.versions.electron) {
       setTimeout(()=>clearInterval(updateSpeed),800);void 0;`);
     await wait(`document.querySelector('.watch-history-card')&&!!button('history.resume')&&!button('history.resume').disabled`);
     assert.ok(libraryLookups <= 2, 'Speed-only ticks must not restart media availability checks');
+    if (benchmark || playerLens) {
+      const checkLens = playerLens ? require('./fixtures/player-lens.cjs') : require('./fixtures/library-lens.cjs');
+      await checkLens({ app, win, run, wait, root });
+      assert.deepEqual(rendererErrors, []);
+      service.close(); clearTimeout(deadline); app.exit(0);
+      return;
+    }
+    const openActions = async () => {
+      await run(`document.querySelector('.media-more').click()`);
+      await wait(`!!document.querySelector('[role=menuitem]')`);
+    };
     assert.ok((await run(`document.querySelector('.watch-history-meta').textContent`)).includes('0:06'));
     await run(`button('external.title').click()`); await wait(`button('external.open')&&!button('external.open').disabled`);
     await run(`button('common.cancel').click()`); await wait(`!button('external.open')`); assert.equal(await run(`!!current()`), false);
@@ -132,6 +153,8 @@ if (!process.versions.electron) {
     await wait(`!!document.querySelector('[data-next-countdown]')`);
     await wait(`(()=>{const el=document.querySelector('[data-next-countdown]'),r=el?.getBoundingClientRect();return r?.width>100&&r.height>50&&document.elementFromPoint(r.left+r.width/2,r.top+10)?.closest('[data-next-countdown]')===el})()`);
     assert.equal(await run(`calls.length`), countdownCalls, 'Completed episode shows countdown before requesting another stream');
+    assert.ok(await run(`document.querySelector('[data-next-countdown]').getBoundingClientRect().bottom <=
+      document.querySelector('.player-stage .pc').getBoundingClientRect().top`), 'Countdown leaves transport controls accessible');
     await new Promise(resolve => setTimeout(resolve, 150));
     fs.writeFileSync(path.join(out, 'next-episode-countdown.png'), (await win.webContents.capturePage()).toPNG());
     await run(`button('player.nextCancel').click()`); await wait(`!document.querySelector('[data-next-countdown]')`);
@@ -167,7 +190,8 @@ if (!process.versions.electron) {
     await run(`button('player.attach',testPopout.document).click()`);
     await wait(`document.querySelector('video')?.readyState>=3&&document.querySelector('video').paused`);
     await run(`reactRoot.unmount()`);
-    await run(`mount()`); await wait(`!!button('library.edit')`);
+    await run(`mount()`); await wait(`!!document.querySelector('.media-more')`);
+    await openActions();
     const beforeCorrection = await run(`watchStore.watchEntries()[0].position`);
     await run(`button('library.edit').click()`); await wait(`!!document.querySelector('.media-library-editor')`);
     await run(`var titleInput=document.querySelector('.media-library-editor input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(titleInput,'Corrected series');titleInput.dispatchEvent(new Event('input',{bubbles:true}));`);
@@ -189,12 +213,6 @@ if (!process.versions.electron) {
     await wait(`!!button('library.clearSearch')`);
     await run(`button('library.clearSearch').click()`);
     await wait(`document.querySelectorAll('.watch-history-card').length===2&&document.activeElement===search`);
-    await run(`var unstarted=[...document.querySelectorAll('.watch-history-card')].find(card=>card.querySelector('.watch-history-path').textContent==='S01E02.mp4');`);
-    assert.ok(await run(`button('library.play',unstarted)&&!button('history.start',unstarted)`));
-    await run(`button('library.hide',unstarted).click()`);
-    await wait(`document.querySelectorAll('.watch-history-card').length===1`);
-    assert.equal(await run(`watchStore.watchEntries().length`), 1, 'Hiding a card does not alter viewing history');
-    fs.writeFileSync(path.join(out, 'library-hidden-card.png'), (await win.webContents.capturePage()).toPNG());
     await run(`reactRoot.unmount()`);
     win.setSize(1050, 720);
     d = { ...d, id: 'readded', name: 'Renamed series' }; files.reverse();
@@ -219,10 +237,12 @@ if (!process.versions.electron) {
     await wait(`!document.querySelector('.external-player-backdrop')&&current()?.paused===false`);
     await run(`document.querySelector('.player-close').click()`);
     await wait(`!document.querySelector('video')`);
+    await openActions();
     await run(`button('history.markWatched').click()`);
     await wait(`!document.querySelector('.watch-history-card')`);
     await run(`document.querySelectorAll('[role=tab]')[1].click()`);
     await wait(`!!button('history.replay')`);
+    await openActions();
     await run(`button('history.start').click()`);
     await wait(`current()?.readyState>=3`);
     assert.ok((await run(`calls.at(-1)[2].startTime`)) < 0.2); // default audio may play a frame before the saved track is selected
@@ -236,7 +256,7 @@ if (!process.versions.electron) {
     await run(`mount()`);
     await wait(`!!document.querySelector('.watch-history-tabs')`);
     await run(`document.querySelector('[data-library-view=all]').click()`);
-    await wait(`[...document.querySelectorAll('.watch-history-card')].some(card=>card.querySelector('.watch-history-path').textContent==='S01E01.mp4'&&card.querySelector('[data-media-availability=missing]')&&card.querySelector('.watch-history-actions .btn-primary').disabled)`);
+    await wait(`document.querySelector('.watch-history-card')&&document.querySelector('.media-play').disabled`);
     win.setSize(440, 720);
     await new Promise(r => setTimeout(r, 100));
     assert.ok(await run(`document.documentElement.scrollWidth<=innerWidth`));
@@ -256,7 +276,7 @@ if (!process.versions.electron) {
     d = null; await run(`reactRoot.unmount();mount()`); await wait(`!!document.querySelector('.watch-history-tabs')`);
     await run(`document.querySelector('[data-library-view=all]').click()`);
     await wait(`[...document.querySelectorAll('[data-media-availability]')].length===2&&[...document.querySelectorAll('[data-media-availability]')].every(e=>e.dataset.mediaAvailability==='missing')`);
-    assert.equal(await run(`button('library.play').disabled`), true);
+    assert.equal(await run(`[...document.querySelectorAll('.media-play')].every(b=>b.disabled)`), true);
     await run(`watchStore.saveWatch({identity:'abc',downloadId:'test',title:'Test series',path:'S01E01.mp4',fileIndex:0,position:6,duration:15,lastOpened:Date.now(),updatedAt:Date.now(),completed:false},watchStore.beginWatch('abc','S01E01.mp4'));void 0;`);
     await wait(`!!button('history.start')`);
     assert.equal(await run(`button('history.start').disabled`), true, 'An unavailable file cannot reset the saved position');

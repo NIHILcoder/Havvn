@@ -56,13 +56,22 @@ export function libraryItemFromWatch(entry: WatchEntry): MediaLibraryItem {
   return { identity: entry.identity, downloadId: entry.downloadId, title: entry.title, path: entry.path, fileIndex: entry.fileIndex,
     length: 0, firstSeen: entry.lastOpened, lastSeen: entry.updatedAt, inferred: inferMediaClassification(entry.path, entry.title) };
 }
-export function mergeMediaLibrary(previous: MediaLibraryItem[], sources: MediaLibrarySource[], history: WatchEntry[], now = Date.now()): MediaLibraryItem[] {
-  const items = new Map(previous.map(item => [libraryKey(item), item]));
-  for (const entry of history) if (!items.has(libraryKey(entry))) items.set(libraryKey(entry), libraryItemFromWatch(entry));
+export function mergeMediaLibrary(previous: MediaLibraryItem[], sources: MediaLibrarySource[], history: WatchEntry[], now = Date.now(), excluded?: ReadonlySet<string>): MediaLibraryItem[] {
+  const items = new Map<string, MediaLibraryItem>();
+  for (const item of previous) {
+    const key = libraryKey(item);
+    if (!excluded?.has(key)) items.set(key, item);
+  }
+  for (const entry of history) {
+    const key = libraryKey(entry);
+    if (!excluded?.has(key) && !items.has(key)) items.set(key, libraryItemFromWatch(entry));
+  }
   for (const { download, files } of sources) for (const file of files) {
     if (classifyMediaKind(file.name) === 'other') continue;
     const target = { identity: download.infoHash || download.id, downloadId: download.id, title: download.name, path: (file.path || file.name).replace(/\\/g, '/'), fileIndex: file.index ?? 0 };
-    const key = libraryKey(target), old = items.get(key);
+    const key = libraryKey(target);
+    if (excluded?.has(key)) continue;
+    const old = items.get(key);
     const changed = !old || old.downloadId !== target.downloadId || old.title !== target.title || old.fileIndex !== target.fileIndex || old.length !== file.length;
     const item = normalizeMediaLibraryItem({ ...target, length: file.length, firstSeen: old?.firstSeen ?? now, lastSeen: changed ? now : old.lastSeen,
       inferred: inferMediaClassification(target.path, target.title), ...(old?.manual ? { manual: old.manual } : {}) });
