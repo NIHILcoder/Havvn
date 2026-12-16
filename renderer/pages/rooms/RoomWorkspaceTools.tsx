@@ -12,7 +12,13 @@ import type { RoomWorkspaceObject } from '../../../shared/room-object-links';
 
 const WorkArea = lazy(() => import('./RoomWorkArea').then(m => ({ default: m.RoomWorkArea })));
 
-export function RoomWorkspaceTools({ roomId, disabled, onRootsChange }: { roomId: string; disabled?: boolean; onRootsChange(count: number): void }) {
+export function RoomWorkspaceTools({ roomId, disabled, hint, toolbarEnd, onRootsChange }: {
+  roomId: string;
+  disabled?: boolean;
+  hint?: string;
+  toolbarEnd?: React.ReactNode;
+  onRootsChange(count: number): void;
+}) {
   const { t } = useTranslation(), host = useHostWindow(), visible = useVisibleWork();
   const [panel, setPanel] = useState<'folders' | 'files' | null>(null), [documents, setDocuments] = useState(false);
   const [requestRevision, setRequestRevision] = useState(0);
@@ -35,8 +41,8 @@ export function RoomWorkspaceTools({ roomId, disabled, onRootsChange }: { roomId
     void read(); return () => { alive = false; host.window.clearTimeout(timer); };
   }, [roomId, disabled, visible, panel, documents, host, onRootsChange]);
   return <>
-    <div className="room-workspace-tools">
-      <Button variant="secondary" size="sm" data-sync-folders-open disabled={disabled} icon={<Icon name="folder" size={15} />} onClick={() => open('folders')}>
+    <div className="room-workspace-tools room-files-tools">
+      <Button variant="secondary" size="sm" data-sync-folders-open disabled={disabled} title={hint} icon={<Icon name="folder" size={15} />} onClick={() => open('folders')}>
         {t('rooms.workspace.folders')}{count > 0 && <span className="room-workspace-count">{count}</span>}{attention > 0 && <Icon name="alert-circle" size={13} />}
       </Button>
       <DropdownMenu portal menuClassName="dropdown-menu room-workspace-menu" renderTrigger={({ toggle, open }) =>
@@ -46,6 +52,7 @@ export function RoomWorkspaceTools({ roomId, disabled, onRootsChange }: { roomId
           { key: 'files', icon: <Icon name="file-text" size={17} />, label: <span data-editor-files><strong>{t('rooms.workspace.projectFiles')}</strong><small>{t('rooms.workspace.projectFilesHint')}</small></span>, onSelect: () => open('files') },
           { key: 'documents', icon: <Icon name="users" size={17} />, label: <span data-docs-open><strong>{t('rooms.workspace.notes')}</strong><small>{t('rooms.workspace.notesHint')}</small></span>, onSelect: () => open('documents') },
         ]} />
+      {toolbarEnd}
     </div>
     {error && <p className="room-workspace-error" role="alert"><ErrorMessage error={error} /></p>}
     {(panel || documents) && <Suspense fallback={null}><WorkArea key={roomId} roomId={roomId} initial={documents ? 'documents' : panel!} requestRevision={requestRevision} requestedObject={requestedObject} disabled={disabled} onRootsChange={rootsChanged} onClose={() => { setPanel(null); setDocuments(false); }} /></Suspense>}

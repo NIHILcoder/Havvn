@@ -20,9 +20,7 @@ if (!process.versions.electron) {
     const errors = [];
     win.webContents.on('console-message', details => { if (details.level === 'error') {errors.push(details.message);console.error('Renderer:',details.message);} });
     const css = ['renderer/styles/variables.css','renderer/styles/base.css','renderer/styles/components.css','renderer/components/Modal.css',
-      'renderer/components/Select.css','renderer/components/Toggle.css','renderer/components/NumberInput.css','renderer/components/VoiceSettingsModal.css','renderer/components/FieldPicker.css',
-      'renderer/components/SelectionCheckbox.css','renderer/components/ShareLinkModal.css','renderer/pages/rooms/RoomGuestAccessModal.css',
-      'renderer/pages/RoomsPage.css','renderer/pages/rooms/RoomServerPanel.css','renderer/pages/rooms/RoomLanPanel.css'].map(p => fs.readFileSync(path.join(root,p),'utf8').replace(/^@import[^;]+;/gm,'')).join('\n');
+  "renderer/components/Select.css","renderer/components/Toggle.css","renderer/components/NumberInput.css","renderer/components/VoiceSettingsModal.css","renderer/components/FieldPicker.css","renderer/components/SelectionCheckbox.css","renderer/components/ShareLinkModal.css","renderer/pages/rooms/RoomGuestAccessModal.css","renderer/pages/RoomsPage.css","renderer/pages/rooms/RoomServerPanel.css","renderer/pages/rooms/RoomLanPanel.css","renderer/pages/rooms/RoomLobby.css","renderer/styles/appearance.css","renderer/styles/focus.css"].map(p => fs.readFileSync(path.join(root,p),'utf8').replace(/^@import[^;]+;/gm,'')).join('\n');
     const html = path.join(out, 'controls.html');
     fs.writeFileSync(html, `<html class="dark" lang="ru"><style>${css}\n#root{padding:16px;max-width:640px;margin:auto;height:740px;overflow:auto}body{overflow:auto}/* Stable snapshots: hidden child windows need not advance animation clocks. */*{transition:none!important;animation:none!important}</style><div id="root"></div></html>`);
     await win.loadFile(html);
@@ -243,6 +241,33 @@ if (!process.versions.electron) {
     assert.equal(await run(`!!document.querySelector('.vsm-body')`),true);
     await capture('voice-aero');
     win.setSize(380,760);await wait();
+    await run(`window.chosen=null;mount('RoomLobby',{rooms:[
+      {roomId:'a',name:'Кино',onlineCount:2,memberCount:4,fileCount:3},
+      {roomId:'b',name:'Музыка',onlineCount:1,memberCount:3,fileCount:7}
+    ],selectedId:'a',onSelect:id=>{window.chosen=id}})`);
+    await wait();
+    assert.equal(await run(`document.querySelector('.rooms-lobby-item[aria-current]').textContent.includes('Кино')`),true);
+    // Hidden offscreen windows need focus emulation for :focus-visible.
+    win.webContents.debugger.attach('1.3');
+    await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
+    assert.deepEqual(await run(`(() => {
+      const root = document.documentElement;
+      Object.assign(root.dataset, { material:'lens', glassScopes:'dialogs', radiusOverrides:'inputs' });
+      root.style.setProperty('--ap-radius-inputs', '16px');
+      const field = document.querySelector('.rooms-lobby-search input');
+      field.focus();
+      const frame = getComputedStyle(field.parentElement);
+      return [field.matches(':focus-visible'), frame.outlineStyle,
+        getComputedStyle(field).outlineStyle, getComputedStyle(field).boxShadow];
+    })()`), [true, 'solid', 'none', 'none'], 'Lobby search has one focus indicator on the outer frame');
+    await capture('lobby-search-focus');
+    win.webContents.debugger.detach();
+    await run(`for (const key of ['material','glassScopes','radiusOverrides']) delete document.documentElement.dataset[key];
+      document.documentElement.style.removeProperty('--ap-radius-inputs');setInput('.rooms-lobby-search input','xyz')`);await wait();
+    assert.equal(await run(`!!document.querySelector('.rooms-lobby [role=status]')`),true);
+    await run(`setInput('.rooms-lobby-search input','  МУЗ ')`);await wait();
+    await run(`document.querySelector('.rooms-lobby-search input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    assert.equal(await run('window.chosen'),'b');
     for(const name of ['VoiceSettingsModal','ServerConfigForm','ServerContentPanel','ServerAccessPanel','ServerSchedulePanel','ServerBackupPanel','ServerPlayersPanel']) {
       await run(`mount(${JSON.stringify(name)})`);await wait();
       assert.equal(await run(`document.documentElement.scrollWidth<=innerWidth`),true,name+' narrow overflow');
