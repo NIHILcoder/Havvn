@@ -20,7 +20,7 @@
     const win = new BrowserWindow({ show: false, width: 940, height: 860, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true } });
     const errors = [];
     win.webContents.on('console-message', details => { if (details.level === 'error') { errors.push(details.message); console.error('Renderer:', details.message); } });
-    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Modal.css', 'renderer/components/Select.css', 'renderer/components/DropdownMenu.css', 'renderer/components/Toggle.css', 'renderer/components/NumberInput.css', 'renderer/pages/RoomsPage.css', 'renderer/pages/rooms/RoomServerPanel.css']
+    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Modal.css', 'renderer/components/Select.css', 'renderer/components/DropdownMenu.css', 'renderer/components/Toggle.css', 'renderer/components/NumberInput.css', 'renderer/pages/RoomsPage.css', 'renderer/pages/rooms/RoomServerPanel.css', 'renderer/pages/rooms/RoomWorkspaceGlass.css']
       .filter(p => fs.existsSync(path.join(root, p))).map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(out, 'ui.html');
     fs.writeFileSync(html, `<html data-theme="dark" lang="ru"><meta charset="utf-8"><style>${css}\n#root{container:dock / inline-size;height:calc(100vh - 32px);padding:16px;display:flex;flex-direction:column;overflow:auto}body{overflow:auto}*{transition:none!important;animation:none!important}</style><div id="root"></div></html>`);
@@ -152,6 +152,17 @@
     await run(`workspace.applyServerView('r',{instanceId:'s',tab:'overview'});await settle();`);
     assert.equal(await run('document.querySelector(".room-server-name").textContent'), 'Друзья — Minecraft');
     assert.equal(await run('document.querySelector(".room-server-viewtab.is-active").textContent.trim()'), 'Обзор');
+    await step('local server navigation', `
+      var previousState=state;
+      state={...state,instances:state.instances.map((i,n)=>({...i,role:'host',remote:false,local:true,status:n?'stopped':'running'}))};
+      await mount(panel,{roomId:'',showTitle:false});
+      await settle();
+      var first=document.querySelector('.room-server-rail-item');
+      first.focus();first.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+      await settle();state=previousState;`);
+    assert.equal(await run('document.querySelector(".room-server-name").textContent'), 'Второй сервер');
+    assert.equal(await run('document.activeElement.querySelector(".room-server-rail-state").textContent'), 'Остановлен');
+    assert.equal(await run('!document.querySelector(".room-server-new")'), true);
     win.setSize(640, 900);
       await step('config template preview', `await mount(configForm,{instanceId:'s',locked:false});await choose('Шаблоны настроек','Ресурсы для сервера с модами');`);
       assert.equal(await run('configSaves.length'), 0);
