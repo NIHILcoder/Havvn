@@ -1,0 +1,170 @@
+/* Shared playback stays usable in a narrow dock and its detached window. */
+.room-viewers-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.room-viewers-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.room-viewers-toggle:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
+.room-player :is(button, .room-watch-readiness):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.room-watch-readiness[hidden] { display: none; }
+.room-player-inline { min-width: 0; }
+.room-player-kind { flex: none; color: var(--color-accent-primary); }
+.room-player-top { position: relative; z-index: 4; flex: none; }
+.room-player-top .room-sub-wrap:has(.room-sub-btn[aria-controls]) { position: static; }
+.room-sub-pop.glass-lens-menu {
+  top: calc(100% + 4px);
+  right: 8px;
+  width: min(264px, calc(100% - 16px));
+  min-width: 0;
+  max-height: min(220px, 42vh);
+}
+.room-sub-pop .room-sub-item { width: 100%; flex-shrink: 0; min-height: 32px; }
+.room-sub-pop .player-menu-title { font-size: 13px; font-weight: 600; padding: 8px; color: var(--color-text-primary); }
+.room-player-cinema .room-player-stage { min-height: clamp(136px, 28cqi, 240px); }
+.room-player-cinema:fullscreen { container: player / inline-size; background: black; }
+.room-player-cinema:fullscreen > :is(.room-player-social, .room-player-controller, .room-watch-host-panel:not(:has(.room-watch-request))) {
+  display: none;
+}
+.room-player-cinema:fullscreen .room-watch-host-panel > :not(.room-watch-requests) { display: none; }
+
+@container player (max-width: 680px) {
+  .room-viewers-toggle .room-player-watchers-label { display: none; }
+}
+@container player (max-width: 420px) {
+  .room-player-top { flex-wrap: wrap; }
+  .room-player-top .room-player-name { flex-basis: calc(100% - 30px); }
+  .room-player-social .room-player-watchers { padding-inline: 5px; gap: 4px; }
+  .room-player-social .room-player-reactbar { max-width: 49%; padding-inline: 4px; }
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="player"] {
+    & .room-player-inline .room-player {
+      border-radius: var(--ap-radius-panels, 22px);
+      border-color: color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+      background: color-mix(in srgb, var(--color-bg-primary) 60%, transparent);
+    }
+    & .room-player-top {
+      background: linear-gradient(120deg, #ffffff0f, transparent), color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+      box-shadow: inset 0 1px 1px var(--ap-rim);
+      gap: 7px;
+    }
+    & .room-player-cinema .room-player-stage:not(:has(track)):has(+ .pc[data-idle]) .room-player-video { cursor: none; }
+    & .room-player-cinema .room-player-stage:not(:has(track)):has(+ .pc:not([data-idle])) .room-reaction { bottom: min(88px, 50%); }
+    & .room-player-top :is(.room-player-close, .room-player-sync) {
+      border-radius: 99px;
+      min-height: 32px;
+      min-width: 32px;
+      justify-content: center;
+    }
+    & .room-player-sync:not(.on) { background: color-mix(in srgb, var(--color-text-primary) 7%, transparent); }
+    & .room-player-sync.on { box-shadow: inset 0 1px 1px #fff8, 0 2px 6px #0002; }
+    & .room-player-sync:enabled:hover { border-color: var(--color-accent-primary); }
+    & .room-player-sync:disabled { opacity: .6; cursor: default; }
+    & .room-watch-host-panel {
+      flex: none;
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+      margin: 0 10px 10px;
+      padding: 10px 12px;
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--color-bg-secondary) 84%, transparent);
+      font-size: 13px;
+    }
+    & .room-watch-host-choice .custom-select-trigger { min-height: 32px; border-radius: 12px; }
+    & .room-watch-host-choice > label { font-size: 12px; color: var(--color-text-secondary); }
+    & .room-watch-readiness {
+      max-height: 114px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    & .room-watch-viewer {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 6px 9px;
+      border-radius: 12px;
+      font-size: 12px;
+      background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+      border: 0;
+    }
+    & .room-watch-viewer::before {
+      content: "";
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--viewer-state, var(--color-text-tertiary));
+    }
+    & .room-watch-viewer.ready { --viewer-state: var(--color-success); }
+    & .room-watch-viewer.error { --viewer-state: var(--color-error); }
+    & .room-watch-viewer.buffering { --viewer-state: var(--color-warning); }
+    & .room-watch-ready-gate { padding: 0; justify-content: space-between; }
+    & .room-watch-ready-gate .btn:enabled { color: var(--color-accent-primary); background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent); border-radius: 99px; }
+    & .room-player-msg, & .room-player-controller { font-size: 12px; padding: 4px 12px 8px; }
+    & .room-player-social { margin: 10px; flex: none; gap: 4px; flex-wrap: nowrap; border-radius: 20px; }
+    & .room-player-social .room-player-reactbar { padding: 7px; gap: 2px; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    & .room-player-watchers { padding: 6px 8px; gap: 6px; }
+    & .room-viewers-toggle { border-radius: 99px; }
+    & .room-watcher > :first-child { border-radius: 50%; }
+    & .room-react-btn { border-radius: 50%; font-size: 18px; padding: 6px; }
+    @container player (max-width: 560px) {
+      & .room-player-social { flex-wrap: wrap; }
+      & .room-player-social .room-player-watchers { flex-basis: 100%; padding-bottom: 0; }
+      & .room-player-social .room-player-reactbar { width: 100%; max-width: 100%; padding-top: 0; justify-content: safe center; }
+      & .room-player-social .room-player-watchers-label { display: inline; }
+    }
+  }
+  html[data-material="lens"][data-glass-scopes~="menus"] .room-sub-pop .room-sub-item {
+    border-radius: 10px;
+    &.active { color: var(--color-text-primary); background: color-mix(in srgb, currentColor 14%, transparent); font-weight: 600; }
+  }
+  html[data-material="lens"][data-glass-scopes~="panels"] {
+    & .room-glass-panel {
+      position: relative;
+      isolation: isolate;
+      border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+      box-shadow: inset 0 1px 1px var(--ap-rim);
+      background: color-mix(in srgb, var(--color-bg-secondary) 83%, transparent);
+    }
+    & .room-chat {
+      border-radius: 20px;
+      background: color-mix(in srgb, var(--color-bg-primary) 72%, transparent);
+    }
+    & .room-chat-log { padding-inline: 12px; }
+    & .room-chat-bubble { border-radius: 15px 15px 15px 5px; clip-path: none; padding-block: 8px; }
+    & .room-chat-msg.mine .room-chat-bubble { border-radius: 15px 15px 5px 15px; }
+    & .room-chat-compose { border-top: 0; }
+    & .room-chat-compose-row { border-radius: 22px; padding: 4px; }
+    & .room-chat-compose-row:focus-within { border-color: var(--color-accent-primary); }
+    & .room-chat-compose-row .rooms-input { border: none; background: transparent; box-shadow: none; border-radius: 16px; }
+    & .room-chat-compose-row .btn { border-radius: 99px; clip-path: none; }
+    & .room-members { border-radius: 16px; }
+    & .room-member { padding-inline: 8px; border-radius: 14px; border-bottom-color: transparent; }
+    & .room-member:is(:hover, :focus-within) { background: color-mix(in srgb, var(--color-text-primary) 7%, transparent); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-react-btn { transition: none; }
+  .room-react-btn:hover, .room-react-btn:active { transform: none; }
+}
+html:is([data-reduce-motion], [data-glass-motion="off"]) .room-react-btn { transform: none; transition: none; }
+html[data-reduce-motion] .room-reaction { animation: none; opacity: 0; }
