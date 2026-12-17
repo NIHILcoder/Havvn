@@ -29,7 +29,7 @@ function FilesSurface() {
   }, []);
   return room && <div style={{ height: '100vh', display: 'flex', padding: 20, boxSizing: 'border-box' }}><RoomFilesPanel room={room}
     onAddFiles={() => {}} onDropFiles={() => {}} onCreateFolder={() => {}} onUpdateFolder={() => {}} onDeleteFolder={() => {}}
-    onAssignFile={() => {}} onWatch={() => {}} onWatchJoin={() => {}} watchCounts={{}} onInvite={() => {}} onShared={setRoom} onToggleAutoFetch={() => {}} busy={false} /></div>;
+    onAssignFile={() => {}} onWatch={() => {}} onWatchJoin={() => {}} watchCounts={{}} onShared={setRoom} onToggleAutoFetch={() => {}} busy={false} /></div>;
 }
 const surface = <I18nProvider><ConfirmProvider>{new URLSearchParams(location.search).get('surface') === 'files'
   ? <FilesSurface /> : <RoomSyncModal roomId={roomId} onClose={() => {}} />}</ConfirmProvider></I18nProvider>;

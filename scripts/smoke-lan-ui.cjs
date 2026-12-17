@@ -2,16 +2,17 @@
 // clipboard writes and sample people/servers are fixtures; user data is untouched.
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename,...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
   const { app, BrowserWindow } = require('electron');
   const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-  const root = path.resolve(__dirname, '..'), out = path.resolve(root, process.env.HAVVN_LAN_ARTIFACTS || 'artifacts/lan-acceptance', 'ui');
+  const lens = process.argv.includes('--lens');
+  const root = path.resolve(__dirname, '..'), out = lens ? path.join(root,'dist/room-network') : path.resolve(root, process.env.HAVVN_LAN_ARTIFACTS || 'artifacts/lan-acceptance', 'ui');
   fs.mkdirSync(out, { recursive: true });
   const privateDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'havvn-lan-ui-'));
-  app.setPath('userData', path.join(privateDir, 'profile')); app.disableHardwareAcceleration();
+  app.setPath('userData', path.join(privateDir, 'profile')); if (!lens) app.disableHardwareAcceleration();
   const checks = [], errors = [];
   let win, detached;
   const pause = (ms = 80) => new Promise(resolve => setTimeout(resolve, ms));
@@ -25,7 +26,7 @@ if (!process.versions.electron) {
   };
   const deadline = setTimeout(() => { console.error('LAN UI deadline'); app.exit(1); }, 90000);
   app.whenReady().then(async () => {
-    win = new BrowserWindow({ show: false, width: 410, height: 1040, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true } });
+    win = new BrowserWindow({ show: false, width: 410, height: 1040, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: !lens } });
     win.webContents.on('console-message', details => { if (details.level === 'error') errors.push(details.message); });
     win.webContents.setWindowOpenHandler(({ url, frameName }) => url === 'about:blank' && frameName === 'lan-acceptance'
       ? { action: 'allow', overrideBrowserWindowOptions: { show: false, width: 380, height: 900, webPreferences: { backgroundThrottling: false } } } : { action: 'deny' });
@@ -33,13 +34,15 @@ if (!process.versions.electron) {
     const files = ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Modal.css',
       'renderer/components/Select.css', 'renderer/components/Toggle.css', 'renderer/components/ThemeEditor.css', 'renderer/components/GlassControls.css',
       'renderer/pages/settings/controls.css', 'renderer/pages/RoomsPage.css', 'renderer/pages/rooms/RoomLanPanel.css'];
-    const css = files.map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
+    if (lens) files.push('renderer/styles/appearance.css','renderer/pages/rooms/RoomWatch.css','renderer/components/ProfileCard.css','renderer/pages/rooms/dock/DockZone.css');
+    const css = (lens ? require('./smoke-ui-fonts.cjs')(root) : '') + files.map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(privateDir, 'ui.html');
     fs.writeFileSync(html, `<html data-theme="dark" lang="ru"><head><meta charset="utf-8"><style id="fixture-css">${css}
       *{transition:none!important;animation:none!important}html,body{margin:0;overflow:auto}#root{padding:18px;box-sizing:border-box;width:100%;min-height:100vh}
       .fixture-title{font-size:16px;font-weight:600;margin:0 0 14px}.fixture-body{max-width:370px}.fixture-actions{display:flex;flex-direction:column;gap:12px;margin-top:24px;max-width:330px}
       </style></head><body><div id="root"></div></body></html>`);
     await win.loadFile(html);
+    if (lens) win.showInactive();
     await run(`
       var root=${JSON.stringify(root)},fs=require('node:fs'),path=require('node:path'),ts=require(path.join(root,'node_modules/typescript'));
       var React=require(path.join(root,'node_modules/react')),DOM=require(path.join(root,'node_modules/react-dom')),ReactDOM=require(path.join(root,'node_modules/react-dom/client')),flush=DOM.flushSync;
@@ -87,16 +90,23 @@ if (!process.versions.electron) {
       await run('resolveRead(0,[server])'); await wait(`!!document.querySelector('.room-lan-server-address')`, 'game address');
       assert.equal(await run(`document.querySelector('.room-lan-ip').getAttribute('aria-label')`), await run(`t('rooms.lan.copyYourIp')`));
       assert.equal(await run(`document.querySelectorAll('.room-lan-person').length`), 2);
+      assert.equal(await run(`document.querySelector('.room-lan-count').textContent`), 'Подключено игроков: 2 из 2');
       assert.equal(await run(`document.querySelector('.room-lan-peer-role').textContent.includes('Николай')`), true, 'server is hosted by the game host, independently of the LAN creator');
       assert.equal(await run(`[...document.querySelectorAll('.room-lan-person')].filter(el=>el.textContent.includes(t('rooms.lan.networkOrganizer'))).length`), 1);
       assert.equal(await run(`document.querySelector('.room-lan-servers-addr').textContent`), '100.88.90.12:25565');
       assert.equal(await run(`document.querySelector('.room-lan-addresses').textContent.includes(t('rooms.lan.peerAddressesHint'))`), true);
-      await capture('lan-panel-ru');
+      if (!lens) await capture('lan-panel-ru');
     });
     await check('copy actions choose own IP, selected player IP and full server address', async () => {
       await run(`document.querySelector('.room-lan-ip').click();document.querySelectorAll('.room-lan-pip')[1].click();document.querySelector('.room-lan-server-address').click()`); await pause();
       assert.deepEqual(await run('copies.map(copy=>copy.value)'), ['100.88.12.34','100.88.90.12','100.88.90.12:25565']);
     });
+    if (lens) {
+      await require('./fixtures/room-network-lens.cjs')({win, run, capture, pause});
+      assert.deepEqual(errors, []);
+      fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({passed:true,checks,errors},null,2));
+      clearTimeout(deadline); console.log('Room network lens passed'); app.exit(0); return;
+    }
     await check('clipboard refusal and missing clipboard both show a readable error', async () => {
       await run(`clipboardBlocked=true;document.querySelector('.room-lan-ip').click()`); await pause();
       assert.equal(await run('notes.at(-1)'), await run(`t('common.copyFailed')`));

@@ -44,6 +44,7 @@ import type {
 import { IMPORT_JAVA_MAJORS } from '../../../shared/gameserver-types';
 import { serverOperation } from '../../../shared/connection-operation';
 import { OperationStatus } from '../../components/OperationStatus';
+import { PanelRefraction } from '../../components/GlassRefraction';
 import { GamePicker } from './GamePicker';
 import { ServerConsole } from './ServerConsole';
 import { ServerConfigForm } from './ServerConfigForm';
@@ -108,8 +109,23 @@ export function resolveTab(tab: Tab, tabs: Tab[]): Tab {
   return tabs.includes(tab) ? tab : 'overview';
 }
 
-/** Status → the dot's modifier class. Installing and starting share the "busy"
- *  treatment because both are "wait, something is happening". */
+/** The same instance list can run horizontally or vertically in its host. */
+function navigateTabs(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+  if (!keys.includes(event.key)) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]:enabled'));
+  const active = tabs.indexOf(event.target as HTMLButtonElement);
+  if (active < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (active + step + tabs.length) % tabs.length;
+  tabs[next].focus();
+  tabs[next].click();
+}
+
+/** Installing and starting share the busy indicator. */
 function statusTone(status: RoomServerInstance['status']): string {
   if (status === 'running') return 'good';
   if (status === 'installing' || status === 'starting' || status === 'stopping') return 'busy';
@@ -268,7 +284,7 @@ export const RoomServerPanel: React.FC<RoomServerPanelProps> = ({ roomId, showTi
 
   return (
     <div className="room-server-panel" ref={rootRef}>
-      <div className="room-server-head">
+      {!!roomId && <div className="room-server-head">
         <span className="room-server-head-title">
           {/* The BETA pill qualifies the NAME, so it goes with it: on its own above
               a tab that already says SERVERS it reads as a label for the room. */}
@@ -278,7 +294,7 @@ export const RoomServerPanel: React.FC<RoomServerPanelProps> = ({ roomId, showTi
         </span>
         <span className="room-server-head-actions">
           {soloHandle}
-          {!!roomId && <Button size="sm"
+          <Button size="sm"
             type="button"
             className="room-server-new"
             title={t('rooms.server.create')}
@@ -286,9 +302,9 @@ export const RoomServerPanel: React.FC<RoomServerPanelProps> = ({ roomId, showTi
           >
             <Icon name="plus" size={13} />
             {t('rooms.server.create')}
-          </Button>}
+          </Button>
         </span>
-      </div>
+      </div>}
 
       {instances.length === 0 ? (
         <div className="room-server-empty">
@@ -305,19 +321,25 @@ export const RoomServerPanel: React.FC<RoomServerPanelProps> = ({ roomId, showTi
       ) : (
         <>
           {instances.length > 1 && (
-            <div className="room-server-rail" role="tablist">
+            <div className="room-server-rail" role="tablist" aria-label={t('rooms.server.title')} onKeyDown={navigateTabs}>
               {instances.map((i) => (
                 <Button size="sm"
                   key={i.instanceId}
                   type="button"
                   role="tab"
                   aria-selected={i.instanceId === selected?.instanceId}
+                  tabIndex={i.instanceId === selected?.instanceId ? 0 : -1}
                   className={`room-server-rail-item${i.instanceId === selected?.instanceId ? ' is-active' : ''}`}
                   title={i.name}
                   onClick={() => setSelectedId(i.instanceId)}
                 >
                   <span className={`room-server-dot is-${statusTone(i.status)}`} />
                   <span className="room-server-rail-name">{i.name}</span>
+                  {!roomId && <span className="room-server-rail-state">
+                    {t(`rooms.server.status.${i.status}` as never)}
+                    {i.scheduleEnabled && !i.lifecyclePaused && (i.scheduleRules ?? 0) > 0 &&
+                      <span title={t('rooms.server.schedule.enabled')}><Icon name="clock" size={12} /></span>}
+                  </span>}
                 </Button>
               ))}
             </div>
@@ -325,6 +347,7 @@ export const RoomServerPanel: React.FC<RoomServerPanelProps> = ({ roomId, showTi
 
           {selected && (
             <ServerDetail
+              key={selected.instanceId}
               roomId={roomId}
               instance={selected}
               tab={tab}
@@ -506,7 +529,8 @@ const ServerDetail: React.FC<ServerDetailProps> = ({ roomId, instance, tab, onTa
 
   return (
     <div className="room-server-detail">
-      <div className={`room-server-card is-${tone}`}>
+      <div className={`room-server-card is-${tone}${roomId ? ' room-glass-panel' : ''}`}>
+        {!!roomId && <PanelRefraction />}
         <div className="room-server-card-top">
           <span className="room-server-name" title={instance.name}>{instance.name}</span>
           <span className={`room-server-state is-${tone}`}>
@@ -764,7 +788,7 @@ const ServerDetail: React.FC<ServerDetailProps> = ({ roomId, instance, tab, onTa
         </div>
       )}
 
-      <div className="room-server-viewtabs" role="tablist">
+      <div className="room-server-viewtabs" role="tablist" aria-label={instance.name} onKeyDown={navigateTabs}>
         {visibleTabs.map((id) => {
           const label = t(`rooms.server.${id}` as never);
           return (
@@ -773,6 +797,7 @@ const ServerDetail: React.FC<ServerDetailProps> = ({ roomId, instance, tab, onTa
               type="button"
               role="tab"
               aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
               className={`room-server-viewtab${tab === id ? ' is-active' : ''}`}
               // A tooltip because the labels are uppercase with HUD tracking, which
               // is the kind of styling people re-read. No aria-label: the visible

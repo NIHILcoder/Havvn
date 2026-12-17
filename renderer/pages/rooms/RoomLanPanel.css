@@ -490,6 +490,29 @@
   transition: opacity var(--transition-fast);
 }
 .room-lan-person:hover .room-lan-evict { opacity: 1; }
+.room-lan-person:focus-within .room-lan-evict { opacity: 1; }
+.room-lan-count { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.room-lan button:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="panels"] {
+    & .dock-panel-lan {
+      background: color-mix(in srgb, var(--color-bg-secondary) 84%, transparent);
+      border-radius: var(--ap-radius-panels, 22px);
+      box-shadow: inset 0 1px var(--ap-rim);
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    & .dock-panel-lan::before, & .dock-panel-lan::after { content: none; }
+    & .room-lan-self { border-radius: 18px; padding: 10px; }
+    & .room-lan-self .room-lan-ip { border-radius: 12px; max-width: 100%; min-height: 34px; }
+    & .room-lan :is(.room-lan-btn, .room-lan-join, .room-lan-gear, .room-lan-tool) { border-radius: 99px; min-height: 32px; }
+    & .room-lan :is(.room-lan-note, .room-lan-fail, .room-lan-relay, .room-lan-servers) { border-radius: 15px; }
+    & .room-lan-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr)); }
+    & .room-lan-person { border-radius: 16px; padding: 10px; background: color-mix(in srgb, var(--color-text-primary) 5%, transparent); }
+    & .room-lan-person.failed { border-color: var(--color-error); }
+    & .room-lan-peer-status, & .room-lan-address-hint { color: var(--color-text-secondary); }
+  }
+}
 .room-lan-evict:disabled { opacity: 0.5; cursor: default; }
 .room-lan-pname {
   max-width: 100%;

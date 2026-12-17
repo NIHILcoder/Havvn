@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { formatBytes } from '../../utils/format-helpers';
 import { useTranslation } from '../../utils/i18nContext';
 import { useAnchoredOverlayDismiss } from '../../utils/useAnchoredOverlayDismiss';
+import { useLensMenuReveal } from '../../utils/useLensMenuReveal';
 import './RoomFileBudgetInfo.css';
 
 export function RoomFileBudgetInfo({ resources }: { resources: NonNullable<RoomState['resources']> }) {
@@ -50,15 +51,20 @@ export function RoomFileBudgetInfo({ resources }: { resources: NonNullable<RoomS
     const pop = overlay.current, anchor = button.current;
     if (!open || !pop || !anchor) return;
     pop.setAttribute('popover', 'manual');
-    pop.showPopover();
+    if (!pop.matches(':popover-open')) pop.showPopover();
     position();
     const win = anchor.ownerDocument.defaultView as Window & typeof globalThis;
     const observer = new win.ResizeObserver(position);
     observer.observe(anchor);
     observer.observe(pop);
-    return () => { observer.disconnect(); if (pop.matches(':popover-open')) pop.hidePopover(); };
+    return () => observer.disconnect();
   }, [open, position]);
   useLayoutEffect(() => { if (open) position(); });
+  const present = useLensMenuReveal(overlay, button, open);
+  useLayoutEffect(() => {
+    const pop = overlay.current;
+    return () => { if (pop?.matches(':popover-open')) pop.hidePopover(); };
+  }, [present]);
 
   useEffect(() => {
     const doc = button.current?.ownerDocument;
@@ -85,7 +91,7 @@ export function RoomFileBudgetInfo({ resources }: { resources: NonNullable<RoomS
       >
         <Icon name="gauge" size={14} />
       </button>
-      {open && (
+      {present && (
         <div className="room-file-budget-popover" id={id} ref={overlay} role="tooltip" onMouseEnter={cancelTimer} onMouseLeave={leave}>
           <strong>{t('rooms.fileAllocation')}</strong>
           <div className="room-file-budget-speed"><span><Icon name="arrow-down" size={13} />{t('speedGraph.download')}</span><b>{speed(resources.fileDownBps)}</b></div>

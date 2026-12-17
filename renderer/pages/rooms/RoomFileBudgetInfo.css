@@ -30,3 +30,15 @@
   color: var(--color-text-secondary);
   font-size: 11px;
 }
+
+/* Uncover from the button side without moving the text or the hover area. */
+.room-file-budget-popover[data-glass-reveal] {
+  --tip-fold: calc((1 - var(--ap-menu-thickness)) / .72);
+  opacity: calc(1 - var(--tip-fold));
+  clip-path: inset(
+    calc(var(--ap-menu-reveal-top) * var(--tip-fold) * .12)
+    0
+    calc(var(--ap-menu-reveal-bottom) * var(--tip-fold) * .12)
+    0 round var(--radius-md)
+  );
+}
