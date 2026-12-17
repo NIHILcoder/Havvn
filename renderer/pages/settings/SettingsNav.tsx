@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon, LogoMark } from '../../components';
+import { LensSelection } from '../../components/LensSelection';
 import { useTranslation } from '../../utils/i18nContext';
 import { SETTINGS_GROUPS, SETTINGS_NAV } from './nav';
 import { SETTINGS_SEARCH_ENTRIES } from './settingsSearchCatalog';
@@ -35,8 +36,12 @@ export const SettingsNav: React.FC<{
     else onSelect(result.section);
   };
   useEffect(() => {
-    navigation.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active]);
+    const reveal = () => navigation.current?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const compact = window.matchMedia('(max-width: 768px)');
+    compact.addEventListener('change', reveal);
+    return () => compact.removeEventListener('change', reveal);
+  }, []);
 
   return (
     <aside className={`stg-nav${query ? ' stg-nav--searching' : ''}`}>
@@ -102,6 +107,7 @@ export const SettingsNav: React.FC<{
             </div>
           );
         })}
+        <LensSelection value={active} settings reveal={!query} />
       </nav>
     </aside>
   );

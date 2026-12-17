@@ -9,6 +9,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Icon, Alert } from '../components';
+import { PanelRefraction } from '../components/GlassRefraction';
 import { useTranslation } from '../utils/i18nContext';
 import { SettingsProvider, useSettings } from './settings/SettingsContext';
 import { SettingsNav } from './settings/SettingsNav';
@@ -158,7 +159,7 @@ const SettingsShell: React.FC<SettingsPageProps> = ({ focusRequest, onFocusHandl
       <div className="stg-main">
         <header className="stg-head">
           <div>
-            <h1>{t(`settings.${activeCategory}` as TKey)}</h1>
+            <h1 key={activeCategory}>{t(`settings.${activeCategory}` as TKey)}</h1>
             <p className="stg-head-sub">{t(`settings.${activeCategory}.sub` as TKey)}</p>
             <p className="stg-save-hint">{t('settings.saveHint')}</p>
             <div className="stg-save-state" role="status"><span>{t(savingAny ? 'settings.review.saving' : changes.length ? 'settings.review.pending' : 'settings.review.clean').replace('{count}', String(changes.length))}</span>{(ctx.engineRestartPending || ctx.proxyRestartPending || ctx.transportRestartPending) && <span>{t('settings.review.restart')}</span>}</div>
@@ -173,7 +174,8 @@ const SettingsShell: React.FC<SettingsPageProps> = ({ focusRequest, onFocusHandl
         </div>
 
         {hasChanges && (
-          <div className="stg-save">
+          <div className="stg-save stg-glass">
+            <PanelRefraction />
             <span className="stg-save-note">{t('settings.unsaved')}</span>
             <div className="stg-save-actions">
               <Button variant="secondary" onClick={handleReset} disabled={saving}>{t('settings.cancel')}</Button>

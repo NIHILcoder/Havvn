@@ -9,6 +9,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { FieldLabelContext, useFieldLabel } from '../../utils/fieldLabel';
 import { Button, Icon, IconName } from '../../components';
 import { NumberInput } from '../../components/NumberInput';
+import { PanelRefraction } from '../../components/GlassRefraction';
 import { useTranslation } from '../../utils/i18nContext';
 import './controls.css';
 
@@ -20,6 +21,7 @@ export const SettingsCard: React.FC<{
   children: React.ReactNode;
 }> = ({ title, icon, description, children }) => (
   <section className="stg-card" data-setting-label={title}>
+    <PanelRefraction />
     <header className="stg-card-h">
       {icon && <span className="stg-card-ic"><Icon name={icon} size={16} /></span>}
       <div className="stg-card-ht">
@@ -110,7 +112,11 @@ export const TextField: React.FC<{
   placeholder?: string;
   mono?: boolean;
   ariaLabel?: string;
-}> = ({ value, onChange, placeholder, mono, ariaLabel }) => {
+  disabled?: boolean;
+  invalid?: boolean;
+  maxLength?: number;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+}> = ({ value, onChange, placeholder, mono, ariaLabel, disabled, invalid, maxLength, inputMode }) => {
   const field = useFieldLabel();
   return (
   <input
@@ -118,6 +124,10 @@ export const TextField: React.FC<{
     type="text"
     value={value}
     placeholder={placeholder}
+    disabled={disabled}
+    maxLength={maxLength}
+    inputMode={inputMode}
+    aria-invalid={invalid || undefined}
     aria-label={ariaLabel}
     aria-labelledby={ariaLabel ? undefined : field?.labelId}
     aria-describedby={field?.descriptionId}

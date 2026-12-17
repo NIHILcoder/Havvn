@@ -1,10 +1,11 @@
 // Actual settings page and React handlers; all OS/network writes stay in this fixture.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict');
 const prefix = 'havvn-settings-usability-';
+const lens = process.argv.includes('--lens');
 if (!process.versions.electron) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix)), env = { ...process.env, HAVVN_SETTINGS_USABILITY: scratch };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...(lens ? ['--lens'] : [])], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => {
     process.exitCode = code ?? 1;
@@ -17,19 +18,25 @@ if (!process.versions.electron) {
   const scratch = path.resolve(process.env.HAVVN_SETTINGS_USABILITY || '');
   if (path.dirname(scratch) !== path.resolve(os.tmpdir()) || !path.basename(scratch).startsWith(prefix)) throw Error('Missing isolated profile');
   const output = path.join(root, 'dist/settings-usability');
-  app.setPath('userData', path.join(scratch, 'profile')); app.disableHardwareAcceleration();
+  app.setPath('userData', path.join(scratch, 'profile'));
+  if (!lens) app.disableHardwareAcceleration();
   const deadline = setTimeout(() => { console.error('Settings usability deadline'); app.exit(1); }, 120000);
   app.whenReady().then(async () => {
     fs.mkdirSync(output, { recursive: true });
     const state = require(path.join(root, 'dist/electron/electron/db/store.js')).readSettingsImportState();
     state.scheduler = { enabled: true, schedules: [{ id: 'night', days: [1], startTime: '22:00', endTime: '06:00', speedLimit: 100 }] };
+    const lensSmoke = lens && require('./fixtures/settings-lens.cjs');
+    const assets = require('node:url').pathToFileURL(path.join(root, 'renderer/assets')).href;
     const css = require('./smoke-ui-fonts.cjs')(root) + [
+      ...(lens ? lensSmoke.styles : []),
       'renderer/styles/variables.css','renderer/styles/base.css','renderer/styles/components.css','renderer/styles/layout.css','renderer/styles/appearance.css',
       'renderer/pages/SettingsPage.css','renderer/pages/settings/shell.css','renderer/pages/settings/controls.css','renderer/pages/settings/SettingsNav.css','renderer/pages/settings/SpeedLimitField.css','renderer/pages/settings/EffectiveLimits.css','renderer/pages/settings/SettingsTasks.css',
       'renderer/components/Modal.css','renderer/components/Select.css','renderer/components/Toggle.css','renderer/components/NumberInput.css','renderer/components/HotkeySettings.css',
-    ].map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
+    ].map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/^@import[^;]+;/gm, '')
+      .replaceAll('../assets/', assets + '/')).join('\n');
     const file = path.join(scratch, 'ui.html');
-    fs.writeFileSync(file, '<html lang="ru" data-theme="dark"><meta charset="utf-8"><style>' + css + '#root{height:100vh}*{animation:none!important;transition:none!important}</style><div id="root"></div></html>');
+    fs.writeFileSync(file, '<html lang="ru" data-theme="dark"><meta charset="utf-8"><style>' + css + '#root{height:100vh}' +
+      (lens ? '#root > .app-container{height:100%}' : '*{animation:none!important;transition:none!important}') + '</style><div id="root"></div></html>');
     const win = new BrowserWindow({ show:false,width:1200,height:850,webPreferences:{nodeIntegration:true,contextIsolation:false,backgroundThrottling:false} });
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); });
     await win.loadFile(file);
@@ -82,13 +89,17 @@ if (!process.versions.electron) {
       await run(`btn('settings.downloadUpdate').click();true;`);
       await wait(`row('settings.checkUpdates').textContent.includes('42%')`);
       await run(`emitUpdate({kind:'downloaded',version:'3.4.0'});true;`);
-      await mount('system');
       await wait(`!!btn('settings.restartInstall')`);
       assert.deepEqual(await run('updateCalls'), ['check', 'download']);
       await run(`btn('settings.restartInstall').click();true;`);
       assert.deepEqual(await run('updateCalls'), ['check', 'download', 'install']);
       await run('updateStatus=null;true;');
     });
+    if (lens) {
+      await lensSmoke.check({ win, run, wait, pause, output });
+      await run('tree.unmount();stopMotion();true;');
+      clearTimeout(deadline);win.destroy();app.exit(0);return;
+    }
     await scenario('Failed engine change retains unrelated numeric and scheduler drafts',async()=>{
       await mount('connection');await run(`input(row('settings.downSpeed').querySelector('input'),'777');dom.flushSync(()=>ctx.handleAddSchedule());failSettings=true;void ctx.selectEngine('webtorrent');true;`);await pause(250);
       assert.equal(await run('ctx.maxDownKbps'),777);assert.equal(await run('ctx.schedules.length'),2);assert.equal(await run('ctx.hasChanges'),true);

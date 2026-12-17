@@ -20,6 +20,8 @@ function buildSettingsSearch() {
   sources.push({ file: path.join(folder, 'WorkingProfilesPanel.tsx'), section: 'interface', parentKey: 'working.title' });
   sources.push({ file: path.join(folder, 'NotificationPolicyPanel.tsx'), section: 'notifications' });
   sources.push({ file: path.join(folder, 'CategoriesPanel.tsx'), section: 'downloads' });
+  sources.push({ file: path.join(folder, 'PublicShareRegistryCard.tsx'), section: 'sharing' });
+  sources.push({ file: path.join(folder, 'PublicShareHelp.tsx'), section: 'sharing', parentKey: 'settings.publicShares.title' });
   sources.push({ file: path.join(folder, '../EffectiveLimits.tsx'), section: 'connection' });
   sources.push({ file: path.join(root, 'renderer/components/ExternalPlayerPreferences.tsx'), section: 'general', parentKey: 'external.player', descriptionKey: 'external.saved' });
   for (const { file, section, parentKey: defaultParent, descriptionKey } of sources) {
