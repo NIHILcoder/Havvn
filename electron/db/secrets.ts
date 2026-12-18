@@ -12,10 +12,17 @@ import { safeStorage } from 'electron';
 
 const PREFIX = 'enc:v1:';
 
+export function linuxStorageBackend(): ReturnType<typeof safeStorage.getSelectedStorageBackend> {
+  try { return safeStorage.getSelectedStorageBackend(); }
+  catch { return 'unknown'; }
+}
+
 export function isEncryptionAvailable(): boolean {
   try {
-    return safeStorage.isEncryptionAvailable()
-      && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    if (process.platform !== 'linux') return true;
+    const backend = linuxStorageBackend();
+    return backend !== 'basic_text' && backend !== 'unknown';
   } catch {
     return false;
   }

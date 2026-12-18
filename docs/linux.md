@@ -31,6 +31,33 @@ without FUSE use `--appimage-extract-and-run`.
 The deb lists desktop dependencies. AppImage still needs host GTK 3, NSS, ALSA,
 GBM and X11 libraries. Other distributions are not yet covered by installation tests.
 
+## The system key store is unavailable
+
+Havvn needs an unlocked system key store for passwords and room keys. Run
+the original package in your normal graphical session with access to the
+user D-Bus. Keep the existing profile and its keyring together. Do not
+delete the keyring or disable the startup check.
+
+On Arch with Hyprland or i3, if you have no Secret Service provider, install
+[GNOME Keyring](https://wiki.archlinux.org/title/GNOME/Keyring) and libsecret:
+
+```sh
+sudo pacman -S --needed gnome-keyring libsecret
+```
+
+Sign out and back in, then unlock the Login keyring if needed. If you already
+use a different provider, unlock that provider instead. For Havvn 3.5.0,
+try the following from the directory containing the original AppImage:
+
+```sh
+./Havvn-3.5.0-linux-x64.AppImage --password-store=gnome-libsecret
+```
+
+The switch selects the Secret Service client. It cannot unlock a locked
+keyring or start a missing D-Bus session. On KDE, unlock your original
+KWallet and keep the default provider. Changing providers can make previously
+saved credentials inaccessible. Switching between X11 and Wayland is unnecessary.
+
 ## Desktop behavior and limits
 
 - The deb registers `.torrent`, `magnet:` and `havvn:` handlers. Select Havvn

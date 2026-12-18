@@ -7,7 +7,7 @@ vi.mock('electron', () => ({ safeStorage: {
   decryptString: (bytes: Buffer) => bytes.toString().slice('protected:'.length),
 } }));
 import { encryptSecret, decryptSecret, decryptSecretStrict, isEncryptionAvailable } from './secrets';
-beforeEach(() => { state.available = true; state.fail = false; });
+beforeEach(() => { state.available = true; state.fail = false; state.backend = 'gnome_libsecret'; });
 describe('encrypting arbitrary chat text', () => {
   it('round-trips text beginning with the encrypted-storage prefix without treating it as a ciphertext', () => {
     const text = 'enc:v1:a literal message';
@@ -23,10 +23,22 @@ describe('encrypting arbitrary chat text', () => {
 
 
 describe('strict system-secret access', () => {
-  it('does not count the Linux basic_text backend as OS protection', () => {
+  it('requires an available protected provider on Linux', () => {
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
-    state.backend = 'basic_text'; expect(isEncryptionAvailable()).toBe(false); expect(() => encryptSecret('secret')).toThrow(/unavailable/);
-    state.backend = 'gnome_libsecret'; expect(isEncryptionAvailable()).toBe(true); platform.mockRestore();
+    try {
+      for (const backend of ['basic_text', 'unknown']) {
+        state.backend = backend;
+        expect(isEncryptionAvailable()).toBe(false);
+        expect(() => encryptSecret('secret')).toThrow(/unavailable/);
+      }
+      for (const backend of ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6']) {
+        state.backend = backend;
+        state.available = true;
+        expect(isEncryptionAvailable()).toBe(true);
+        state.available = false;
+        expect(isEncryptionAvailable()).toBe(false);
+      }
+    } finally { platform.mockRestore(); }
   });
   it('requires canonical protected bytes and distinguishes unavailability from an empty secret', () => {
     const stored = encryptSecret('secret'); expect(decryptSecretStrict(stored)).toBe('secret');

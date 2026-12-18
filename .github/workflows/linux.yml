@@ -67,6 +67,20 @@ jobs:
             export XDG_CURRENT_DESKTOP=GNOME
             xvfb-run -a npm run test:packaged -- release/linux-unpacked
           '
+      - name: Check AppImage startup with a standalone desktop and Secret Service
+        # Exercise the real AppRun and the packaged Electron main process without
+        # requiring FUSE on the runner. Xvfb emulates the display, not Hyprland.
+        run: |
+          image=("$PWD"/release/Havvn-*-linux-x64.AppImage)
+          export APPIMAGE="${image[0]}"
+          unpack="$(mktemp -d)"
+          (cd "$unpack" && "$APPIMAGE" --appimage-extract >/dev/null)
+          export APPDIR="$unpack/squashfs-root"
+          dbus-run-session -- bash -euc '
+            printf "havvn-ci-keyring\n" | gnome-keyring-daemon --unlock --components=secrets
+            export XDG_CURRENT_DESKTOP=Hyprland
+            xvfb-run -a npm run test:packaged -- "$APPDIR" --executable=AppRun
+          '
       - name: Calculate package checksums
         run: |
           cd release

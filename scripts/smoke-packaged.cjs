@@ -18,6 +18,13 @@ if (process.versions.electron) {
   require(path.join(built, 'app-instance.js'));
   app.whenReady().then(async () => {
     const db = require(path.join(built, 'db/store.js'));
+    const assert = require('node:assert/strict');
+    const original = db.store.get('settings');
+    const partial = { engine: process.env.HAVVN_ENGINE };
+    db.store.set('settings', partial);
+    assert.equal((await db.getSettings()).defaultDownloadDir, path.join(base, 'downloads', 'Havvn'));
+    assert.deepEqual(db.store.get('settings'), partial);
+    db.store.set('settings', original);
     await db.updateSettings({ engine: process.env.HAVVN_ENGINE,
       defaultDownloadDir: path.join(base, 'downloads'),
       enableDHT: false, enableLSD: false, enablePEX: false, enableUtp: false,
@@ -25,6 +32,7 @@ if (process.versions.electron) {
       watchFolderEnabled: false, clipboardWatchEnabled: false,
       closeToTray: false, minimizeToTray: false,
     });
+    assert.equal((await db.getSettings()).defaultDownloadDir, path.join(base, 'downloads'));
     app.exit(0);
   }).catch(error => { console.error(error); app.exit(1); });
 } else {
@@ -119,6 +127,7 @@ if (process.versions.electron) {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       assert.equal(ready, true, 'Packaged renderer did not finish loading');
+      assert.equal(await evaluate('window.api.isEncryptionAvailable()'), true, 'OS secret storage must be available');
       const result = await evaluate(`(async () => {
         const until = Date.now() + 30000;
         while ((!window.api || !document.getElementById('root')?.childElementCount || document.getElementById('th-splash')) && Date.now() < until) await new Promise(r => setTimeout(r, 100));
