@@ -14,6 +14,7 @@ fs.mkdirSync(root, { recursive: true });
 const privateScript = file => fs.readFileSync(path.join(repository, 'build', file), 'utf8')
   .replaceAll('Havvn', namespace).replaceAll('TorrentHunt', `${namespace}Legacy`)
   .replaceAll('.torrent', `.havvn-acceptance-${id}`)
+  .replaceAll('.hvsh', `.hvsh-acceptance-${id}`)
   .replace(/\bmagnet\b/g, `havvn-acceptance-magnet-${id}`);
 const ui = path.join(root, 'installer-ui.nsh');
 fs.writeFileSync(ui, privateScript('installer-ui.nsh'));
@@ -47,6 +48,7 @@ for (const [index, stage] of ['baseline', 'updated'].entries()) {
   const file = path.join(root, `${stage}.json`); fs.writeFileSync(file, JSON.stringify(config, null, 2)); configs.push(file);
 }
 const plan = { id, root, namespace, appId: `dev.havvn.acceptance.${id}`, executable: `${namespace}.exe`,
+  publicationExtension: `.hvsh-acceptance-${id}`,
   shortcutName: `Havvn Acceptance ${id}`, installDirectory: path.join(root, 'installed'),
   profileBase: path.join(root, 'profile'), instance: `installer-${id}`, configs,
   packages,

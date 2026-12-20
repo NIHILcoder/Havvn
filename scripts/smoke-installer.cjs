@@ -163,7 +163,8 @@ const runSettingsUi = (evaluate, phase) => evaluate(`(${settingsUi.toString()})(
     assert.equal(registry(privateKey), null, 'Acceptance identity already installed');
     assert.equal(fs.existsSync(plan.installDirectory), false, 'Acceptance install directory exists');
   }
-  const productionKeys = ['HKCU\\Software\\Havvn', 'HKCU\\Software\\Classes\\magnet', 'HKCU\\Software\\Classes\\.torrent'];
+  const productionKeys = ['HKCU\\Software\\Havvn', 'HKCU\\Software\\Classes\\magnet', 'HKCU\\Software\\Classes\\.torrent',
+    'HKCU\\Software\\Classes\\.hvsh', 'HKCU\\Software\\Classes\\Havvn.share'];
   const before = productionKeys.map(registry), productionExe = 'D:/Havvn/Havvn.exe';
   const productionHash = fs.existsSync(productionExe) ? hash(productionExe) : null;
   report.installers = { baseline: hash(plan.baselineInstaller), updated: hash(plan.updatedInstaller) }; save();
@@ -173,6 +174,9 @@ const runSettingsUi = (evaluate, phase) => evaluate(`(${settingsUi.toString()})(
   const shortcuts = [path.join(folders.desktop, plan.shortcutName + '.lnk'), path.join(folders.menu, 'Programs', plan.shortcutName + '.lnk')];
   const associationKeys = [`HKCU\\Software\\Classes\\.havvn-acceptance-${plan.id}`,
     `HKCU\\Software\\Classes\\${plan.namespace}.file`, `HKCU\\Software\\Classes\\havvn-acceptance-magnet-${plan.id}`];
+  if (plan.publicationExtension === `.hvsh-acceptance-${plan.id}`) {
+    associationKeys.push(`HKCU\\Software\\Classes\\${plan.publicationExtension}`, `HKCU\\Software\\Classes\\${plan.namespace}.share`);
+  }
   if (!resumeInstalled) await execute(plan.baselineInstaller, ['/S', '/currentuser', `/D=${plan.installDirectory}`]);
   assert.ok(fs.existsSync(path.join(plan.installDirectory, plan.executable)));
   for (const shortcut of shortcuts) assert.ok(fs.existsSync(shortcut), `Missing shortcut ${shortcut}`);
