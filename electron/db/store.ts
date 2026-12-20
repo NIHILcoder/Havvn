@@ -53,6 +53,7 @@ import { SettingsTransferState } from './settings-transfer-state';
 interface ConfigSchema {
   appearanceAcrylic?: boolean;
   appearanceNativeMaterial?: 'acrylic' | 'mica';
+  publicShareRegistry?: string;
   settings: AppSettings;
   categories: Category[];
   scheduler: SchedulerConfig;
@@ -187,6 +188,7 @@ const defaultCategories: Category[] = [
 // 'config' is electron-store's default name, so configStore reuses the existing
 // config.json — settings/categories/etc. stay put with no migration needed.
 
+const defaultDownloadDir = path.join(app.getPath('downloads'), 'Havvn');
 const configStore = new Store<ConfigSchema>({
   name: 'config',
   defaults: {
@@ -198,7 +200,7 @@ const configStore = new Store<ConfigSchema>({
       engine: 'native' as const,
       // Fresh installs download to <Downloads>/Havvn; migrated profiles keep
       // whatever defaultDownloadDir they had persisted (often .../TorrentHunt).
-      defaultDownloadDir: path.join(app.getPath('downloads'), 'Havvn'),
+      defaultDownloadDir,
       maxDownKbps: 0,
       resourceMode: 'normal' as const,
       maxUpKbps: DEFAULT_MAX_UP_KBPS,
@@ -1636,10 +1638,19 @@ export function applySettingsImport(value: unknown, expected: SettingsImportStat
   writeSettingsImportState({ ...next, settings: { ...next.settings, updatedAt: new Date() } }, expected);
 }
 
+function settingsView(s: AppSettings): AppSettings {
+  // A partial config can replace the nested defaults. Repair the engine's
+  // view only, without rewriting the profile or its encrypted credentials.
+  return {
+    ...s,
+    defaultDownloadDir: typeof s.defaultDownloadDir === 'string' && s.defaultDownloadDir.trim() ? s.defaultDownloadDir : defaultDownloadDir,
+    proxyPassword: decryptSecret(s.proxyPassword),
+    customTurnCredential: decryptSecret(s.customTurnCredential),
+  };
+}
+
 export async function getSettings(): Promise<AppSettings> {
-  const s = configStore.get('settings');
-  // Decrypt secrets transparently so callers always see plaintext
-  return { ...s, proxyPassword: decryptSecret(s.proxyPassword), customTurnCredential: decryptSecret(s.customTurnCredential) };
+  return settingsView(configStore.get('settings'));
 }
 
 /**
@@ -1669,7 +1680,7 @@ export async function updateSettings(
   }
   configStore.set('settings', updated);
   // Return plaintext view to the caller
-  return { ...updated, proxyPassword: decryptSecret(updated.proxyPassword), customTurnCredential: decryptSecret(updated.customTurnCredential) };
+  return settingsView(updated);
 }
 
 // === Cleanup ===
@@ -1877,6 +1888,14 @@ export async function getReputationTransactions(userId: string, limit: number = 
 
 export async function getPrivacyConfig(): Promise<PrivacyConfig> {
   return configStore.get('privacyConfig');
+}
+
+export function getPublicShareRegistry(): string | undefined {
+  return configStore.get('publicShareRegistry');
+}
+
+export function setPublicShareRegistry(address: string): void {
+  configStore.set('publicShareRegistry', address);
 }
 
 export async function updatePrivacyConfig(updates: Partial<PrivacyConfig>): Promise<PrivacyConfig> {

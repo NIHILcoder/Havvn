@@ -1,7 +1,9 @@
 // MUST be first: sets an isolated userData dir for `TH_INSTANCE` test copies
 // before electron-store / the logger read the path at module load.
 import { isSecondaryInstance, isLanHelper } from './app-instance';
-import { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, shell, session, ipcMain, screen, dialog, safeStorage, powerMonitor } from 'electron';
+import { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, shell, session, ipcMain, screen, dialog, powerMonitor } from 'electron';
+import { isEncryptionAvailable, linuxStorageBackend } from './db/secrets';
+import { configureLinuxKeyring } from './utils/linux-keyring';
 import path from 'path';
 import os from 'os';
 import { supportsAcrylic } from '../shared/appearance';
@@ -27,6 +29,7 @@ import {
   getCompletionActionState, setCompletionAction,
 } from './utils/completion-action';
 import { isHavvnUrl, parseHavvnInvite } from './utils/deep-link';
+import { isRoomPublicationPath } from '../shared/room-publications';
 import { t, initMainI18n, setMainLanguage } from './i18n';
 import { showOsNotification } from './utils/os-notify';
 import {
@@ -39,7 +42,10 @@ import { PLAYER_VIDEO_FRAME, PLAYER_AUDIO_FRAME, PLAYER_ROOM_FRAME, SCREEN_VIEW_
 
 // Load environment variables
 dotenv.config();
-if (process.platform === 'linux') app.setDesktopName('havvn.desktop');
+if (process.platform === 'linux') {
+  app.setDesktopName('havvn.desktop');
+  if (!isLanHelper) configureLinuxKeyring(app.commandLine, process.env);
+}
 
 let mainWindow: BrowserWindow | null = null;
 const windowMaterial = new WindowMaterial(supportsAcrylic(process.platform, os.release()));
@@ -92,6 +98,7 @@ let refreshTrayLanguage: (() => void) | null = null;
 // flush it once the renderer signals it's ready (see 'app:rendererReady').
 let rendererReady = false;
 let pendingOpenUri: string | null = null;
+let pendingRoomPublication: string | null = null;
 // A havvn://join/<invite> deep link handed to us by the OS. Same cold-start
 // buffering as pendingOpenUris — held until the renderer's listeners attach.
 let pendingJoinInvite: string | null = null;
@@ -117,6 +124,13 @@ function deliverOpenTorrent(uri: string): void {
     // Renderer not ready yet (cold start) — remember it and flush on ready
     pendingOpenUri = uri;
   }
+}
+
+function deliverOpenRoomPublication(filename: string): void {
+  if (mainWindow && !mainWindow.isDestroyed() && rendererReady) {
+    showMainWindow();
+    mainWindow.webContents.send('app:openRoomPublication', filename);
+  } else pendingRoomPublication = filename;
 }
 
 // Route an already-parsed invite to the renderer (or buffer it for a cold start).
@@ -150,6 +164,11 @@ ipcMain.on('app:rendererReady', event => {
     const invite = pendingJoinInvite;
     pendingJoinInvite = null;
     routeJoinInvite(invite); // already parsed at cold-start — route straight through
+  }
+  if (pendingRoomPublication) {
+    const filename = pendingRoomPublication;
+    pendingRoomPublication = null;
+    deliverOpenRoomPublication(filename);
   }
 });
 
@@ -255,7 +274,7 @@ const gotTheLock = (isSecondaryInstance || isLanHelper) ? true : app.requestSing
 if (!gotTheLock) {
   app.quit();
 } else if (!isSecondaryInstance && !isLanHelper) {
-  app.on('second-instance', (_event, commandLine) => {
+  app.on('second-instance', (_event, commandLine, workingDirectory) => {
     // Someone tried to run a second instance — bring the existing window back
     // (this is a primary reopen path when the app is hidden in the tray).
     showMainWindow();
@@ -267,8 +286,9 @@ if (!gotTheLock) {
       deliverJoinInvite(havvn);
       return;
     }
-    const arg = commandLine.find(a => a.startsWith('magnet:') || a.endsWith('.torrent'));
-    if (arg) deliverOpenTorrent(arg);
+    const arg = commandLine.find(a => a.startsWith('magnet:') || a.endsWith('.torrent') || isRoomPublicationPath(a));
+    if (arg?.startsWith('magnet:') || arg?.endsWith('.torrent')) deliverOpenTorrent(arg);
+    else if (arg) deliverOpenRoomPublication(path.resolve(workingDirectory, arg));
   });
 }
 
@@ -277,6 +297,11 @@ app.on('open-url', (event, url) => {
   if (!isHavvnUrl(url)) return;
   event.preventDefault();
   deliverJoinInvite(url);
+});
+app.on('open-file', (event, filename) => {
+  if (!isRoomPublicationPath(filename)) return;
+  event.preventDefault();
+  deliverOpenRoomPublication(path.resolve(filename));
 });
 
 // === Register magnet: and havvn: protocol handlers ===
@@ -1055,8 +1080,9 @@ async function createWindow(): Promise<void> {
   if (havvnArg) {
     pendingJoinInvite = parseHavvnInvite(havvnArg);
   } else {
-    const startupArg = process.argv.find(a => a.startsWith('magnet:') || a.endsWith('.torrent'));
-    if (startupArg) pendingOpenUri = startupArg;
+    const startupArg = process.argv.find(a => a.startsWith('magnet:') || a.endsWith('.torrent') || isRoomPublicationPath(a));
+    if (startupArg?.startsWith('magnet:') || startupArg?.endsWith('.torrent')) pendingOpenUri = startupArg;
+    else if (startupArg) deliverOpenRoomPublication(path.resolve(startupArg));
   }
 }
 
@@ -1075,8 +1101,8 @@ function applyContentSecurityPolicy(): void {
     "style-src 'self' 'unsafe-inline'", // style-loader injects styles as inline <style> tags
     "img-src 'self' data: https: http:", // posters, QR codes, remote thumbnails
     "font-src 'self' data:",
-    // Local-only WebTorrent streaming server (127.0.0.1:<random port>)
-    "media-src 'self' http://127.0.0.1:* http://localhost:*",
+    // Imported background clips and the local WebTorrent streaming server.
+    "media-src 'self' blob: http://127.0.0.1:* http://localhost:*",
     // Connect: WebSocket for HMR in dev mode
     "connect-src 'self'" + (isDev ? " ws://localhost:* ws://127.0.0.1:*" : ""),
     "object-src 'none'",
@@ -1108,18 +1134,19 @@ function applyContentSecurityPolicy(): void {
 async function initializeApp(): Promise<void> {
   // Startup errors also use the persisted interface language.
   initMainI18n();
-  // SECURITY CHECK: Verify encryption is available before proceeding
-  // Without encryption, we cannot safely store room keys, passwords, or tokens
-  if (!safeStorage.isEncryptionAvailable()) {
-    const { dialog } = await import('electron');
+  // Use the same protection policy as writes, including the Linux backend check.
+  if (!isEncryptionAvailable()) {
+    const backend = process.platform === 'linux' ? linuxStorageBackend() : undefined;
+    const hint = backend?.startsWith('kwallet') ? 'startup.security.kwallet'
+      : backend === 'gnome_libsecret' ? 'startup.security.libsecret' : 'startup.security.noBackend';
     await dialog.showMessageBox({
       type: 'error',
       title: t('startup.security.title'),
       message: t('startup.security.message'),
-      detail: t('startup.security.detail'),
+      detail: backend ? t('startup.security.linux', { backend, hint: t(hint) }) : t('startup.security.detail'),
       buttons: [t('common.exit')],
     });
-    logger.error('App', 'Cannot start: safeStorage encryption unavailable');
+    logger.error('App', 'Cannot start: safeStorage encryption unavailable', { backend });
     app.exit(1);
     return;
   }
