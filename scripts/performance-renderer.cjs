@@ -23,7 +23,7 @@ if (!process.versions.electron) {
     if (baseline) fs.writeFileSync(path.join(baseline, path.basename(file)), source);
   }
   config.module.rules.unshift({ test: /\.tsx$/, enforce: 'pre', exclude: /node_modules/, use: { loader: path.join(__dirname, 'performance-renderer-loader.cjs'), options: { baseline } } });
-  config.module.rules[1].use.options.transpileOnly = true;
+  config.module.rules.find(rule => rule.use?.loader === 'ts-loader').use.options.transpileOnly = true;
   require('webpack')(config, (error, stats) => {
     if (error || stats.hasErrors()) { console.error(error || stats.toString({ all: false, errors: true })); process.exitCode = 1; cleanup(); return; }
     fs.writeFileSync(path.join(scratch, 'index.html'), '<html><head><meta charset="utf-8"></head><div id="root"></div><script src="./bundle.js"></script></html>');
@@ -94,7 +94,15 @@ if (!process.versions.electron) {
     await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`); await wait(200);
     assert.equal(await run(`!!document.querySelector('video')`), false, 'Player releases video');
     // Real controls: live sort, status counts/filter, page remount retains stats.
-    await run(`document.querySelectorAll('.sort-chip')[3].click(); perfTick()`); await wait(150);
+    if (await run(`!!document.querySelector('.download-sort-trigger')`)) {
+      await run(`document.querySelector('.download-sort-trigger').click()`);
+      await until(`[...document.querySelectorAll('[role=menuitemradio]')].some(item=>item.textContent.trim()==='Speed')`);
+      await run(`[...document.querySelectorAll('[role=menuitemradio]')].find(item=>item.textContent.trim()==='Speed').click()`);
+    } else {
+      // Older DownloadsPage revisions expose the sort fields directly.
+      await run(`[...document.querySelectorAll('.sort-chip')].find(item=>item.textContent.trim()==='Speed').click()`);
+    }
+    await run('perfTick()'); await wait(150);
     assert((await run(`document.querySelector('.download-item').textContent`)).includes('Fixture 0000'), 'Live speed sort');
     await run(`perfSetStatus('0', 'paused')`); await wait(150);
     await run(`document.querySelectorAll('.nav-subitem')[3].click()`); await wait(150);
