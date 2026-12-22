@@ -5,8 +5,9 @@ Its layout and interactions live in `docs/assets/site.css` and `docs/assets/site
 `docs/assets/brand.css` applies the application's Graphite + Ember visual language.
 `docs/assets/presentation.css` and `docs/assets/presentation.js` coordinate section
 arrivals, autonomous demo sequences and the small animated diagrams.
-The interactive Three.js network lives in `docs/assets/hero-scene.js`; the lazily
-loaded closing sequence lives in `docs/assets/signal-outro.js`.
+The opening Three.js hub lives in `docs/assets/core-scene.js`, the interactive
+network in `docs/assets/hero-scene.js` and the lazy closing sequence in
+`docs/assets/signal-outro.js`.
 No build step, CDN, remote font or package installation is needed to serve the site.
 
 ## Local preview
@@ -31,8 +32,8 @@ node scripts/stamp-site-assets.cjs
 This updates their content hashes in `docs/index.html`. Changed assets get fresh
 URLs, so returning visitors receive the new styles and interactions instead of
 old cached files. Include the updated HTML in the same commit as the assets.
-The script covers all three stylesheets, the main and presentation scripts and
-both Three.js modules.
+The script covers five stylesheets, the main, presentation and voice scripts and
+all four Three.js modules.
 The smoke check rejects stale hashes. Product release numbers are not involved.
 
 ## Browser checks
@@ -48,7 +49,7 @@ Russian and English at eleven widths from 320 to 2560 pixels, local assets and
 fonts, anchor destinations, language persistence, keyboard tabs, the animation
 demo, mobile navigation, WebGL rendering, the motion pause control, offscreen
 suspension, reduced motion, WebGL context loss and restoration, the fallback
-without WebGL, content visibility without JavaScript, and hero alignment with
+without WebGL, content visibility without JavaScript, and network scene alignment with
 the centered content on wide displays. It also verifies that assets make no
 external requests and saves desktop/mobile screenshots in `artifacts/site/`.
 Interaction checks cover mouse dragging, native touch events, arrow keys, reset,
@@ -68,7 +69,7 @@ attribute. The browser language selects the initial language; a user's choice
 is saved locally. Product names and technical names keep their original spelling.
 
 The landing page deliberately contains no pinned release numbers or release dates.
-The hero and download buttons link to the latest GitHub release. The source
+The header and hero link to the platform picker, which links to the latest GitHub release. The source
 section links to the changelog and issues. Publishing a release needs no
 corresponding website edit.
 
@@ -80,12 +81,11 @@ network.
 ## Design and local demonstrations
 
 The page follows the application's Graphite + Ember palette: dark neutral surfaces,
-off-white text, orange actions, thin rules and square controls. Inter is the body
-font; headings use Chakra Petch in English and Exo 2 in Russian, matching the app's
-technical typography. Fonts are served locally with their licenses. Large type
-and open space keep the layout legible around the two dedicated 3D sections.
+off-white text, orange actions, thin rules and compact controls. Inter sets the opening headline and body copy.
+Section headings use Inter in both languages. Chakra Petch and Exo 2 are used
+in the product demos. Fonts are served locally with their licenses.
 
-The hero gallery shows actual application screenshots: downloads, the room
+The gallery below the hub shows actual application screenshots of downloads, the room
 workspace, and the light appearance. Its three tabs support pointer and keyboard
 selection, and advance automatically while visible. These images use isolated fixtures with synthetic data; their provenance
 is recorded in `docs/assets/app/README.md`. They are distinct from the working HTML
@@ -99,9 +99,11 @@ and a local chat accepts plain text only, retaining up to ten submitted messages
 in memory. No file download, room connection or message transmission occurs.
 The on-page caption explicitly describes this as an interactive mockup.
 
-The dedicated rooms section uses the same dark palette and a room preview with
-watch-together, voice and shared-folder tabs. They advance automatically while the
-preview is visible. Each tab can also be selected by pointer
+The rooms section has one wide stage with tabs for the Earthrise screening,
+voice and the shared folder. Two projected sets of latitude lines and a wave
+illustrate the conversation in `docs/assets/voice.js`. The drawing loop only runs when
+the voice drawing is visible, unmuted and motion is enabled. The tabs advance
+automatically while the preview is visible. Each tab can also be selected by pointer
 or arrow keys (Home/End also work). The sample microphone button only toggles
 local demo state; it doesn't request microphone access or capture audio. Its
 state and accessible label follow language switching. The chat link selects the
@@ -134,16 +136,16 @@ progress rule. Scenes do not move focus or announce an automatic slideshow
 through live regions. Clicking, typing or focusing a control inside a demo
 hands that section to the visitor for the rest of the page session.
 
-The network performs a four-part sequence: send a pulse, separate the mark,
+The peer globe assembles on entry. Its facets turn toward the room as it leaves.
+Manual interaction takes precedence over this entrance. The network also performs a four-part sequence: send a pulse, separate the mark,
 reassemble, then send another pulse. Tool descriptions are always visible,
 accompanied by small SVG/HTML diagrams for streaming, LAN, appearance and search.
 Privacy diagrams show local storage, encryption and inspectable code; the source
-section has a commit graph, and the download section assembles an application
-window. The FAQ answers start open. No step requires clicking to see the content.
+section has a commit graph, and a 3D arrow docks in the download section. The FAQ answers start open. No step requires clicking to see the content.
 
 Presentation timers retain their remaining time while offscreen or in background
 tabs. CSS drawings are suspended individually when outside the viewport, including
-inside tall mobile sections. No presentation JavaScript runs on an idle frame loop.
+inside tall mobile sections. The automatic tab sequences use timers instead of a frame loop.
 The existing global pause controls freeze all scenes. System reduced motion
 disables automatic switching and animated drawings and exposes all arrival content
 immediately. Without JavaScript, the content and diagrams remain visible and static.
@@ -155,6 +157,36 @@ manual takeover with a typed draft, offscreen suspension, global pause and reduc
 motion, and captures desktop/mobile presentation frames in `artifacts/site/`.
 
 ## Visual effects
+
+The opening hub is a visual metaphor for a peer. Its graphite cover, illuminated
+middle plate and contacts use procedurally generated geometry and shaders.
+The light packets follow the same paths used to draw the board. Pointer movement
+tilts the stack. **Separate layers** and **Reassemble** work with pointer, touch
+and keyboard. Global pause and reduced motion stop the loop and make manual
+changes instantaneous. The renderer suspends offscreen and in hidden tabs.
+The local `core-poster.webp` is a still frame from the scene. It covers startup,
+disabled JavaScript, unavailable WebGL and context loss.
+
+### Scrolling through the product
+
+The gallery, product demo, diagrams and room preview use native view timelines.
+A stream of orange lines follows the scroll position from the network to the
+room and the tools. Without timeline support the previews stay flat. Keyboard
+focus also flattens each window. Wheel and touch input remain native.
+
+The tools, privacy and download chapters share one sticky canvas and camera.
+In `docs/assets/scroll-models.js` the last face of the cube becomes the front
+plate of the lock. The shackle retracts as the same plate tilts down to receive
+the download arrow. The four feature centers and chapter boundaries set the
+pose in both directions. On narrow screens the camera sits above the text.
+The scene builds near the viewport and only renders on pose or size changes.
+
+With reduced motion or global pause the camera shows each chapter's resting
+pose. Local WebP stills remain inline without JavaScript, without WebGL or
+while the context is lost. The smoke check verifies the pinned position,
+intermediate poses on reverse scroll, pause, recovery and fallback images.
+
+### Network and closing sequence
 
 The dedicated network section uses Three.js to extrude the existing HAVVN outline into a beveled,
 faceted copper sculpture, with a procedural studio reflection, a subtle 3D peer
@@ -190,7 +222,7 @@ of Three.js.
 
 The closing scene loads only when its section approaches the viewport. It samples
 the original brand SVG into a single instanced mesh of small 3D blocks. Native
-scroll position assembles those blocks into HAVVN; a short, bounded shader
+scroll position weaves two orange streams into HAVVN from left to right. A bounded shader
 displacement and canvas blur respond near the end of the assembly. A sticky stage
 provides scroll travel without intercepting the wheel, touch gestures or scroll
 position. Text, links and the download button remain normal, sharp HTML elements.
@@ -207,5 +239,5 @@ Three.js **0.180.0** is vendored unchanged under
 `docs/assets/vendor/three-0.180.0/` (`three.module.min.js`, `three.core.min.js`
 and its MIT `LICENSE`). Both modules come from the official npm `three` package.
 When updating the library, use a new versioned directory and update the import
-in both `hero-scene.js` and `signal-outro.js`; then restamp assets and run the smoke check. The original
+in `core-scene.js`, `hero-scene.js`, `scroll-models.js` and `signal-outro.js`. Restamp assets and run the smoke check. The original
 brand SVG and locally served font licenses are included with the assets.

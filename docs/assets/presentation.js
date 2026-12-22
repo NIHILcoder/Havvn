@@ -6,16 +6,16 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let disposed = false;
   const still = () => reduced.matches || root.classList.contains("motion-paused");
-  const sections = [...document.querySelectorAll("main > section[data-presentation]")];
+  const sections = [...document.querySelectorAll("main section[data-presentation]")];
   const revealGroups = [
-    ["#overview", ".hero-copy > *, .product-capture, .hero-bottom"],
-    ["#experience", ".section-heading > *, .scenario-controls, .app-preview, .demo-note"],
-    ["#network", ".network-copy > *, .hero-art"],
-    ["#rooms", ".room-copy > *, .room-preview, .room-facts > *"],
-    ["#features", ".capabilities-heading > *, .capability-item"],
-    ["#privacy", ".wrap > .eyebrow, .privacy-intro > *, .privacy-grid article, .network-note"],
-    ["#updates", ".source-symbol, :scope > div"],
-    ["#download", ".download-heading > *, .download-picker"],
+    ["#overview", "h2"],
+    ["#experience", ".section-heading > *, .demo-note"],
+    ["#network", ".network-copy > *"],
+    ["#rooms", ".room-copy > *"],
+    ["#features", ".capabilities-heading > :is(h2,p)"],
+    ["#privacy", ".privacy-intro > div:first-child, .network-note"],
+    ["#updates", ":scope > div"],
+    ["#download", ".download-heading > :is(h2,p), .download-picker"],
     ["#faq", ":scope > div:first-child, .faq-list details"],
   ];
   const arrivals = [];
@@ -36,7 +36,7 @@
   arrivals.forEach((element) => revealObserver.observe(element));
 
   // Each drawing has its own visibility so long mobile sections do no hidden work.
-  const drawings = [...document.querySelectorAll(".capability-item, .privacy-grid article, .install-motion, .source-graph, .faq-list details")];
+  const drawings = [...document.querySelectorAll(".capability-item, .privacy-grid article, .source-graph, .faq-list details")];
   drawings.forEach((element) => element.dataset.presentation = "");
   const visible = new Map();
   const visibility = new IntersectionObserver((entries) => {

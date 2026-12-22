@@ -22,7 +22,7 @@
       content="https://raw.githubusercontent.com/NIHILcoder/Havvn/main/assets/havvn-cover.png"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#0f1014" />
+    <meta name="theme-color" content="#090a0d" />
     <meta property="og:url" content="https://nihilcoder.github.io/Havvn/" />
     <link rel="canonical" href="https://nihilcoder.github.io/Havvn/" />
     <link
@@ -40,16 +40,21 @@
       crossorigin
     />
     <link rel="icon" href="assets/mark-gloss-768.png" />
-    <link rel="stylesheet" href="assets/site.css?hash=eceb29458a51" />
-    <link rel="stylesheet" href="assets/brand.css?hash=0524976c4718" />
-    <link rel="stylesheet" href="assets/presentation.css?hash=bf4141d3c744" />
+    <link rel="stylesheet" href="assets/site.css?hash=5d1bd1dbda66" />
+    <link rel="stylesheet" href="assets/brand.css?hash=68fb768bfa7a" />
+    <link rel="stylesheet" href="assets/presentation.css?hash=dcac5d22190f" />
+    <link rel="stylesheet" href="assets/scroll.css?hash=3251d7df087f" />
+    <link rel="stylesheet" href="assets/journey.css?hash=f49dba7f506c" />
+    <script type="module" src="assets/voice.js?hash=ba12e221bcee"></script>
+    <script type="module" src="assets/scroll-models.js?hash=5d2ecc6fc178"></script>
     <script
-      src="assets/site.js?hash=19c364c86a4c"
-      data-outro="assets/signal-outro.js?hash=8f2341c4ce0a"
-      data-scene="assets/hero-scene.js?hash=0966e8bd5337"
+      src="assets/site.js?hash=975a60861ccf"
+      data-outro="assets/signal-outro.js?hash=90f8f8010bd9"
+      data-core="assets/core-scene.js?hash=487c015b4ba6"
+      data-scene="assets/hero-scene.js?hash=c52d7fc5fc91"
       defer
     ></script>
-    <script src="assets/presentation.js?hash=85f8bb54a70a" defer></script>
+    <script src="assets/presentation.js?hash=981ad6d27ffc" defer></script>
   </head>
   <body>
     <a class="skip" href="#main" data-ru="К содержимому">Skip to content</a>
@@ -69,7 +74,7 @@
         /></a>
         <div id="navigation" class="navlinks">
           <a class="text-link" href="#experience"
-            ><span data-ru="Внутри Havvn">Inside Havvn</span
+            ><span data-ru="Возможности">Features</span
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M5 12h14m-6-6 6 6-6 6"
@@ -77,7 +82,7 @@
                 stroke-width="1.5"
               /></svg></a
           ><a class="text-link" href="#rooms"
-            ><span data-ru="Между своими">Between friends</span
+            ><span data-ru="Комнаты">Rooms</span
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M5 12h14m-6-6 6 6-6 6"
@@ -85,7 +90,7 @@
                 stroke-width="1.5"
               /></svg></a
           ><a class="text-link" href="#privacy"
-            ><span data-ru="Как устроено">Our approach</span
+            ><span data-ru="Приватность">Privacy</span
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M5 12h14m-6-6 6 6-6 6"
@@ -96,7 +101,7 @@
             ><span data-ru="GitHub">GitHub</span
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
-                d="M5 12h14m-6-6 6 6-6 6"
+                d="M5 19 19 5H6m13 0v13"
                 stroke="currentColor"
                 stroke-width="1.5"
               /></svg
@@ -114,7 +119,7 @@
             ><span data-ru="Скачать">Download</span
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
-                d="M5 12h14m-6-6 6 6-6 6"
+                d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"
                 stroke="currentColor"
                 stroke-width="1.5"
               /></svg></a
@@ -132,51 +137,71 @@
       </nav>
     </header>
     <main id="main">
-      <section id="overview" class="hero wrap" data-presentation data-sequence="screens">
-        <div class="hero-copy">
-          <p class="eyebrow">
-            <span class="tiny-square" aria-hidden="true"></span> HAVVN / PRIVATE
-            P2P WORKSPACE
-          </p>
-          <h1>
-            <span data-ru="ЗАГРУЗКИ.">DOWNLOADS.</span><br /><span
-              data-ru="КОМНАТЫ."
-              >ROOMS.</span
-            ><br /><em data-ru="ТВОЙ P2P-ХАБ.">YOUR P2P HUB.</em>
-          </h1>
-          <p
-            class="lead"
-            data-ru="Торренты, общие файлы, чат и совместная работа — напрямую между вашими компьютерами. Без аккаунта Havvn и облачных копий."
-          >
-            Torrents, shared files, chat and collaboration — directly between
-            your computers. No Havvn account or cloud copies.
-          </p>
-          <div class="hero-actions">
-            <a class="button primary" href="#download"
-              ><span data-ru="Скачать Havvn">Download Havvn</span
-              ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M5 12h14m-6-6 6 6-6 6"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                /></svg></a
-            ><a class="text-link" href="#experience"
-              ><span data-ru="Попробовать возможности">Try the features</span
-              ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M5 12h14m-6-6 6 6-6 6"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                /></svg
-            ></a>
-          </div>
-          <div class="hero-footnote">
-            <span class="mono">WINDOWS / LINUX PREVIEW</span>
-            <p data-ru="Свободное ПО. Лицензия MIT.">
-              Free software. MIT license.
+      <section class="intro" aria-labelledby="headline">
+        <div class="wrap intro-layout">
+          <div class="intro-copy">
+            <h1 id="headline"><span data-ru="Твой личный">Your private</span><br />
+              <em data-ru="P2P-хаб.">P2P hub.</em>
+            </h1>
+            <p class="lead" data-ru="Скачивай торренты, делись файлами и смотри видео вместе с друзьями в приватных комнатах. Всё напрямую между устройствами.">
+              Download torrents, share files and watch videos with friends in private rooms. Everything goes directly between devices.
             </p>
+            <div class="intro-actions">
+              <a class="button primary" href="#download">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+                <span data-ru="Скачать Havvn">Download Havvn</span>
+              </a>
+              <a class="button" href="#experience">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5v15L19 12z"/></svg>
+                <span data-ru="Смотреть демо">View demo</span>
+              </a>
+            </div>
+            <div class="platform-note">
+              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M1 3.4 8.5 2.3v7H1zm8.6-1.3L19 1v8.3H9.6zM1 10.4h7.5v7.3L1 16.6zm8.6 0H19V19l-9.4-1.2z"/></svg>
+              Windows
+              <span aria-hidden="true">/</span>
+              Linux Preview
+            </div>
+          </div>
+          <div class="core">
+            <div class="core-view" aria-hidden="true">
+              <img src="assets/core-poster.webp" alt="" fetchpriority="high" />
+              <canvas id="core-scene"></canvas>
+            </div>
+            <div class="core-controls">
+              <button id="core-layers" type="button" aria-pressed="false" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+                <span data-ru="Разобрать">Separate layers</span>
+                <span data-ru="Собрать">Reassemble</span>
+              </button>
+              <button id="motion-toggle" type="button" aria-pressed="false" aria-label="Pause visual effects">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/><path d="M6 4v16l13-8z"/></svg>
+                <span data-ru="Анимация включена">Motion is on</span>
+              </button>
+            </div>
           </div>
         </div>
+      </section>
+      <div class="principles wrap">
+        <span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 5 3m0-7 5 5m0-5-5 5"/></svg>
+          <span data-ru="Без аккаунта">No account</span>
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M6 7a6.5 6.5 0 0 0-1 4 4 4 0 0 0 1 8h12m3-2a5 5 0 0 0-3-8 7 7 0 0 0-9-5"/></svg>
+          <span data-ru="Без облачных копий">No cloud copies</span>
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3"/></svg>
+          <span data-ru="Без подписки">No subscription</span>
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18"/></svg>
+          <span data-ru="Открытый код · MIT">Open source · MIT</span>
+        </span>
+      </div>
+      <section id="overview" class="wrap gallery" data-presentation data-sequence="screens">
+        <h2><span data-ru="Внутри">Inside</span> <em>Havvn</em></h2>
         <div class="product-capture">
           <div
             class="capture-tabs"
@@ -265,37 +290,15 @@
             >
           </p>
         </div>
-        <div class="hero-bottom">
-          <span class="mono">01 / LOCAL FIRST · PEER TO PEER · OPEN SOURCE</span
-          ><button
-            id="motion-toggle"
-            class="motion-toggle"
-            type="button"
-            aria-pressed="false"
-            aria-label="Pause visual effects"
-          >
-            <span class="motion-led"></span
-            ><span data-ru="Анимация включена">Motion is on</span>
-          </button>
-        </div>
       </section>
-      <div class="principles wrap">
-        <span><span data-ru="Без аккаунтов Havvn">No Havvn accounts</span></span
-        ><span><span data-ru="Без облачных копий">No cloud copies</span></span
-        ><span><span data-ru="Без подписки">No subscription</span></span
-        ><span>MIT / OPEN SOURCE</span>
-      </div>
 
       <section id="experience" class="section wrap" data-presentation data-sequence="demo">
         <div class="section-heading">
-          <p class="eyebrow">
-            01 / <span data-ru="НА КАЖДЫЙ ДЕНЬ">THE EVERYDAY PART</span>
-          </p>
           <div class="heading-row">
             <h2>
-              <span data-ru="HAVVN">HAVVN</span><br /><em
-                data-ru="В РАБОТЕ."
-            >IN ACTION.</em
+              <span>Havvn</span> <em
+                data-ru="в работе."
+            >in action.</em
               >
             </h2>
             <p
@@ -611,13 +614,10 @@
 
       <section id="network" class="network-section section wrap" data-presentation data-sequence="network">
         <div class="network-copy">
-          <p class="eyebrow">
-            02 / <span data-ru="ПРЯМАЯ СВЯЗЬ">DIRECT CONNECTION</span>
-          </p>
           <h2>
-            <span data-ru="ВАШИ УЗЛЫ.">YOUR NODES.</span><br /><em
-              data-ru="ВАША СЕТЬ."
-              >YOUR NETWORK.</em
+            <span data-ru="Ваши узлы.">Your nodes.</span><br /><em
+              data-ru="Ваша сеть."
+              >Your network.</em
             >
           </h2>
           <p
@@ -655,9 +655,6 @@
           </p>
         </div>
         <div class="hero-art">
-          <div class="stage-heading" aria-hidden="true">
-            <span>HAVVN // CONNECTION MAP</span><span>↗ P2P</span>
-          </div>
           <canvas
             id="network-scene"
             tabindex="-1"
@@ -750,9 +747,6 @@
               d="M6 6L181 289M506 6L330 289"
             />
           </svg>
-          <div class="scene-coordinate coord-one" aria-hidden="true">
-            51° / CONNECTION STUDY
-          </div>
           <div class="scene-tools" hidden>
             <p
               id="scene-instructions"
@@ -788,465 +782,452 @@
       <section id="rooms" class="room-section section" data-presentation data-sequence="rooms">
         <div class="wrap room-layout">
           <div class="room-copy">
-            <p class="eyebrow">
-              03 / <span data-ru="ЛИЧНЫЕ КОМНАТЫ">PRIVATE ROOMS</span>
+            <h2><span data-ru="Вместе">Together</span> <em data-ru="в одной комнате.">in one room.</em></h2>
+            <p class="lead" data-ru="Смотрите фильмы, говорите и делитесь файлами. Друзья могут зайти по ссылке из браузера.">
+              Watch films, talk and share files. Friends can join with a link from their browser.
             </p>
-            <h2>
-              <span data-ru="ОБЩИЕ ФАЙЛЫ.">SHARED FILES.</span><br /><span
-                class="room-heading-tail"
-                data-ru="ПРЯМАЯ СВЯЗЬ."
-                >DIRECT CONNECTION.</span
-              >
-            </h2>
-            <p
-              class="lead"
-              data-ru="Общий экран, голос и файлы — в приватной комнате. Друг может присоединиться из браузера."
-            >
-              A shared screen, voice and files in a private room. Your friend
-              can join from a browser.
-            </p>
-            <div
-              class="room-modes"
-              role="tablist"
-              aria-label="Room features"
-              aria-orientation="vertical"
-            >
-              <button
-                id="room-mode-watch"
-                type="button"
-                role="tab"
-                aria-selected="true"
-                aria-controls="room-scene-watch"
-                data-room-mode="watch"
-              >
+            <div class="room-modes" role="tablist" aria-label="Room features">
+              <button id="room-mode-watch" type="button" role="tab" aria-selected="true"
+                aria-controls="room-scene-watch" data-room-mode="watch">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <rect x="3" y="4" width="18" height="13" rx="2" />
                   <path d="m10 8 5 2.5-5 2.5zM8 21h8m-4-4v4" />
                 </svg>
-                <span
-                  ><b data-ru="Смотреть вместе">Watch together</b
-                  ><small data-ru="Один сеанс. Общая пауза и перемотка."
-                    >One screening. Shared pause and seek.</small
-                  ></span
-                ><span class="room-mode-arrow" aria-hidden="true">↗</span>
+                <span data-ru="Просмотр">Watch</span>
               </button>
-              <button
-                id="room-mode-voice"
-                type="button"
-                role="tab"
-                aria-selected="false"
-                aria-controls="room-scene-voice"
-                data-room-mode="voice"
-                tabindex="-1"
-              >
+              <button id="room-mode-voice" type="button" role="tab" aria-selected="false"
+                aria-controls="room-scene-voice" data-room-mode="voice" tabindex="-1">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <rect x="9" y="3" width="6" height="12" rx="3" />
                   <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
                 </svg>
-                <span
-                  ><b data-ru="Быть на связи">Stay in the conversation</b
-                  ><small data-ru="Голос рядом с тем, что вы делаете."
-                    >Voice, right alongside whatever you're doing.</small
-                  ></span
-                ><span class="room-mode-arrow" aria-hidden="true">↗</span>
+                <span data-ru="Голос">Voice</span>
               </button>
-              <button
-                id="room-mode-files"
-                type="button"
-                role="tab"
-                aria-selected="false"
-                aria-controls="room-scene-files"
-                data-room-mode="files"
-                tabindex="-1"
-              >
+              <button id="room-mode-files" type="button" role="tab" aria-selected="false"
+                aria-controls="room-scene-files" data-room-mode="files" tabindex="-1">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M3 8V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 0h18"
-                  />
+                  <path d="M3 8V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 0h18"/>
                 </svg>
-                <span
-                  ><b data-ru="Делиться файлами">Keep files in common</b
-                  ><small data-ru="Общая папка. Загрузки под твоим контролем."
-                    >A shared folder. Downloads in your control.</small
-                  ></span
-                ><span class="room-mode-arrow" aria-hidden="true">↗</span>
+                <span data-ru="Файлы">Files</span>
               </button>
             </div>
-            <a class="text-link room-demo-link" href="#experience"
-              ><span data-ru="Попробовать чат">Try the chat</span
-              ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M5 12h14m-6-6 6 6-6 6"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                /></svg
-            ></a>
           </div>
           <div class="room-preview">
             <div class="room-session">
-              <div class="room-session-header">
-                <span class="room-session-symbol" aria-hidden="true"
-                  ><svg viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="m12 3 8 4v10l-8 4-8-4V7l8-4Zm0 0v18M4 7l8 4 8-4"
-                    /></svg
-                ></span>
-                <div>
-                  <b data-ru="Вечер с друзьями">An evening with friends</b
-                  ><small data-ru="Приватная комната · макет"
-                    >Private room · mockup</small
-                  >
-                </div>
-                <span class="room-session-label" data-ru="По приглашению"
-                  >Invite only</span
-                >
-              </div>
-              <div
-                id="room-scene-watch"
-                class="room-scene"
-                role="tabpanel"
-                aria-labelledby="room-mode-watch"
-                tabindex="0"
-              >
+              <div id="room-scene-watch" class="room-scene" role="tabpanel"
+                aria-labelledby="room-mode-watch" tabindex="0">
                 <div class="room-shared-screen">
-                  <img
-                    src="assets/earthrise.jpg"
-                    width="640"
-                    height="640"
-                    alt="Earthrise — NASA / Apollo 8"
-                  /><span class="room-film-label"
-                    >EARTHRISE <span>APOLLO 8 / NASA</span></span
-                  ><span class="room-screen-note" data-ru="Общий экран"
-                    >Shared screen</span
-                  >
+                  <img src="assets/earthrise.jpg" width="640" height="640" alt="Earthrise — NASA / Apollo 8" />
+                  <div class="room-film-label">
+                    <small>NASA &nbsp; / &nbsp; Apollo 8</small>
+                    <h3>Earthrise</h3>
+                    <p data-ru="Пауза и перемотка для всех сразу.">Pause and seek together.</p>
+                  </div>
                 </div>
                 <div class="room-viewers">
-                  <div>
-                    <span class="room-person-avatar">A</span><span>Alex</span>
-                  </div>
-                  <div>
-                    <span class="room-person-avatar room-person-mika">M</span
-                    ><span>Mika</span>
-                  </div>
-                  <div>
-                    <span class="room-person-avatar room-person-you" data-ru="Я"
-                      >Y</span
-                    ><span data-ru="Ты">You</span>
-                  </div>
-                  <span
-                    class="room-viewer-caption"
-                    data-ru="Один момент на троих."
-                    >One moment, the three of you.</span
-                  >
+                  <span>Alex</span><span>Mika</span><span data-ru="Ты">You</span>
+                  <span class="sync-track" aria-hidden="true"></span>
+                  <span data-ru="Синхронно">In sync</span>
                 </div>
               </div>
-              <div
-                id="room-scene-voice"
-                class="room-scene"
-                role="tabpanel"
-                aria-labelledby="room-mode-voice"
-                tabindex="0"
-                hidden
-              >
+              <div id="room-scene-voice" class="room-scene" role="tabpanel"
+                aria-labelledby="room-mode-voice" tabindex="0" hidden>
                 <div class="room-voice-scene">
-                  <p class="room-scene-eyebrow" data-ru="РАЗГОВОР ПРОДОЛЖАЕТСЯ">
-                    THE CONVERSATION CONTINUES
-                  </p>
+                  <canvas class="voice-field" aria-hidden="true"></canvas>
                   <div class="room-speakers">
                     <div class="room-speaker">
-                      <span>A</span><b>Alex</b>
+                      <b>Alex</b>
                       <div class="room-level" aria-hidden="true">
                         <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
                       </div>
                     </div>
                     <div class="room-speaker">
-                      <span>M</span><b>Mika</b>
+                      <b>Mika</b>
                       <div class="room-level" aria-hidden="true">
                         <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
                       </div>
                     </div>
                   </div>
-                  <p
-                    class="room-voice-copy"
-                    data-ru="Можно просто остаться в разговоре."
-                  >
-                    You can just stay in the conversation.
-                  </p>
                 </div>
                 <div class="room-voice-controls">
                   <button id="room-mic" type="button" aria-pressed="false">
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                       <rect x="9" y="3" width="6" height="12" rx="3" />
                       <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
-                      <path class="room-mic-slash" d="m3 3 18 18" /></svg
-                    ><span id="room-mic-label"
-                      >Mute sample microphone</span
-                    ></button
-                  ><span id="room-mic-status" role="status"></span>
+                      <path class="room-mic-slash" d="m3 3 18 18" />
+                    </svg>
+                    <span id="room-mic-label">Mute sample microphone</span>
+                  </button>
+                  <span id="room-mic-status" role="status"></span>
                 </div>
               </div>
-              <div
-                id="room-scene-files"
-                class="room-scene"
-                role="tabpanel"
-                aria-labelledby="room-mode-files"
-                tabindex="0"
-                hidden
-              >
+              <div id="room-scene-files" class="room-scene" role="tabpanel"
+                aria-labelledby="room-mode-files" tabindex="0" hidden>
+                <div class="room-folder" aria-hidden="true">
+                  <div><i></i><i></i><i></i></div>
+                </div>
                 <div class="room-folder-scene">
-                  <div class="room-folder-heading">
-                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path
-                        d="M3 8V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 0h18"
-                      />
-                    </svg>
-                    <div>
-                      <h3 data-ru="Общая папка">Shared folder</h3>
-                      <p data-ru="Для того, чем хочется поделиться.">
-                        For the things worth sharing.
-                      </p>
-                    </div>
-                  </div>
+                  <h3 data-ru="Общая папка">Shared folder</h3>
+                  <p data-ru="Ты выбираешь, что скачать и когда.">Choose what to download and when.</p>
                   <div class="room-shared-file">
-                    <span aria-hidden="true">↗</span>
-                    <div>
-                      <b>Earthrise.jpg</b><small>NASA · Apollo 8</small>
-                    </div>
+                    <img width="46" height="46" src="assets/earthrise.jpg" alt="" />
+                    <div><b>Earthrise.jpg</b><small>NASA · Apollo 8</small></div>
                     <span>21 KB</span>
                   </div>
                   <div class="room-shared-file">
-                    <span aria-hidden="true">↗</span>
-                    <div>
-                      <b>Sintel.torrent</b><small>Blender Open Movie</small>
-                    </div>
+                    <span aria-hidden="true">↓</span>
+                    <div><b>Sintel.torrent</b><small>Blender Open Movie</small></div>
                     <span>.torrent</span>
                   </div>
-                  <p
-                    class="room-folder-note"
-                    data-ru="Ты выбираешь, какие файлы скачать и когда."
-                  >
-                    Choose which files to download, and when.
-                  </p>
                 </div>
               </div>
             </div>
-            <p class="room-preview-caption">
-              <span aria-hidden="true">↳</span
-              ><span
-                data-ru="Демонстрация комнаты. Реальные участники не подключены."
-                >A room illustration. No real participants are connected.</span
-              >
-            </p>
+            <div class="room-preview-caption">
+              <span data-ru="Демо приватной комнаты. Реальные участники не подключены.">Private room demo. No real participants are connected.</span>
+              <a class="text-link room-demo-link" href="#experience">
+                <span data-ru="Попробовать чат">Try the chat</span>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </a>
+            </div>
           </div>
         </div>
       </section>
 
-      <section id="features" class="section wrap capabilities-layout" data-presentation>
-        <div class="capabilities-heading">
-          <p class="eyebrow">
-            04 / <span data-ru="ПОЛЕЗНЫЕ ДЕТАЛИ">THE USEFUL DETAILS</span>
-          </p>
-          <h2>
-            <span data-ru="ПОЛЕЗНЫЕ">USEFUL</span><br /><em
-              data-ru="ИНСТРУМЕНТЫ."
-              >TOOLS.</em
-            >
-          </h2>
-          <p
-            data-ru="Пара вещей, ради которых обычно открывают что-то ещё. Здесь они уже рядом."
-          >
-            A few things you would usually open something else for. Here,
-            they're already close by.
-          </p>
-        </div>
-        <div class="capabilities-list">
-          <article class="capability-item">
-            <div class="capability-title">
-              <span>01</span
-              ><h3 data-ru="Смотри, пока скачивается">Watch before the download ends</h3>
+      <div class="journey">
+        <div class="journey-stage" aria-hidden="true"><canvas></canvas></div>
+        <div class="journey-copy">
+          <section id="features" class="section wrap capabilities-layout" data-presentation>
+            <div class="capabilities-heading">
+              <h2>
+                <span data-ru="Полезные">Useful</span><br /><em
+                  data-ru="инструменты."
+                  >tools.</em
+                >
+              </h2>
+              <p
+                data-ru="Пара вещей, ради которых обычно открывают что-то ещё. Здесь они уже рядом."
+              >
+                A few things you would usually open something else for. Here,
+                they're already close by.
+              </p>
+              <div class="scroll-model" data-model="tools" aria-hidden="true">
+                  <img src="assets/tools.webp" width="840" height="560" alt="" />
+                </div>
             </div>
-            <div class="feature-motion motion-stream" aria-hidden="true">
-              <svg viewBox="0 0 420 72" fill="none">
-                <path class="diagram-line" d="M62 36h282" />
-                <path class="diagram-flow" d="M62 36h282" />
-                <path class="diagram-outline" d="M16 13h26l11 11v35H16zM42 13v13h11M25 37h19m-19 8h12" />
-                <g class="buffer-blocks"><rect x="114" y="29" width="10" height="14"/><rect x="132" y="29" width="10" height="14"/><rect x="150" y="29" width="10" height="14"/><rect x="168" y="29" width="10" height="14"/><rect x="186" y="29" width="10" height="14"/><rect x="204" y="29" width="10" height="14"/><rect x="222" y="29" width="10" height="14"/><rect x="240" y="29" width="10" height="14"/></g>
-                <path class="diagram-outline" d="M343 14h61v40h-61zM358 62h31m-15-8v8m-7-36 13 8-13 8z" />
-              </svg>
+            <div class="capabilities-list">
+              <article class="capability-item">
+                <div class="capability-title">
+                  <span>01</span
+                  ><h3 data-ru="Смотри, пока скачивается">Watch before the download ends</h3>
+                </div>
+                <div class="feature-motion motion-stream" aria-hidden="true">
+                  <svg viewBox="0 0 420 72" fill="none">
+                    <path class="diagram-line" d="M62 36h282" />
+                    <path class="diagram-flow" d="M62 36h282" />
+                    <path class="diagram-outline" d="M16 13h26l11 11v35H16zM42 13v13h11M25 37h19m-19 8h12" />
+                    <g class="buffer-blocks"><rect x="114" y="29" width="10" height="14"/><rect x="132" y="29" width="10" height="14"/><rect x="150" y="29" width="10" height="14"/><rect x="168" y="29" width="10" height="14"/><rect x="186" y="29" width="10" height="14"/><rect x="204" y="29" width="10" height="14"/><rect x="222" y="29" width="10" height="14"/><rect x="240" y="29" width="10" height="14"/></g>
+                    <path class="diagram-outline" d="M343 14h61v40h-61zM358 62h31m-15-8v8m-7-36 13 8-13 8z" />
+                  </svg>
+                </div>
+                <p
+                  data-ru="Последовательная загрузка, передача видео на телефон или ТВ и преобразование неподдерживаемых браузером форматов на лету."
+                >
+                  Sequential downloading, streaming to your phone or TV, and
+                  on-the-fly transcoding for formats the browser can't play.
+                </p>
+                <div class="tags">
+                  <span>Chromecast</span><span>Android TV</span>
+                </div>
+              </article>
+              <article class="capability-item">
+                <div class="capability-title">
+                  <span>02</span
+                  ><h3 data-ru="Ещё одна игра с друзьями">One more game with friends</h3>
+                </div>
+                <div class="feature-motion motion-lan" aria-hidden="true">
+                  <svg viewBox="0 0 420 72" fill="none">
+                    <path class="diagram-line" d="M45 36h126l39-23 39 23h126M210 13v46M45 36l165 23 165-23" />
+                    <path class="diagram-flow" d="M45 36h126l39-23 39 23h126" />
+                    <g class="lan-node"><rect x="27" y="23" width="36" height="26"/><path d="M34 56h22m-11-7v7"/></g>
+                    <g class="lan-node"><rect x="357" y="23" width="36" height="26"/><path d="M364 56h22m-11-7v7"/></g>
+                    <g class="lan-core"><rect x="197" y="24" width="26" height="26"/><path d="M203 34h14m-14 7h9"/></g>
+                    <circle class="lan-ping" cx="210" cy="37" r="24" />
+                  </svg>
+                </div>
+                <p
+                  data-ru="Виртуальная LAN на Windows и выделенный сервер на твоём компьютере. Игровые миры остаются после остановки сервера."
+                >
+                  Virtual LAN on Windows and a dedicated server on your computer.
+                  Your game worlds stay after the server stops.
+                </p>
+                <div class="tags"><span>Windows</span><span>Virtual LAN</span></div>
+              </article>
+              <article class="capability-item">
+                <div class="capability-title">
+                  <span>03</span
+                  ><h3 data-ru="Подстрой интерфейс под себя">Make the interface your own</h3>
+                </div>
+                <div class="feature-motion motion-palettes" aria-hidden="true">
+                  <div class="palette-window palette-graphite"><i></i><b></b><span></span><span></span></div>
+                  <div class="palette-window palette-paper"><i></i><b></b><span></span><span></span></div>
+                  <div class="palette-window palette-moss"><i></i><b></b><span></span><span></span></div>
+                </div>
+                <p
+                  data-ru="Темы, стеклянные материалы, локальные фоны и профили оформления. От графитового интерфейса до светлой палитры — под своё рабочее пространство."
+                >
+                  Themes, glass materials, local backgrounds and appearance
+                  profiles. From graphite to a light palette, shaped for your workspace.
+                </p>
+                <a class="text-link" href="#experience"
+                  ><span data-ru="Попробовать палитры">Try the palettes</span
+                  ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M5 12h14m-6-6 6 6-6 6"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                    /></svg
+                ></a>
+              </article>
+              <article class="capability-item">
+                <div class="capability-title">
+                  <span>04</span
+                  ><h3 data-ru="Подключи свои источники">Bring your search sources</h3>
+                </div>
+                <div class="feature-motion motion-sources" aria-hidden="true">
+                  <svg viewBox="0 0 420 72" fill="none">
+                    <path class="diagram-line" d="M38 14h78l40 22h74m-192 0h192M38 58h78l40-22" />
+                    <path class="diagram-flow" d="M38 14h78l40 22h74m-192 0h192M38 58h78l40-22" />
+                    <circle cx="30" cy="14" r="5"/><circle cx="30" cy="36" r="5"/><circle cx="30" cy="58" r="5"/>
+                    <g class="search-results"><path d="M248 14h145m-145 9h80"/><path d="M248 33h123m-123 9h92"/><path d="M248 52h136m-136 9h65"/></g>
+                  </svg>
+                </div>
+                <p
+                  data-ru="Источники поиска и RSS, сравнение качества, размера и языков релиза. Предпочтения и выбор файлов — в приложении."
+                >
+                  Search sources and RSS, with quality, size and release-language
+                  comparisons. Preferences and file selection live in the app.
+                </p>
+                <div class="tags">
+                  <span>Jackett</span><span>Prowlarr</span><span>RSS</span>
+                </div>
+              </article>
             </div>
-            <p
-              data-ru="Последовательная загрузка, передача видео на телефон или ТВ и преобразование неподдерживаемых браузером форматов на лету."
-            >
-              Sequential downloading, streaming to your phone or TV, and
-              on-the-fly transcoding for formats the browser can't play.
-            </p>
-            <div class="tags">
-              <span>Chromecast</span><span>Android TV</span>
-            </div>
-          </article>
-          <article class="capability-item">
-            <div class="capability-title">
-              <span>02</span
-              ><h3 data-ru="Ещё одна игра с друзьями">One more game with friends</h3>
-            </div>
-            <div class="feature-motion motion-lan" aria-hidden="true">
-              <svg viewBox="0 0 420 72" fill="none">
-                <path class="diagram-line" d="M45 36h126l39-23 39 23h126M210 13v46M45 36l165 23 165-23" />
-                <path class="diagram-flow" d="M45 36h126l39-23 39 23h126" />
-                <g class="lan-node"><rect x="27" y="23" width="36" height="26"/><path d="M34 56h22m-11-7v7"/></g>
-                <g class="lan-node"><rect x="357" y="23" width="36" height="26"/><path d="M364 56h22m-11-7v7"/></g>
-                <g class="lan-core"><rect x="197" y="24" width="26" height="26"/><path d="M203 34h14m-14 7h9"/></g>
-                <circle class="lan-ping" cx="210" cy="37" r="24" />
-              </svg>
-            </div>
-            <p
-              data-ru="Виртуальная LAN на Windows и выделенный сервер на твоём компьютере. Игровые миры остаются после остановки сервера."
-            >
-              Virtual LAN on Windows and a dedicated server on your computer.
-              Your game worlds stay after the server stops.
-            </p>
-            <div class="tags"><span>Windows</span><span>Virtual LAN</span></div>
-          </article>
-          <article class="capability-item">
-            <div class="capability-title">
-              <span>03</span
-              ><h3 data-ru="Подстрой интерфейс под себя">Make the interface your own</h3>
-            </div>
-            <div class="feature-motion motion-palettes" aria-hidden="true">
-              <div class="palette-window palette-graphite"><i></i><b></b><span></span><span></span></div>
-              <div class="palette-window palette-paper"><i></i><b></b><span></span><span></span></div>
-              <div class="palette-window palette-moss"><i></i><b></b><span></span><span></span></div>
-            </div>
-            <p
-              data-ru="Темы, стеклянные материалы, локальные фоны и профили оформления. От графитового интерфейса до светлой палитры — под своё рабочее пространство."
-            >
-              Themes, glass materials, local backgrounds and appearance
-              profiles. From graphite to a light palette, shaped for your workspace.
-            </p>
-            <a class="text-link" href="#experience"
-              ><span data-ru="Попробовать палитры">Try the palettes</span
-              ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M5 12h14m-6-6 6 6-6 6"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                /></svg
-            ></a>
-          </article>
-          <article class="capability-item">
-            <div class="capability-title">
-              <span>04</span
-              ><h3 data-ru="Подключи свои источники">Bring your search sources</h3>
-            </div>
-            <div class="feature-motion motion-sources" aria-hidden="true">
-              <svg viewBox="0 0 420 72" fill="none">
-                <path class="diagram-line" d="M38 14h78l40 22h74m-192 0h192M38 58h78l40-22" />
-                <path class="diagram-flow" d="M38 14h78l40 22h74m-192 0h192M38 58h78l40-22" />
-                <circle cx="30" cy="14" r="5"/><circle cx="30" cy="36" r="5"/><circle cx="30" cy="58" r="5"/>
-                <g class="search-results"><path d="M248 14h145m-145 9h80"/><path d="M248 33h123m-123 9h92"/><path d="M248 52h136m-136 9h65"/></g>
-              </svg>
-            </div>
-            <p
-              data-ru="Источники поиска и RSS, сравнение качества, размера и языков релиза. Предпочтения и выбор файлов — в приложении."
-            >
-              Search sources and RSS, with quality, size and release-language
-              comparisons. Preferences and file selection live in the app.
-            </p>
-            <div class="tags">
-              <span>Jackett</span><span>Prowlarr</span><span>RSS</span>
-            </div>
-          </article>
-        </div>
-      </section>
+          </section>
 
-      <section id="privacy" class="privacy-section section" data-presentation>
-        <div class="wrap">
-          <p class="eyebrow">
-            05 /
-            <span data-ru="НЕСКОЛЬКО ПРОСТЫХ ПРИНЦИПОВ"
-              >A FEW THINGS WE BELIEVE</span
-            >
-          </p>
-          <div class="privacy-intro">
-            <h2>
-              <span data-ru="ПРИВАТНОСТЬ,">PRIVACY</span><br /><em
-                data-ru="КОТОРУЮ МОЖНО ПРОВЕРИТЬ."
-                >YOU CAN INSPECT.</em
-              >
-            </h2>
-            <p
-              data-ru="Без аккаунта Havvn. Без подписки. Без телеметрии. И с кодом, который можно открыть и посмотреть."
-            >
-              No Havvn account. No subscription. No telemetry. And code you can
-              actually open and read.
-            </p>
-          </div>
-          <div class="privacy-grid">
-            <article>
-              <span>01 / LOCAL</span>
-              <svg class="privacy-motion motion-local" viewBox="0 0 280 90" fill="none" aria-hidden="true">
-                <path class="diagram-line" d="M83 42h114" />
-                <path class="diagram-flow" d="M83 42h114" />
-                <path class="diagram-outline" d="M22 17h61v45H22zM35 73h35m-17-11v11M197 18h58v56h-58zM197 35h58m-58 20h58" />
-                <circle class="local-led" cx="245" cy="27" r="2"/><circle class="local-led" cx="245" cy="45" r="2"/><circle class="local-led" cx="245" cy="65" r="2"/>
-              </svg>
-              <h3 data-ru="Файлы остаются у вас.">Files stay with you.</h3>
-              <p
-                data-ru="Комнаты и передача файлов опираются на компьютеры участников. Облачная копия Havvn не создаётся."
-              >
-                Rooms and file transfers rely on members' computers. Havvn
-                doesn't create a cloud copy.
-              </p>
-            </article>
-            <article>
-              <span>02 / ENCRYPTED</span>
-              <svg class="privacy-motion motion-lock" viewBox="0 0 280 90" fill="none" aria-hidden="true">
-                <path class="cipher-lines" d="M24 26h47m-47 13h61M24 52h41m139-26h47m-61 13h61m-41 13h41" />
-                <rect class="lock-body" x="113" y="37" width="54" height="38" />
-                <path class="lock-shackle" d="M124 37V23a16 16 0 0 1 32 0v14" />
-                <circle cx="140" cy="53" r="3"/><path d="M140 56v8" />
-                <path class="lock-check" d="m176 64 6 6 13-15" />
-              </svg>
-              <h3 data-ru="Ключи — на твоей стороне.">Keys on your side.</h3>
-              <p
-                data-ru="Секреты защищаются средствами ОС. В E2E-комнатах файлы шифруются перед раздачей."
-              >
-                Secrets use OS-backed protection. E2E room files are encrypted
-                before they're shared.
-              </p>
-            </article>
-            <article>
-              <span>03 / OPEN</span>
-              <svg class="privacy-motion motion-code" viewBox="0 0 280 90" fill="none" aria-hidden="true">
-                <path class="code-brackets" d="m53 23-22 22 22 22m174-44 22 22-22 22M161 12l-37 66" />
-                <g class="code-lines"><path d="M76 27h61m-61 13h33"/><path d="M171 47h33m-44 13h44"/></g>
-              </svg>
-              <h3 data-ru="Можно проверить.">Open to inspection.</h3>
-              <p
-                data-ru="MIT-лицензия, исходники и история изменений на GitHub. Настройки сети и хранения доступны в приложении."
-              >
-                MIT-licensed source and changelog on GitHub. Network and storage
-                controls in the app.
-              </p>
-            </article>
-          </div>
-          <details class="network-note">
-            <summary>
-              <span data-ru="Что здесь означает peer-to-peer?"
-                >What does peer to peer mean here?</span
-              ><span aria-hidden="true">+</span>
-            </summary>
-            <p
-              data-ru="Обнаружение участников использует внешние трекеры и STUN, а поиск — выбранные источники. Соединение зависит от сети и доступности участников. Шифрование защищает содержимое, но не скрывает IP от участников и инфраструктуры обнаружения."
-            >
-              Peer discovery uses external trackers and STUN; search uses
-              selected sources. Connectivity depends on networks and available
-              members. Encryption protects content, but doesn't hide your IP
-              from peers and discovery infrastructure.
-            </p>
-          </details>
+          <section id="privacy" class="privacy-section section" data-presentation>
+            <div class="wrap">
+              <div class="privacy-intro">
+                <div>
+                <h2>
+                  <span data-ru="Приватность,">Privacy</span><br /><em
+                    data-ru="которую можно проверить."
+                    >you can inspect.</em
+                  >
+                </h2>
+                <p
+                  data-ru="Без аккаунта Havvn. Без подписки. Без телеметрии. И с кодом, который можно открыть и посмотреть."
+                >
+                  No Havvn account. No subscription. No telemetry. And code you can
+                  actually open and read.
+                </p>
+                </div>
+                <div class="scroll-model" data-model="vault" aria-hidden="true">
+                  <img src="assets/vault.webp" width="840" height="560" alt="" />
+                </div>
+              </div>
+              <div class="privacy-grid">
+                <article>
+                  <svg class="privacy-motion motion-local" viewBox="0 0 280 90" fill="none" aria-hidden="true">
+                    <path class="diagram-line" d="M83 42h114" />
+                    <path class="diagram-flow" d="M83 42h114" />
+                    <path class="diagram-outline" d="M22 17h61v45H22zM35 73h35m-17-11v11M197 18h58v56h-58zM197 35h58m-58 20h58" />
+                    <circle class="local-led" cx="245" cy="27" r="2"/><circle class="local-led" cx="245" cy="45" r="2"/><circle class="local-led" cx="245" cy="65" r="2"/>
+                  </svg>
+                  <h3 data-ru="Файлы остаются у вас.">Files stay with you.</h3>
+                  <p
+                    data-ru="Комнаты и передача файлов опираются на компьютеры участников. Облачная копия Havvn не создаётся."
+                  >
+                    Rooms and file transfers rely on members' computers. Havvn
+                    doesn't create a cloud copy.
+                  </p>
+                </article>
+                <article>
+                  <svg class="privacy-motion motion-lock" viewBox="0 0 280 90" fill="none" aria-hidden="true">
+                    <path class="cipher-lines" d="M24 26h47m-47 13h61M24 52h41m139-26h47m-61 13h61m-41 13h41" />
+                    <rect class="lock-body" x="113" y="37" width="54" height="38" />
+                    <path class="lock-shackle" d="M124 37V23a16 16 0 0 1 32 0v14" />
+                    <circle cx="140" cy="53" r="3"/><path d="M140 56v8" />
+                    <path class="lock-check" d="m176 64 6 6 13-15" />
+                  </svg>
+                  <h3 data-ru="Ключи — на твоей стороне.">Keys on your side.</h3>
+                  <p
+                    data-ru="Секреты защищаются средствами ОС. В E2E-комнатах файлы шифруются перед раздачей."
+                  >
+                    Secrets use OS-backed protection. E2E room files are encrypted
+                    before they're shared.
+                  </p>
+                </article>
+                <article>
+                  <svg class="privacy-motion motion-code" viewBox="0 0 280 90" fill="none" aria-hidden="true">
+                    <path class="code-brackets" d="m53 23-22 22 22 22m174-44 22 22-22 22M161 12l-37 66" />
+                    <g class="code-lines"><path d="M76 27h61m-61 13h33"/><path d="M171 47h33m-44 13h44"/></g>
+                  </svg>
+                  <h3 data-ru="Можно проверить.">Open to inspection.</h3>
+                  <p
+                    data-ru="MIT-лицензия, исходники и история изменений на GitHub. Настройки сети и хранения доступны в приложении."
+                  >
+                    MIT-licensed source and changelog on GitHub. Network and storage
+                    controls in the app.
+                  </p>
+                </article>
+              </div>
+              <details class="network-note">
+                <summary>
+                  <span data-ru="Что здесь означает peer-to-peer?"
+                    >What does peer to peer mean here?</span
+                  ><span aria-hidden="true">+</span>
+                </summary>
+                <p
+                  data-ru="Обнаружение участников использует внешние трекеры и STUN, а поиск — выбранные источники. Соединение зависит от сети и доступности участников. Шифрование защищает содержимое, но не скрывает IP от участников и инфраструктуры обнаружения."
+                >
+                  Peer discovery uses external trackers and STUN; search uses
+                  selected sources. Connectivity depends on networks and available
+                  members. Encryption protects content, but doesn't hide your IP
+                  from peers and discovery infrastructure.
+                </p>
+              </details>
+            </div>
+          </section>
+
+          <section id="download" class="download-section section" data-presentation>
+            <div class="wrap download-layout">
+              <div class="download-heading">
+                <h2>
+                  <span data-ru="Начни">Start</span><br /><em data-ru="с Havvn."
+                    >with Havvn.</em
+                  >
+                </h2>
+                <p data-ru="Бесплатно, с открытым кодом. Без регистрации в Havvn.">
+                  Free, open source, and no Havvn registration.
+                </p>
+                <div class="scroll-model" data-model="dock" aria-hidden="true">
+                  <img src="assets/dock.webp" width="840" height="560" alt="" />
+                </div>
+              </div>
+              <div class="download-picker">
+                <div
+                  class="platform-tabs"
+                  role="tablist"
+                  aria-label="Download platform"
+                >
+                  <button
+                    id="platform-windows"
+                    type="button"
+                    role="tab"
+                    aria-selected="true"
+                    aria-controls="download-windows"
+                    data-platform="windows"
+                  >
+                    Windows</button
+                  ><button
+                    id="platform-linux"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="download-linux"
+                    data-platform="linux"
+                    tabindex="-1"
+                  >
+                    Linux <small>preview</small>
+                  </button>
+                </div>
+                <div class="platforms">
+                  <article
+                    id="download-windows"
+                    role="tabpanel"
+                    aria-labelledby="platform-windows"
+                  >
+                    <p class="platform-format">WINDOWS / x64</p>
+                    <h3 data-ru="Установить. Или просто открыть.">
+                      Install it. Or just open it.
+                    </h3>
+                    <p
+                      data-ru="Установщик и portable-архив — на странице релиза. Выбирай удобный вариант."
+                    >
+                      An installer and a portable archive are available on the
+                      release page. Choose what works for you.
+                    </p>
+                    <a
+                      class="button primary"
+                      href="https://github.com/NIHILcoder/Havvn/releases/latest"
+                      ><span data-ru="Выбрать файл для Windows"
+                        >Choose a Windows download</span
+                      ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 12h14m-6-6 6 6-6 6"
+                          stroke="currentColor"
+                          stroke-width="1.5"
+                        /></svg
+                    ></a>
+                  </article>
+                  <article
+                    id="download-linux"
+                    role="tabpanel"
+                    aria-labelledby="platform-linux"
+                    hidden
+                  >
+                    <p class="platform-format">LINUX / x64 · PREVIEW</p>
+                    <h3 data-ru="На твоей стороне пингвины.">Penguins welcome.</h3>
+                    <p
+                      data-ru="AppImage и deb. Первые сборки: требования и ограничения — в руководстве Linux."
+                    >
+                      AppImage and deb. Early builds: check the Linux guide for
+                      requirements and limitations.
+                    </p>
+                    <a
+                      class="button primary"
+                      href="https://github.com/NIHILcoder/Havvn/releases/latest"
+                      ><span data-ru="Выбрать пакет Linux"
+                        >Choose a Linux package</span
+                      ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 12h14m-6-6 6 6-6 6"
+                          stroke="currentColor"
+                          stroke-width="1.5"
+                        /></svg></a
+                    ><a
+                      class="linux-guide"
+                      href="https://github.com/NIHILcoder/Havvn/blob/main/docs/linux.md"
+                      data-ru="Руководство Linux ↗"
+                      >Linux guide ↗</a
+                    >
+                  </article>
+                </div>
+                <details class="verify">
+                  <summary data-ru="Проверить скачанный файл">
+                    Verify your download
+                  </summary>
+                  <p
+                    data-ru="Сравни SHA-256 с контрольной суммой в описании релиза. В Linux-сборках опубликован SHA256SUMS-linux.txt."
+                  >
+                    Compare SHA-256 with the checksum in the release notes. Linux
+                    builds include SHA256SUMS-linux.txt.
+                  </p>
+                  <code
+                    >Get-FileHash .\Havvn-Setup-&lt;version&gt;.exe -Algorithm
+                    SHA256</code
+                  >
+                </details>
+                <p class="download-note" data-ru="macOS пока в планах.">
+                  macOS is planned.
+                </p>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+      </div>
 
       <section id="updates" class="source-section wrap" data-presentation>
         <svg class="source-symbol source-graph" viewBox="0 0 80 100" fill="none" aria-hidden="true">
@@ -1255,7 +1236,6 @@
           <circle cx="21" cy="80" r="5"/><circle cx="21" cy="23" r="5"/><circle cx="58" cy="12" r="5"/>
         </svg>
         <div>
-          <p class="eyebrow">BUILT IN THE OPEN</p>
           <h3 data-ru="Проект живёт на GitHub.">
             The project lives on GitHub.
           </h3>
@@ -1289,147 +1269,9 @@
         </div>
       </section>
 
-      <section id="download" class="download-section section" data-presentation>
-        <div class="wrap download-layout">
-          <div class="download-heading">
-            <p class="eyebrow">
-              06 / <span data-ru="РАСПОЛАГАЙСЯ">COME ON IN</span>
-            </p>
-            <h2>
-              <span data-ru="НАЧНИ">START</span><br /><em data-ru="С HAVVN."
-                >WITH HAVVN.</em
-              >
-            </h2>
-            <p data-ru="Бесплатно, с открытым кодом. Без регистрации в Havvn.">
-              Free, open source, and no Havvn registration.
-            </p>
-            <div class="install-motion" aria-hidden="true">
-              <svg viewBox="0 0 320 130" fill="none">
-                <path class="install-frame" d="M20 17h280v99H20zM20 35h280" />
-                <path class="install-window-lines" d="M35 26h2m6 0h2m6 0h2M177 60h92m-92 13h63m-63 13h77" />
-                <g class="install-blocks"><path d="M61 53h20v20H61z"/><path d="M85 53h20v20H85z"/><path d="M61 77h20v20H61z"/><path d="M85 77h20v20H85z"/></g>
-                <path class="install-check" d="m126 75 8 8 17-21" />
-                <path class="install-track" d="M177 100h92" />
-              </svg>
-            </div>
-          </div>
-          <div class="download-picker">
-            <div
-              class="platform-tabs"
-              role="tablist"
-              aria-label="Download platform"
-            >
-              <button
-                id="platform-windows"
-                type="button"
-                role="tab"
-                aria-selected="true"
-                aria-controls="download-windows"
-                data-platform="windows"
-              >
-                Windows</button
-              ><button
-                id="platform-linux"
-                type="button"
-                role="tab"
-                aria-selected="false"
-                aria-controls="download-linux"
-                data-platform="linux"
-                tabindex="-1"
-              >
-                Linux <small>preview</small>
-              </button>
-            </div>
-            <div class="platforms">
-              <article
-                id="download-windows"
-                role="tabpanel"
-                aria-labelledby="platform-windows"
-              >
-                <p class="platform-format">WINDOWS / x64</p>
-                <h3 data-ru="Установить. Или просто открыть.">
-                  Install it. Or just open it.
-                </h3>
-                <p
-                  data-ru="Установщик и portable-архив — на странице релиза. Выбирай удобный вариант."
-                >
-                  An installer and a portable archive are available on the
-                  release page. Choose what works for you.
-                </p>
-                <a
-                  class="button primary"
-                  href="https://github.com/NIHILcoder/Havvn/releases/latest"
-                  ><span data-ru="Выбрать файл для Windows"
-                    >Choose a Windows download</span
-                  ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M5 12h14m-6-6 6 6-6 6"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                    /></svg
-                ></a>
-              </article>
-              <article
-                id="download-linux"
-                role="tabpanel"
-                aria-labelledby="platform-linux"
-                hidden
-              >
-                <p class="platform-format">LINUX / x64 · PREVIEW</p>
-                <h3 data-ru="На твоей стороне пингвины.">Penguins welcome.</h3>
-                <p
-                  data-ru="AppImage и deb. Первые сборки: требования и ограничения — в руководстве Linux."
-                >
-                  AppImage and deb. Early builds: check the Linux guide for
-                  requirements and limitations.
-                </p>
-                <a
-                  class="button primary"
-                  href="https://github.com/NIHILcoder/Havvn/releases/latest"
-                  ><span data-ru="Выбрать пакет Linux"
-                    >Choose a Linux package</span
-                  ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M5 12h14m-6-6 6 6-6 6"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                    /></svg></a
-                ><a
-                  class="linux-guide"
-                  href="https://github.com/NIHILcoder/Havvn/blob/main/docs/linux.md"
-                  data-ru="Руководство Linux ↗"
-                  >Linux guide ↗</a
-                >
-              </article>
-            </div>
-            <details class="verify">
-              <summary data-ru="Проверить скачанный файл">
-                Verify your download
-              </summary>
-              <p
-                data-ru="Сравни SHA-256 с контрольной суммой в описании релиза. В Linux-сборках опубликован SHA256SUMS-linux.txt."
-              >
-                Compare SHA-256 with the checksum in the release notes. Linux
-                builds include SHA256SUMS-linux.txt.
-              </p>
-              <code
-                >Get-FileHash .\Havvn-Setup-&lt;version&gt;.exe -Algorithm
-                SHA256</code
-              >
-            </details>
-            <p class="download-note" data-ru="macOS пока в планах.">
-              macOS is planned.
-            </p>
-          </div>
-        </div>
-      </section>
-
       <section id="faq" class="section wrap faq-layout" data-presentation>
         <div>
-          <p class="eyebrow">
-            07 / <span data-ru="ПЕРЕД ПЕРВЫМ ЗАПУСКОМ">BEFORE YOU GO</span>
-          </p>
-          <h2 data-ru="ПЕРЕД ЗАПУСКОМ.">BEFORE YOU START.</h2>
+          <h2 data-ru="Перед запуском.">Before you start.</h2>
         </div>
         <div class="faq-list">
           <details open>
@@ -1490,13 +1332,10 @@
             ><span class="signal-progress">000 / 100</span>
           </div>
           <div class="signal-title wrap">
-            <p class="eyebrow">
-              <span data-ru="ДАЛЬШЕ — ТВОИ ПРАВИЛА">TAKE IT FROM HERE</span>
-            </p>
             <h2>
-              <span data-ru="ВСЁ">KEEP IT</span><br /><em
-                data-ru="ПОД КОНТРОЛЕМ."
-                >IN YOUR HANDS.</em
+              <span data-ru="Всё">Keep it</span><br /><em
+                data-ru="под контролем."
+                >in your hands.</em
               >
             </h2>
           </div>

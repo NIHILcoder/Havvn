@@ -12,8 +12,13 @@ function stampSiteAssets({ check = false } = {}) {
     "assets/site.css",
     "assets/brand.css",
     "assets/presentation.css",
+    "assets/scroll.css",
+    "assets/journey.css",
+    "assets/voice.js",
+    "assets/scroll-models.js",
     "assets/site.js",
     "assets/presentation.js",
+    "assets/core-scene.js",
     "assets/hero-scene.js",
     "assets/signal-outro.js",
   ]) {

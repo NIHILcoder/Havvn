@@ -3,8 +3,7 @@ import * as THREE from "./vendor/three-0.180.0/three.module.min.js";
 
 export function createHeroScene() {
   const art = document.querySelector(".hero-art");
-  const hero =
-    art.closest(".network-section") || document.querySelector(".hero");
+  const hero = art.closest(".network-section");
   const canvas = document.querySelector("#network-scene");
   const controls = document.querySelector(".scene-tools");
   const pulseButton = document.querySelector("#scene-pulse");
@@ -124,7 +123,7 @@ export function createHeroScene() {
   }
   geometry.computeVertexNormals();
   const copper = new THREE.MeshPhysicalMaterial({
-    color: 0xc27948,
+    color: 0xff8029,
     metalness: 0.98,
     roughness: 0.24,
     clearcoat: 0.55,
@@ -132,7 +131,7 @@ export function createHeroScene() {
     envMapIntensity: 1.1,
   });
   const edge = new THREE.MeshStandardMaterial({
-    color: 0x9e401c,
+    color: 0xcb4f10,
     metalness: 0.88,
     roughness: 0.28,
   });
@@ -187,7 +186,7 @@ export function createHeroScene() {
   const connections = [];
   peers.forEach((a, i) =>
     peers.slice(i + 1).forEach((b) => {
-      if (a.distanceTo(b) < 1.13)
+      if (a.distanceTo(b) < 1.32)
         connections.push(...a.toArray(), ...b.toArray());
     }),
   );
@@ -202,7 +201,7 @@ export function createHeroScene() {
       new THREE.LineBasicMaterial({
         color: 0xe88a5a,
         transparent: true,
-        opacity: 0.085,
+        opacity: 0.23,
         depthWrite: false,
       }),
     ),
@@ -212,7 +211,7 @@ export function createHeroScene() {
     peersGeometry,
     new THREE.PointsMaterial({
       color: 0xffc494,
-      size: 0.055,
+      size: 0.072,
       transparent: true,
       opacity: 0.6,
       depthWrite: false,
@@ -246,7 +245,7 @@ export function createHeroScene() {
       }),
     );
     beacon.position.copy(peers[i]);
-    beacon.scale.setScalar(0.23);
+    beacon.scale.setScalar(0.30);
     network.add(beacon);
   }
   const pulse = new THREE.Group();
@@ -358,31 +357,45 @@ export function createHeroScene() {
     attributeFilter: ["lang"],
   });
   labels();
+  // Start with a cloud of facets, then resolve into the interactive mark.
+  // Manual input always owns the orientation and the split control.
+  let approach = 0, departure = 0;
+  function followScroll() {
+    if (!visible) return;
+    const rect = art.getBoundingClientRect();
+    approach = THREE.MathUtils.smoothstep(rect.top, innerHeight * .34, innerHeight * .93);
+    departure = THREE.MathUtils.smoothstep(-rect.top, 0, rect.height * .76);
+  }
   function paint() {
     if (disposed || lost) return;
     const t = clock * 0.001;
-    stage.rotation.set(pitch, yaw, 0);
+    const automatic = canAnimate() && hero.dataset.presentationState !== "manual";
+    const arrival = automatic ? approach : 0;
+    const exit = automatic ? departure : 0;
+    const split = Math.max(separation, arrival * 1.65, exit * 1.28);
+    stage.rotation.set(pitch + arrival * .52, yaw - arrival * 1.75 + exit * 1.1, arrival * .4 - exit * .46);
+    stage.position.set(.05 + 1.48 * exit, .42 - 1.12 * exit, -2.1 * exit);
     mark.rotation.set(
       -0.16 + pointerY * 0.22 + Math.sin(t * 0.28) * 0.025,
       -0.3 + pointerX * 0.4 + Math.sin(t * 0.2) * 0.045,
       -0.15 + Math.sin(t * 0.35) * 0.025,
     );
     mark.position.y = Math.sin(t * 0.4) * 0.055;
-    pieces.visible = separation > 0.002;
+    pieces.visible = split > 0.002;
     mark.visible = !pieces.visible;
     pieces.rotation.copy(mark.rotation);
     pieces.position.copy(mark.position);
     pieces.children.forEach((piece, index) => {
       piece.position
         .copy(piece.userData.center)
-        .addScaledVector(piece.userData.direction, separation * 0.9);
+        .addScaledVector(piece.userData.direction, split * 0.9);
       piece.rotation.set(
-        separation * Math.sin(index * 2) * 0.3,
-        separation * Math.cos(index) * 0.26,
-        separation * Math.sin(index) * 0.14,
+        split * Math.sin(index * 2) * 0.3,
+        split * Math.cos(index) * 0.26,
+        split * Math.sin(index) * 0.14,
       );
     });
-    network.rotation.y = t * 0.025 + pointerX * 0.1;
+    network.rotation.y = arrival * .8 + t * 0.025 + pointerX * 0.1;
     network.rotation.x = 0.15 + pointerY * 0.08;
     if (activePeer >= 0) {
       const progress = Math.min(1, Math.max(0, (clock - pulseStart) / 2100));
@@ -694,13 +707,16 @@ export function createHeroScene() {
     "IntersectionObserver" in window
       ? new IntersectionObserver(
           (entries) => {
-            visible = entries[0].isIntersecting;
+            visible = entries.at(-1).isIntersecting;
+            followScroll();
             sync();
           },
           { rootMargin: "80px" },
         )
       : null;
   observer?.observe(art);
+  window.addEventListener("scroll", followScroll, { passive: true });
+  window.addEventListener("resize", followScroll);
   hero.addEventListener("pointermove", pointer, { passive: true });
   hero.addEventListener("pointerleave", resetPointer);
   canvas.addEventListener("pointerdown", startDrag);
@@ -727,6 +743,8 @@ export function createHeroScene() {
     disposed = true;
     resizeObserver.disconnect();
     observer?.disconnect();
+    window.removeEventListener("scroll", followScroll);
+    window.removeEventListener("resize", followScroll);
     languageObserver.disconnect();
     cancelDrag();
     hero.removeEventListener("pointermove", pointer);

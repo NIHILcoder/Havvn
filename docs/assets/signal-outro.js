@@ -48,8 +48,8 @@ export async function createSignalOutro() {
   camera.position.set(0, 0, 22);
   const uniforms = { uProgress: { value: 1 }, uGlitch: { value: 0 } };
   const geometry = new THREE.BoxGeometry(
-    stride * 0.026 * 0.89,
-    stride * 0.026 * 0.89,
+    stride * 0.026 * 0.95,
+    stride * 0.026 * 0.95,
     0.22,
   );
   const scatter = new Float32Array(blocks.length * 3);
@@ -71,13 +71,23 @@ export async function createSignalOutro() {
       varying vec3 vColor;
       varying vec3 vNormal;
       void main() {
-        float assembled = smoothstep(0.04, 0.64, uProgress);
-        vec4 p = instanceMatrix * vec4(position, 1.0);
-        p.xyz += aScatter * (1.0 - assembled) * vec3(3.1, 1.5, 3.0);
+        // Two packet streams coalesce into the letters from left to right.
+        vec3 target = instanceMatrix[3].xyz;
+        float offset = .24 * (target.x / 12. + .5) + .05 * abs(aScatter.z);
+        float assembled = smoothstep(offset, offset+.43, uProgress);
+        float angle = target.x*.82 + uProgress*7. + step(0.,aScatter.y)*3.14159;
+        float radius = 1.1 + .26*aScatter.z;
+        vec3 wave = vec3(target.x*1.35, cos(angle)*radius, sin(angle)*radius);
+        wave += aScatter * vec3(.32, .35, 1.35);
+        vec4 p = vec4(mix(wave, target, assembled), 1.);
+        p.xyz += position*mix(vec3(.58,.58,1.5), vec3(1.), assembled);
         float band = step(0.57, fract(p.y * 2.2 + uProgress * 1.4));
         p.x += (band - .35) * uGlitch * 1.25;
         p.z += sin(p.y * 14.0 + uProgress * 12.0) * uGlitch * .7;
-        vColor = instanceColor;
+        float flash = exp(-abs(assembled-.78)*9.);
+        float sweep = exp(-abs(target.x - (uProgress-.86)*49.)*2.);
+        vec3 ember = vec3(1.,.165,.013) * (.8+.32*aScatter.z);
+        vColor = mix(ember,instanceColor,assembled) + vec3(1.,.58,.18)*(flash+sweep*.56);
         vNormal = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * modelViewMatrix * p;
       }`,

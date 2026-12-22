@@ -97,11 +97,45 @@ if (!process.versions.electron) {
       );
       const screenshots = path.join(root, "artifacts", "site");
       fs.mkdirSync(screenshots, { recursive: true });
+      await waitFor(
+        "document.querySelector('.core').dataset.scene === 'webgl' && Number(document.querySelector('#core-scene').dataset.frame)>1",
+        "The opening hub animates in WebGL",
+      );
       await wait(1300);
       fs.writeFileSync(
         path.join(screenshots, "desktop.png"),
         (await win.webContents.capturePage()).toPNG(),
       );
+      const coreFrame = () => run("document.querySelector('#core-scene').dataset.frame");
+      await run("document.querySelector('#motion-toggle').click()");
+      const pausedCore = await coreFrame();
+      await wait(260);
+      assert.equal(await coreFrame(), pausedCore, "Global pause freezes the opening hub");
+      const coreCrop = { x: 810, y: 230, width: 380, height: 350 };
+      const closedCore = imageHash(await win.webContents.capturePage(coreCrop));
+      await run("document.querySelector('#core-layers').click()");
+      await wait(180);
+      assert.equal(await run("document.querySelector('#core-layers').getAttribute('aria-pressed')"), "true");
+      assert.notEqual(imageHash(await win.webContents.capturePage(coreCrop)), closedCore, "Manual separation still renders when paused");
+      await run("document.querySelector('#core-layers').click();document.querySelector('#motion-toggle').click()");
+      await run("window.coreLoss = document.querySelector('#core-scene').getContext('webgl2').getExtension('WEBGL_lose_context');coreLoss.loseContext()");
+      await waitFor(
+        "document.querySelector('.core').dataset.scene === 'fallback' && document.querySelector('#core-layers').hidden && getComputedStyle(document.querySelector('.core-view img')).visibility === 'visible'",
+        "Loss of the opening context restores its poster",
+      );
+      await run("coreLoss.restoreContext()");
+      await waitFor("document.querySelector('.core').dataset.scene === 'webgl'", "Opening context recovers");
+      win.webContents.debugger.attach("1.3");
+      await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+      });
+      await waitFor("document.querySelector('#motion-toggle').disabled", "System reduced motion is active");
+      const reducedCore = await coreFrame();
+      await wait(250);
+      assert.equal(await coreFrame(), reducedCore, "Reduced motion freezes the opening hub");
+      await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] });
+      win.webContents.debugger.detach();
+      await waitFor("!document.querySelector('#motion-toggle').disabled", "Motion control is available");
       await run("document.querySelector('#shot-downloads').focus()");
       win.webContents.sendInputEvent({type:'keyDown',keyCode:'Right'});
       win.webContents.sendInputEvent({type:'keyUp',keyCode:'Right'});
@@ -169,6 +203,7 @@ if (!process.versions.electron) {
         "Selected peer status follows language",
       );
       await run("document.querySelector('#scene-reset').click()");
+      await run("document.fonts.ready.then(()=>true)");
       const canvasBounds = await run(
         "(()=>{const b=document.querySelector('#network-scene').getBoundingClientRect();return {left:b.left,top:b.top,width:b.width,height:b.height}})()",
       );
@@ -180,11 +215,15 @@ if (!process.versions.electron) {
       mouse("mouseMove", dragX + 65, dragY + 25, {
         modifiers: ["leftButtonDown"],
       });
+      await waitFor(
+        "document.querySelector('#network-scene').classList.contains('is-dragging')",
+        "Chromium delivers the drag before pointer release",
+      );
       mouse("mouseUp", dragX + 65, dragY + 25, {
         button: "left",
         clickCount: 1,
       });
-      await wait(80);
+      await wait(220);
       assert.notEqual(
         imageHash(await win.webContents.capturePage(crop)),
         resetView,
@@ -200,13 +239,13 @@ if (!process.versions.electron) {
       await run("document.querySelector('#scene-reset').click()");
       // Click a small grid on the upper/front network, without reading scene internals.
       let picked = false;
-      for (const y of [0.18, 0.24, 0.3, 0.36]) {
-        for (const x of [0.48, 0.56, 0.64, 0.72, 0.8, 0.88]) {
+      for (const y of [0.18, 0.24, 0.3, 0.36, 0.12, 0.42]) {
+        for (const x of [0.48, 0.56, 0.64, 0.72, 0.8, 0.88, 0.4, 0.32, 0.24]) {
           const px = Math.round(canvasBounds.left + canvasBounds.width * x),
             py = Math.round(canvasBounds.top + canvasBounds.height * y);
           mouse("mouseDown", px, py, { button: "left", clickCount: 1 });
           mouse("mouseUp", px, py, { button: "left", clickCount: 1 });
-          await wait(15);
+          await wait(45);
           picked = await run(
             "document.querySelector('#scene-status').textContent.includes('→')",
           );
@@ -241,7 +280,12 @@ if (!process.versions.electron) {
       );
       assert.equal(
         await run(
-          "document.fonts.check(document.documentElement.lang==='ru'?'600 50px \"Exo 2\"':'600 50px \"Chakra Petch\"') && document.fonts.check('400 15px Inter')",
+          `(async () => {
+            const ru = document.documentElement.lang === "ru";
+            const families = [ru ? '600 50px "Exo 2"' : '600 50px "Chakra Petch"', '400 15px Inter', '700 64px Inter'];
+            const loaded = await Promise.all(families.map(font => document.fonts.load(font, ru ? "Загрузки" : "Downloads")));
+            return loaded.every(faces => faces.length > 0 && faces.every(face => face.status === "loaded"));
+          })()`,
         ),
         true,
         "Local fonts load",
@@ -538,7 +582,9 @@ if (!process.versions.electron) {
       );
 
       win.setSize(390, 844);
-      await wait(70);
+      // Wait until Chromium has delivered the breakpoint change that resets the menu.
+      await waitFor("innerWidth===390 && document.querySelector('#menu-toggle').offsetWidth>0", "Mobile navigation is visible");
+      await run("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
       await run("document.querySelector('#menu-toggle').click()");
       assert.equal(
         await run(
@@ -751,6 +797,42 @@ if (!process.versions.electron) {
       await run(
         "if(document.documentElement.lang!=='ru')document.querySelector('#language').click()",
       );
+      await run("document.querySelector('.product-capture').scrollIntoView({behavior:'instant'}); scrollBy(0,-450)");
+      const galleryTilt = "new DOMMatrix(getComputedStyle(document.querySelector('.product-capture')).transform).m23";
+      await waitFor(galleryTilt + ">.05", "Gallery tilts into view while scrolling");
+      await run("document.querySelector('.product-capture').scrollIntoView({behavior:'instant'})");
+      await waitFor(galleryTilt + "<.01", "Gallery flattens at reading position");
+      // Measure one pinned camera, including both halves of each transformation.
+      const showChapter = (name, offset = 0) => run(
+        "document.getElementById('" + name + "').scrollIntoView({behavior:'instant'});window.scrollBy(0, " + offset + ")"
+      );
+      const pose = (name) => "Number(document.querySelector('.journey-stage').dataset." + name + ")";
+      const stageTop = () => run("document.querySelector('.journey-stage canvas').getBoundingClientRect().top");
+      await showChapter("features");
+      await waitFor(pose("tool") + "<0.65", "The first tool turns toward the reader");
+      await run("document.querySelector('.capability-item:nth-child(3)').scrollIntoView({block:'center',behavior:'instant'})");
+      await waitFor(pose("tool") + ">1.5", "Scrolling through the tools turns the cube");
+      const pinned = await stageTop();
+      for (const [chapter, morph, finish] of [["privacy", "opening", "closing"], ["download", "fold", "landing"]]) {
+        await showChapter(chapter, -545);
+        await waitFor(pose(morph) + ">.08 && " + pose(morph) + "<.92", chapter + " uses a continuous intermediate pose");
+        assert.ok(Math.abs((await stageTop()) - pinned) < 1, "The camera stays pinned across chapters");
+        const mid = await run(pose(morph));
+        await showChapter(chapter);
+        await waitFor(pose(finish) + ">.92", chapter + " settles in view");
+        await showChapter(chapter, -310);
+        await waitFor(pose(finish) + "<.65", chapter + " reverses on upward scroll");
+        await run("document.querySelector('#motion-toggle').click()");
+        await waitFor(pose(finish) + "===1", chapter + " shows the finished pose on pause");
+        await run("document.querySelector('#motion-toggle').click()");
+        await waitFor(pose(finish) + "<.65", chapter + " resumes at the current position");
+        await showChapter(chapter, -545);
+        await waitFor(pose(morph) + "===" + mid, chapter + " returns to exactly the same intermediate pose");
+      }
+      await run("window.stageLoss = document.querySelector('.journey-stage canvas').getContext('webgl2').getExtension('WEBGL_lose_context');stageLoss.loseContext()");
+      await waitFor("document.querySelector('[data-model=dock] img').offsetHeight > 0", "Losing the shared context restores inline posters");
+      await run("stageLoss.restoreContext()");
+      await waitFor("document.querySelector('.journey-stage canvas').offsetHeight > 0", "Shared context recovers");
       for (const [file, section, tab] of [
         ["experience", "#experience", "#tab-downloads"],
         ["room-demo", "#experience", "#tab-rooms"],
@@ -781,7 +863,7 @@ if (!process.versions.electron) {
             mode +
             "').click();document.querySelector('#rooms').scrollIntoView({behavior:'instant'})",
         );
-        await wait(100);
+        await wait(850);
         fs.writeFileSync(
           path.join(screenshots, "rooms-" + mode + ".png"),
           (await win.webContents.capturePage()).toPNG(),
@@ -814,7 +896,11 @@ if (!process.versions.electron) {
       await seekSignal(.7);
       assert.ok(await run("parseFloat(document.querySelector('#signal-outro').style.getPropertyValue('--signal-blur'))>0"),'Scroll produces bounded blur in the finale');
       fs.writeFileSync(path.join(screenshots,'signal-glitch.png'),(await win.webContents.capturePage()).toPNG());
-      await seekSignal(.99); await wait(900);
+      await seekSignal(.99);
+      await waitFor(
+        "document.querySelector('#signal-outro').style.getPropertyValue('--signal-energy')==='0'",
+        "The scroll impulse dissipates before measuring idle frames",
+      );
       assert.ok(await run("Number(document.querySelector('#signal-outro').dataset.progress)>.9"),'Finale settles into the assembled wordmark');
       fs.writeFileSync(path.join(screenshots,'signal-complete.png'),(await win.webContents.capturePage()).toPNG());
       const idleSignalFrame=await run("document.querySelector('#signal-canvas').dataset.frame");
@@ -869,8 +955,7 @@ if (!process.versions.electron) {
       await autoRun("document.querySelector('.app-preview').scrollIntoView({behavior:'instant',block:'center'})");
       await autoWait("document.querySelector('#experience').dataset.presentationState==='playing'", 'Product presentation starts on entering the viewport');
       await autoRun("window.autoStatusChanges=0;window.autoStatusObserver=new MutationObserver(records=>window.autoStatusChanges+=records.length);document.querySelectorAll('#guest-count,#transfer-status,#room-mic-status').forEach(e=>window.autoStatusObserver.observe(e,{childList:true,characterData:true,subtree:true}))");
-      await wait(7800);
-      assert.equal(await autoRun("document.querySelector('#tab-rooms').getAttribute('aria-selected')"), 'true', 'Product scenarios advance without interaction');
+      await autoWait("document.querySelector('#tab-rooms').getAttribute('aria-selected')==='true'", 'Product scenarios advance without interaction');
       assert.equal(await autoRun("window.autoStatusChanges"), 0, 'Automatic scenes do not repeatedly announce unchanged live statuses');
       await autoRun("window.autoStatusObserver.disconnect()");
       await wait(1700);
@@ -882,9 +967,9 @@ if (!process.versions.electron) {
       assert.equal(await autoRun("document.querySelector('#demo-message').value"), 'Keep my draft', 'Manual input survives the presentation timer');
       await autoRun("document.activeElement.blur();document.querySelector('.room-preview').scrollIntoView({behavior:'instant',block:'center'})");
       await autoWait("document.querySelector('#rooms').dataset.presentationState==='playing'", 'Rooms start presenting on their own');
-      await wait(7100);
-      assert.equal(await autoRun("document.querySelector('#room-mode-voice').getAttribute('aria-selected')"), 'true', 'Room presentation advances to voice automatically');
+      await autoWait("document.querySelector('#room-mode-voice').getAttribute('aria-selected')==='true'", 'Room presentation advances to voice automatically');
       assert.equal(await autoRun("getComputedStyle(document.querySelector('.room-level i')).animationPlayState"), 'running', 'Voice drawing animates in the visible scene');
+      await wait(500);
       await autoShot('presentation-voice');
       await autoRun("document.querySelector('#motion-toggle').click()");
       await wait(100);
@@ -901,11 +986,16 @@ if (!process.versions.electron) {
       await autoplay.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {features: []});
       autoplay.webContents.debugger.detach();
       const offscreenStep = await autoRun("document.querySelector('#rooms').dataset.sequenceStep");
-      await autoRun("window.scrollTo({top:0,behavior:'instant'})");
+      await autoRun("document.querySelector('#overview').scrollIntoView({behavior:'instant'})");
       await autoWait("document.querySelector('#overview').dataset.presentationState==='playing'", 'Screenshot gallery starts when visible');
-      await wait(7100);
+      await wait(250);
+      assert.equal(await autoRun("document.querySelector('#navigation [aria-current]') === null"), true, 'Leaving rooms clears navigation highlight in the gallery');
+      const hiddenCore = await autoRun("document.querySelector('#core-scene').dataset.frame");
+      await wait(6400);
+      assert.equal(await autoRun("document.querySelector('#core-scene').dataset.frame"), hiddenCore, 'Opening hub stops offscreen');
       assert.equal(await autoRun("document.querySelector('#rooms').dataset.sequenceStep"), offscreenStep, 'Offscreen sections do not advance their presentation');
-      assert.equal(await autoRun("document.querySelector('#shot-workspace').getAttribute('aria-selected')"), 'true', 'Actual application screenshots advance automatically');
+      await autoWait("document.querySelector('#shot-workspace').getAttribute('aria-selected')==='true'", 'Actual application screenshots advance automatically');
+      await wait(1200);
       await autoShot('presentation-gallery');
       await autoRun("document.querySelector('.hero-art').scrollIntoView({behavior:'instant',block:'center'})");
       await autoWait("document.querySelector('.hero-art').dataset.autoCue==='1'", 'Three.js mark unfolds without interaction');
@@ -917,6 +1007,10 @@ if (!process.versions.electron) {
       await wait(1300);
       assert.equal(await autoRun("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"), true, 'Mobile presentation fits the viewport');
       await autoShot('presentation-mobile');
+      for (const id of ["features", "privacy", "download"]) {
+        await autoRun("document.getElementById('" + id + "').scrollIntoView({behavior:'instant'})");
+        await autoWait("document.querySelector('#" + id + " h2').getBoundingClientRect().top >= document.querySelector('.journey-stage').getBoundingClientRect().bottom", "Mobile sticky canvas leaves " + id + " readable");
+      }
       await autoRun("document.querySelector('.capability-item').scrollIntoView({behavior:'instant',block:'center'})");
       await wait(1300);
       await autoShot('presentation-tools-mobile');
@@ -954,6 +1048,12 @@ if (!process.versions.electron) {
         true,
         "No WebGL keeps the SVG fallback visible",
       );
+      assert.ok(await fallback.webContents.executeJavaScript(
+        "document.querySelector('.core-view img').naturalWidth>0 && getComputedStyle(document.querySelector('.core-view img')).visibility==='visible' && document.querySelector('#core-layers').hidden"
+      ), "Hub poster is visible without WebGL");
+      assert.ok(await fallback.webContents.executeJavaScript(
+        "[...document.querySelectorAll('.scroll-model img')].every(img=>img.naturalWidth>0 && getComputedStyle(img).visibility==='visible')"
+      ), "All scroll models have a visible poster without WebGL");
       assert.equal(
         await fallback.webContents.executeJavaScript(
           "document.querySelector('.scene-tools').hidden && document.querySelector('#network-scene').tabIndex === -1",
@@ -1025,9 +1125,11 @@ if (!process.versions.electron) {
               "language persistence",
               "metadata",
               "keyboard tabs",
+              "opening hub, layer separation, context restoration and fallback",
               "actual application screenshot gallery",
               "automatic gallery, product and room sequences",
               "automatic Three.js unfolding and pulses",
+              "tool rotation, reversible lock and download animation, pause and still frames",
               "manual takeover preserves input",
               "presentation pause, reduced motion and offscreen suspension",
               "demo controls",

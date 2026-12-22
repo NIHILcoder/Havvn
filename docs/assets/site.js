@@ -460,14 +460,10 @@
     const current = new IntersectionObserver(
       (entries) =>
         entries.forEach((entry) => {
-          if (entry.isIntersecting)
-            links.forEach((link) => {
-              const active =
-                link.getAttribute("href") === "#" + entry.target.id;
-              link.classList.toggle("active", active);
-              if (active) link.setAttribute("aria-current", "location");
-              else link.removeAttribute("aria-current");
-            });
+          const link = links.find((item) => item.hash === "#" + entry.target.id);
+          link.classList.toggle("active", entry.isIntersecting);
+          if (entry.isIntersecting) link.setAttribute("aria-current", "location");
+          else link.removeAttribute("aria-current");
         }),
       { rootMargin: "-15% 0px -55% 0px" },
     );
@@ -478,6 +474,14 @@
 })();
 
 const siteScript = document.currentScript;
+const coreUrl = siteScript?.dataset.core;
+if (coreUrl) {
+  import(new URL(coreUrl, document.baseURI).href)
+    .then(({ createCore }) => createCore())
+    .catch(() => {
+      document.querySelector(".core").dataset.scene = "fallback";
+    });
+}
 const heroSceneUrl = siteScript?.dataset.scene;
 if (heroSceneUrl) {
   import(new URL(heroSceneUrl, document.baseURI).href)

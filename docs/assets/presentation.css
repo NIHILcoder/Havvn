@@ -90,24 +90,6 @@
   animation-play-state: var(--scene-play);
 }
 @keyframes room-camera { from { transform: scale(1); } to { transform: scale(1.06) translateY(-1%); } }
-.presentation-enabled .room-person-avatar {
-  position: relative;
-}
-.presentation-enabled .room-person-avatar::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -5px;
-  height: 1px;
-  background: var(--green);
-  animation: room-sync 5s ease infinite;
-  animation-play-state: var(--scene-play);
-  transform-origin: left;
-}
-.presentation-enabled .room-person-mika::after { animation-delay: .2s; }
-.presentation-enabled .room-person-you::after { animation-delay: .4s; }
-@keyframes room-sync { 0%, 85%, 100% { transform: scaleX(.2); opacity: .25; } 35%, 60% { transform: scaleX(1); opacity: 1; } }
 .presentation-enabled .room-level i {
   animation: voice-level .85s ease-in-out infinite alternate;
   animation-play-state: var(--scene-play);
@@ -131,7 +113,7 @@
   animation: shared-file 6.8s cubic-bezier(.2,.55,.2,1) infinite;
   animation-play-state: var(--scene-play);
 }
-.presentation-enabled .room-shared-file:nth-of-type(3)::after { animation-delay: -.8s; }
+.presentation-enabled .room-shared-file:nth-of-type(2)::after { animation-delay: -.8s; }
 @keyframes shared-file { 0% { transform: scaleX(0); opacity: .8; } 65%, 85% { transform: scaleX(1); opacity: .8; } 100% { transform: scaleX(1); opacity: 0; } }
 
 /* All tools are visible. Small schematics explain what each one does. */
@@ -145,7 +127,7 @@
 .capability-item .tags { margin-left: 32px; }
 .feature-motion { margin: 20px 0 0 32px; padding: 9px 0; height: 90px; max-width: 470px; overflow: hidden; }
 .feature-motion > svg { display: block; width: 100%; height: 72px; }
-.feature-motion svg, .privacy-motion, .source-graph, .install-motion svg { stroke: #ecebe666; stroke-width: 1.2; }
+.feature-motion svg, .privacy-motion, .source-graph { stroke: #ecebe666; stroke-width: 1.2; }
 .diagram-line { stroke: #ecebe61c; }
 .diagram-flow { stroke: var(--orange); stroke-dasharray: 5 27; animation: diagram-packets 3.6s linear infinite; animation-play-state: var(--scene-play); }
 .diagram-outline { stroke: #ecebe67a; }
@@ -198,20 +180,7 @@
 @keyframes code-write { 0%,100% { stroke-dashoffset: 75; opacity: .3; } 40%,80% { stroke-dashoffset: 0; opacity: 1; } }
 .source-graph { flex: 0 0 70px; width: 70px; height: 90px; }
 .source-graph circle { fill: var(--bg); stroke: var(--orange); }
-.install-motion { width: 300px; max-width: 100%; margin-top: 29px; }
-.download-heading > p:not(.eyebrow) { font-size: 13px; line-height: 1.9; max-width: 310px; margin-top: 24px; color: var(--muted); }
-.install-motion svg { display: block; width: 100%; height: auto; }
-.install-frame { stroke: #ecebe629; }
-.install-window-lines { stroke: #ecebe647; }
-.install-blocks path { fill: #e2511724; stroke: var(--orange); animation: install-assemble 8s cubic-bezier(.2,.7,.2,1) infinite; animation-play-state: var(--scene-play); transform-box: fill-box; transform-origin: center; }
-.install-blocks path:nth-child(2) { animation-delay: -.25s; }
-.install-blocks path:nth-child(3) { animation-delay: -.5s; }
-.install-blocks path:nth-child(4) { animation-delay: -.75s; }
-@keyframes install-assemble { 0%,100% { transform: translateY(-12px) scale(.7); opacity: .1; } 25%,85% { transform: none; opacity: 1; } }
-.install-check { stroke: var(--green); stroke-dasharray: 40; animation: install-check 8s ease infinite; animation-play-state: var(--scene-play); }
-@keyframes install-check { 0%,25%,100% { stroke-dashoffset: 40; opacity: 0; } 50%,85% { stroke-dashoffset: 0; opacity: 1; } }
-.install-track { stroke: var(--orange); stroke-dasharray: 92; animation: install-track 8s ease infinite; animation-play-state: var(--scene-play); }
-@keyframes install-track { 0%,100% { stroke-dashoffset: 92; } 55%,85% { stroke-dashoffset: 0; } }
+.download-heading > p { font-size: 13px; line-height: 1.9; max-width: 310px; margin-top: 24px; color: var(--muted); }
 .faq-list details { position: relative; }
 .presentation-enabled .faq-list details.has-arrived::before {
   content: "";
@@ -241,10 +210,9 @@
   .privacy-motion { max-width: 240px; height: 78px; margin-top: 18px; }
   .privacy-grid h3 { margin-top: 13px; }
   .source-graph { flex-basis: 48px; width: 48px; height: 70px; }
-  .install-motion { width: 245px; margin-top: 19px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .presentation-enabled [data-reveal] { opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important; }
   .diagram-flow { stroke-dasharray: 5 15; }
-  .lock-check, .install-check { stroke-dashoffset: 0; opacity: 1; }
+  .lock-check { stroke-dashoffset: 0; opacity: 1; }
 }

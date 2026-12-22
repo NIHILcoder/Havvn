@@ -1,0 +1,784 @@
+/* Continue the opening typography through the product tour. */
+:is(main, footer) :is(.section, .gallery, .signal-title) h2 {
+  font:
+    700 clamp(38px, 4.35vw, 66px)/1.07 Inter,
+    sans-serif;
+  letter-spacing: -0.04em;
+  color: #f6f6f5;
+  text-transform: none;
+  text-wrap: balance;
+  max-width: none;
+}
+:is(main, footer) :is(.section, .gallery, .signal-title) h2 em {
+  color: var(--ember);
+  font-weight: inherit;
+}
+main .gallery h2 {
+  margin-bottom: clamp(35px, 5vw, 76px);
+}
+.section
+  :is(
+    .heading-row > p,
+    .network-copy .lead,
+    .room-copy .lead,
+    .capabilities-heading > p,
+    .privacy-intro p,
+    .download-heading > p,
+    .platforms article > p:not(.platform-format)
+  ) {
+  max-width: 29em;
+  color: #b6b7be;
+  font-size: clamp(15px, 1.18vw, 18px);
+  letter-spacing: -0.012em;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.section :is(.capabilities-heading > p, .privacy-intro p) {
+  margin-top: 24px;
+}
+.section :is(.heading-row > p, .capabilities-heading > p) {
+  max-width: 25em;
+}
+#experience .heading-row {
+  align-items: center;
+}
+#experience .heading-row > p {
+  padding-bottom: 0;
+}
+.section .network-copy h2,
+.section .room-copy h2,
+.section .capabilities-heading h2 {
+  font-size: clamp(30px, 3.78vw, 58px);
+}
+main .faq-layout h2 {
+  font-size: clamp(34px, 3.75vw, 54px);
+}
+footer .signal-title h2 {
+  font-size: clamp(28px, 3.1vw, 45px);
+}
+
+/* Recessed lips on the three working windows. */
+main {
+  overflow-x: clip;
+}
+.gallery,
+.experience,
+.room-preview,
+.scroll-model {
+  position: relative;
+  isolation: isolate;
+}
+.gallery::before,
+.experience::before {
+  content: "";
+  position: absolute;
+  inset: 5% -20% -6%;
+  background: radial-gradient(
+    ellipse closest-side at 50% 45%,
+    #e553113d,
+    transparent
+  );
+  z-index: -1;
+  pointer-events: none;
+}
+.experience::before {
+  inset: -18% -13% -14% 20%;
+  background: radial-gradient(
+    ellipse closest-side at 60% 48%,
+    #bf390c40,
+    transparent
+  );
+}
+.product-capture::before {
+  inset: -12px 1.3% 55%;
+  z-index: -1;
+  width: auto;
+  border-radius: 20px;
+  background: #222328;
+  box-shadow:
+    inset 0 1px 1px #ffffff42,
+    0 -7px 0 -4px #ff712c,
+    0 -15px 0 -5px #1a1b22;
+}
+.product-capture {
+  isolation: isolate;
+}
+.capture-tabs {
+  border-radius: 15px 15px 0 0;
+  background: #1b1c21;
+  padding-inline: 8px;
+  overflow: hidden;
+  border-color: #ffffff25;
+}
+.capture-tabs button {
+  border: none;
+  padding-block: 16px;
+}
+.capture-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.capture-indicator {
+  font-size: 11px;
+}
+.capture-screen {
+  border-radius: 0 0 15px 15px;
+}
+.app-preview {
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 #ffffff17,
+    0 22px 60px -26px #000b;
+}
+.app-preview {
+  position: relative;
+}
+.app-preview
+  :is(
+    .preview-badge,
+    .window-brand,
+    .window-brand > span,
+    .file-info small,
+    .file-stat,
+    .preview-bottom,
+    .preview-bottom-end,
+    .message-author,
+    .message-author small,
+    .room-attendees small,
+    .room-attendees b,
+    .playback,
+    .cinema-caption,
+    .chat-compose input
+  ),
+#demo-invite,
+.verify code,
+.signal-bottom small,
+.signal-topline,
+.footer-bottom {
+  font-size: 11px;
+}
+.room-attendees,
+.footer-bottom {
+  flex-wrap: wrap;
+}
+.room-attendees > div {
+  min-width: 70px;
+}
+.preview-search,
+.chat-compose,
+.file-icon,
+.play-symbol {
+  border-radius: 7px;
+}
+.preview-bottom {
+  flex-wrap: wrap;
+}
+.preview-search input,
+.chat-compose input {
+  min-width: 0;
+}
+.room-shared-file > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scenario-controls {
+  padding-top: 0;
+}
+.scenario-controls b,
+.capability-title h3,
+.privacy-grid h3,
+.platforms h3,
+.source-section h3,
+.faq-list summary,
+.preview-title {
+  font-family: Inter, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.scenario-controls .tab-num,
+.capability-title > span,
+.network-specs p > span:first-child,
+.tags {
+  font-size: 12px;
+}
+.scenario-controls small {
+  font-size: 13px;
+}
+.scenario-controls button,
+.room-modes button {
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+:is(.scenario-controls, .room-modes) > button[aria-selected="true"] {
+  background: linear-gradient(90deg, transparent, #ff671d10);
+}
+.scenario-controls button:hover,
+.room-modes button:hover {
+  color: #fff;
+}
+.network-specs p,
+.network-note summary,
+.verify summary,
+.linux-guide,
+.download-note,
+.source-links .text-link,
+.footer-links .text-link {
+  font-size: 14px;
+}
+.room-preview-caption,
+.demo-note,
+.network-note-small,
+#scene-status,
+#scene-instructions,
+.scene-tool-actions button,
+.platform-format,
+.signal-motion,
+.signal-bottom > p {
+  font-size: 12px;
+}
+.network-specs {
+  max-width: 430px;
+}
+.network-specs p {
+  align-items: baseline;
+}
+.network-section .hero-art {
+  background: radial-gradient(
+    ellipse closest-side at 50% 45%,
+    #72270668,
+    #3215084d 62%,
+    transparent
+  );
+  border: 0;
+}
+.network-section .hero-art::before {
+  background: none;
+  width: min(94%, 490px);
+  aspect-ratio: 1;
+  inset: 44% auto auto 50%;
+  border-radius: 50%;
+  border: 1px solid #ff8c4333;
+  outline: 1px dashed #ff8c4333;
+  outline-offset: 18px;
+  transform: translate(-50%, -50%);
+  mask-image: linear-gradient(black 74%, transparent 98%);
+}
+
+.scene-tool-actions button {
+  border-radius: 8px;
+}
+.scene-tool-actions button {
+  background: #131419;
+}
+.scene-tools {
+  background: linear-gradient(transparent, var(--bg) 26%);
+}
+#scene-instructions {
+  text-shadow: 0 2px 6px black;
+}
+
+/* Scroll-driven models always have a still frame underneath. */
+.scroll-model {
+  width: 100%;
+  aspect-ratio: 3/2;
+  max-width: 625px;
+  pointer-events: none;
+}
+.scroll-model img {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.scroll-model::before,
+.scroll-model::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+.scroll-model::before {
+  inset: -12%;
+  background: radial-gradient(ellipse closest-side, #de430a47, transparent 90%);
+}
+.scroll-model::after {
+  width: 74%;
+  height: 25%;
+  inset: 62% 13% auto;
+  border-radius: 50%;
+  border: 1px solid #ff712c59;
+  outline: 1px solid #ff712c1f;
+  outline-offset: 12px;
+  background: radial-gradient(ellipse, #030304a6, transparent 66%);
+}
+.capabilities-heading .scroll-model,
+.download-heading .scroll-model {
+  margin: 22px 0 0 -3%;
+  width: 95%;
+}
+.capabilities-heading {
+  min-width: 0;
+}
+.capability-item {
+  padding-block: 40px;
+}
+.capability-title h3 {
+  font-size: clamp(20px, 1.7vw, 27px);
+}
+.capability-title > span {
+  color: var(--ember);
+}
+.capability-item > p,
+.capability-item > .text-link,
+.privacy-grid p,
+.network-note > p,
+.source-section > div > p:last-child,
+.faq-list p,
+.verify > p {
+  font-size: 15px;
+  line-height: 1.72;
+  color: #b6b7be;
+}
+.capability-item > .text-link {
+  color: #ff975e;
+}
+.feature-motion {
+  max-width: none;
+}
+.feature-motion svg,
+.privacy-motion,
+.source-graph {
+  stroke: #c5c6cd;
+  stroke-width: 1.5;
+}
+.diagram-outline {
+  stroke: #c5c6cd;
+}
+.diagram-line {
+  stroke: #ffffff31;
+}
+.diagram-flow,
+.lan-core,
+.code-brackets,
+.lock-body,
+.lock-shackle {
+  stroke: var(--ember);
+}
+.privacy-section,
+.download-section {
+  background: #101115;
+}
+.privacy-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+.privacy-grid {
+  gap: clamp(25px, 4vw, 70px);
+  margin-top: 48px;
+}
+.privacy-grid article {
+  padding-top: 0;
+}
+.privacy-grid h3 {
+  margin-top: 20px;
+}
+.privacy-motion {
+  margin-top: 22px;
+}
+.privacy-intro .scroll-model::after {
+  height: 66%;
+  width: 70%;
+  top: 16%;
+  left: 15%;
+  transform: rotate(-24deg);
+}
+.source-section {
+  padding-block: clamp(45px, 6vw, 90px);
+}
+.source-section h3 {
+  font-size: clamp(22px, 2.1vw, 34px);
+}
+.source-links a,
+.footer-links a {
+  flex-shrink: 0;
+}
+.source-links a:hover,
+.footer-links a:hover {
+  color: var(--ember);
+}
+.download-layout {
+  align-items: center;
+}
+.download-heading .scroll-model {
+  max-width: 470px;
+}
+.platform-tabs button {
+  font:
+    600 18px Inter,
+    sans-serif;
+}
+.platform-tabs small {
+  font-size: 11px;
+}
+.platforms .button,
+.signal-bottom .button {
+  font:
+    600 15px Inter,
+    sans-serif;
+  border-radius: 9px;
+}
+.platforms h3 {
+  font-size: clamp(24px, 2.2vw, 34px);
+}
+.platform-format {
+  margin-bottom: 12px;
+}
+.faq-list summary {
+  font-size: clamp(16px, 1.32vw, 20px);
+}
+.faq-list summary::after {
+  color: var(--ember);
+  transition: transform 0.24s;
+  padding: 0 4px;
+}
+.faq-list summary:hover {
+  color: #ff9a67;
+}
+.faq-list p {
+  max-width: 62ch;
+}
+.signal-sticky {
+  background:
+    radial-gradient(ellipse at 50% 65%, #30140980, transparent 62%), #0b0c10;
+}
+
+@media (min-width: 901px) {
+  .capabilities-heading,
+  .faq-layout > div:first-child {
+    position: sticky;
+    align-self: start;
+    top: max(calc(var(--nav-height) + 32px), 50svh - 260px);
+  }
+  .capabilities-heading .scroll-model {
+    max-width: min(570px, 63svh);
+  }
+  .scenario-controls > button {
+    padding-block: 31px;
+  }
+  .scenario-controls > button[aria-selected="true"] {
+    padding-right: 14px;
+  }
+}
+@media (max-width: 1050px) {
+  .scenario-controls small,
+  .network-specs p,
+  .scene-tool-actions button,
+  .room-preview-caption {
+    font-size: 11px;
+  }
+  .scene-tools {
+    left: 0;
+    right: 0;
+  }
+  .capability-item > p,
+  .privacy-grid p,
+  .faq-list p {
+    font-size: 14px;
+  }
+  .source-links {
+    min-width: 180px;
+  }
+  .source-links .text-link {
+    font-size: 12px;
+  }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  .section :is(.network-copy, .room-copy, .capabilities-heading) h2 {
+    font-size: 3.65vw;
+  }
+  .privacy-intro h2 {
+    font-size: 4.5vw;
+  }
+  .section .heading-row > p {
+    max-width: 43%;
+    font-size: 14px;
+  }
+  .capabilities-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 28px;
+  }
+  .capabilities-heading {
+    position: sticky;
+    top: 110px;
+  }
+  .download-layout,
+  .faq-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 30px;
+  }
+  .network-section {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 12px;
+  }
+  .scene-tool-actions button {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 700px) {
+  main :is(.section, .gallery) h2,
+  .section :is(.network-copy, .room-copy, .capabilities-heading) h2 {
+    font-size: clamp(30px, 8.85vw, 48px);
+  }
+  footer .signal-title h2 {
+    font-size: clamp(25px, 6.65vw, 34px);
+  }
+  .section
+    :is(
+      .heading-row > p,
+      .capabilities-heading > p,
+      .privacy-intro p,
+      .network-copy .lead,
+      .room-copy .lead,
+      .download-heading > p
+    ) {
+    font-size: 14px;
+    margin-top: 17px;
+  }
+  .section-heading {
+    margin-bottom: 24px;
+  }
+  .privacy-intro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 25px;
+  }
+  .scroll-model,
+  .capabilities-heading .scroll-model,
+  .download-heading .scroll-model {
+    width: 100%;
+    max-width: 390px;
+    margin: 16px auto 0;
+  }
+  .capability-item {
+    padding: 27px 0;
+  }
+  .capability-title {
+    gap: 12px;
+  }
+  .capability-item :is(.feature-motion, .tags),
+  .capability-item > p,
+  .capability-item > .text-link {
+    margin-left: 0;
+  }
+  .privacy-grid {
+    margin-top: 25px;
+  }
+  .privacy-grid article {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr 30%;
+    gap: 12px;
+    padding-top: 24px;
+  }
+  .privacy-grid h3 {
+    grid-area: 1 / 1;
+    margin: 0;
+    font-size: 19px;
+  }
+  .privacy-motion {
+    grid-area: 1 / 2;
+    margin: 0;
+    height: 50px;
+  }
+  .privacy-grid p {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .source-section {
+    gap: 15px;
+  }
+  .source-links {
+    margin-left: 63px;
+  }
+  .source-graph {
+    flex-basis: 44px;
+  }
+  .source-section > div > p:last-child {
+    font-size: 13px;
+  }
+  .verify summary,
+  .download-note,
+  .linux-guide,
+  .network-note summary {
+    font-size: 13px;
+  }
+  .platform-tabs button {
+    font-size: 16px;
+  }
+  .platform-tabs {
+    margin-top: 0;
+  }
+  .signal-bottom .button,
+  .footer-links .text-link {
+    font-size: 12px;
+  }
+  .footer-links {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .signal-bottom > p {
+    font-size: 12px;
+  }
+}
+@media (max-width: 400px) {
+  .scene-tool-actions button,
+  #scene-instructions,
+  #scene-status {
+    font-size: 11px;
+  }
+  .scene-tool-actions button {
+    padding-inline: 6px;
+  }
+  .room-preview-caption {
+    font-size: 11px;
+  }
+  .tab-num {
+    display: none;
+  }
+}
+
+/* Native view timelines allow each movement to reverse with the scroll.
+   At rest (including keyboard focus) the windows are flat and fully usable. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .presentation-enabled:not(.motion-paused) {
+      header::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 -1px;
+        height: 2px;
+        background: var(--ember);
+        transform-origin: left;
+        animation: line-grow linear both;
+        animation-timeline: scroll(root);
+      }
+      .product-capture:not(:focus-within),
+      .app-preview:not(:focus-within) {
+        animation: showcase linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 87%;
+        transform-origin: 50% 30%;
+      }
+      .app-preview:not(:focus-within) {
+        animation-name: demo-arrive;
+        animation-range: entry 0% entry 65%;
+      }
+      .network-specs p::before,
+      .capability-item::before,
+      .privacy-grid article::before {
+        position: absolute;
+        content: "";
+        inset: -1px 0 auto;
+        height: 2px;
+        background: var(--ember);
+        transform-origin: left;
+        animation: line-grow linear both;
+        animation-timeline: view();
+        animation-range: cover 7% cover 55%;
+      }
+      .capability-item::before {
+        animation-name: tool-progress;
+        animation-range: cover 12% cover 90%;
+      }
+      .feature-motion {
+        animation: schematic linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 28%;
+      }
+      .privacy-grid article {
+        animation: seal linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 90%;
+      }
+      .privacy-grid article:nth-child(2) {
+        animation-range: entry 5% entry 95%;
+      }
+      .privacy-grid article:nth-child(3) {
+        animation-range: entry 10% entry 100%;
+      }
+      .source-graph {
+        animation: branch linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 48%;
+      }
+    }
+  }
+}
+.capability-item,
+.network-specs p,
+.privacy-grid article {
+  position: relative;
+}
+@keyframes line-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes showcase {
+  from {
+    transform: perspective(1450px) rotateX(38deg) scale(0.78);
+  }
+  to {
+    transform: perspective(1450px) rotateX(0) scale(1);
+  }
+}
+@keyframes demo-arrive {
+  from {
+    transform: perspective(1500px) translateX(17%) rotateY(-27deg) scale(0.86);
+  }
+  to {
+    transform: perspective(1500px) translateX(0) rotateY(0) scale(1);
+  }
+}
+@keyframes tool-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  45%,
+  58% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.08;
+  }
+}
+@keyframes schematic {
+  from {
+    clip-path: inset(0 95% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes seal {
+  from {
+    transform: perspective(900px) rotateX(-31deg) translateY(28px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes branch {
+  from {
+    clip-path: inset(94% 0 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
