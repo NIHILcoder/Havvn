@@ -10,10 +10,14 @@ async function startRenderer({ config, port = 3000, logger = console } = {}) {
   const client = 'webpack-hot-middleware/client?path=/__webpack_hmr&timeout=20000&reload=true';
   const imports = typeof config.entry.bundle.import === 'string'
     ? [config.entry.bundle.import] : config.entry.bundle.import;
+  const spiralUrl = process.env.HAVVN_DEV_SPIRAL_URL;
+  const publicKey = process.env.HAVVN_DEV_SPIRAL_PUBLIC_KEY;
   config = {
     ...config, mode: 'development',
     entry: { ...config.entry, bundle: { ...config.entry.bundle, import: [client, ...imports] } },
-    plugins: [...(config.plugins ?? []), new webpack.HotModuleReplacementPlugin()],
+    plugins: [...(config.plugins ?? []), new webpack.HotModuleReplacementPlugin(),
+      new webpack.DefinePlugin({ __HAVVN_DEV_SPIRAL_AUTHORITY__: JSON.stringify(spiralUrl && publicKey ? { url: spiralUrl, publicKey } : null) }),
+    ],
   };
   const compiler = webpack(config);
   const assets = devMiddleware(compiler, { publicPath: '/', stats: 'errors-warnings' });

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SPIRAL · HAVVN</title>
+  <style>
+    :root { color-scheme: dark; font: 14px/1.45 system-ui, sans-serif; background: #101117; color: #e5e6ed; }
+    body { margin: 0 auto; max-width: 1480px; padding: 24px clamp(14px, 3vw, 42px) 36px; }
+    h1 { font-size: 30px; letter-spacing: .12em; margin: 0 0 12px; }
+    form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+    label { display: grid; gap: 4px; color: #c1c4d2; }
+    input, select, button { font: inherit; border: 1px solid #494d5c; border-radius: 5px; background: #1c1e28; color: #e5e6ed; padding: 5px 8px; }
+    button { cursor: pointer; }
+    button[data-primary] { background: #e9cb9d; border-color: #e9cb9d; color: #241e19; font-weight: 650; }
+    #summary { min-height: 1.45em; margin: 14px 0 10px; color: #c1c4d2; }
+    #gallery { --size: 64px; display: grid; gap: 7px; grid-template-columns: repeat(auto-fill, minmax(max(52px, var(--size)), 1fr)); }
+    .tile { display: grid; justify-items: center; gap: 3px; margin: 0; min-width: 0; }
+    .tile svg { display: block; width: var(--size); height: var(--size); border-radius: 5px; }
+    .tile figcaption { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: #b7bac8; }
+    .tile[data-rarity="Legendary"] figcaption { color: #e9cb9d; }
+    .tile[data-rarity="Anomaly"] figcaption { color: #d7b8fa; }
+  </style>
+</head>
+<body>
+  <h1>SPIRAL</h1>
+  <form id="controls">
+    <label>Batch seed <input id="batch" type="text" spellcheck="false" maxlength="80" required></label>
+    <label>Rarity
+      <select id="rarity"><option value="">All</option></select>
+    </label>
+    <label>Size
+      <select id="size">
+        <option>24</option><option>28</option><option>32</option>
+        <option>48</option><option selected>64</option><option>128</option>
+      </select>
+    </label>
+    <button type="submit">Show batch</button>
+    <button type="button" id="reroll" data-primary>Reroll</button>
+  </form>
+  <p id="summary" role="status"></p>
+  <main id="gallery" aria-label="Generated avatars"></main>
+</body>
+</html>

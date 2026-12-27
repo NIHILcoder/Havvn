@@ -14,14 +14,19 @@
  * by simply changing their avatarSeed — which already syncs to peers.
  */
 
-import React, { useMemo, useId } from 'react';
+import React, { useEffect, useMemo, useId, useReducer } from 'react';
 import { useTranslation } from '../utils/i18nContext';
+import { AVATAR_STYLES, hashSeed, makeAvatarSeed, mulberry32, parseAvatar, randomAvatarBase } from '../../shared/avatar-seed';
+import type { AvatarStyle } from '../../shared/avatar-seed';
+import { renderSpiralArtwork } from '../../shared/spiral-avatar';
+import { resolveRoomAvatar } from '../../shared/spiral-profile-avatar';
 
-export const AVATAR_STYLES = ['mirror', 'grid', 'rings', 'bauhaus', 'pixel', 'orbit'] as const;
-export type AvatarStyle = (typeof AVATAR_STYLES)[number];
+export { AVATAR_STYLES, makeAvatarSeed, parseAvatar, randomAvatarBase };
+export type { AvatarStyle };
 
 interface IdenticonProps {
   seed: string;
+  memberId?: string;
   size?: number;
   /** Show a small online dot in the corner. */
   online?: boolean;
@@ -29,44 +34,6 @@ interface IdenticonProps {
   ring?: boolean;
   className?: string;
   title?: string;
-}
-
-// FNV-1a → 32-bit, then mulberry32 PRNG for a stable stream of values.
-function hashSeed(seed: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
-
-function mulberry32(a: number): () => number {
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Split a seed into its (optional) style prefix and base. */
-export function parseAvatar(seed: string): { style: AvatarStyle; base: string } {
-  const i = (seed || '').indexOf(':');
-  if (i > 0) {
-    const prefix = seed.slice(0, i);
-    if ((AVATAR_STYLES as readonly string[]).includes(prefix)) {
-      return { style: prefix as AvatarStyle, base: seed.slice(i + 1) || 'anon' };
-    }
-  }
-  // No recognized prefix → classic style over the whole seed (back-compat).
-  return { style: 'mirror', base: seed || 'anon' };
-}
-
-/** Compose a seed string from a style + base (the inverse of parseAvatar). */
-export function makeAvatarSeed(style: AvatarStyle, base: string): string {
-  return `${style}:${base}`;
 }
 
 interface Palette {
@@ -286,9 +253,17 @@ function buildOrbit(rng: () => number, size: number, fg: string): React.ReactNod
   return nodes;
 }
 
-export const Identicon: React.FC<IdenticonProps> = ({ seed, size = 40, online, ring, className, title }) => {
+export const Identicon: React.FC<IdenticonProps> = ({ seed, memberId, size = 40, online, ring, className, title }) => {
   const { t } = useTranslation();
-  const { style, base } = useMemo(() => parseAvatar(seed), [seed]);
+  const [, refresh] = useReducer((version: number) => version + 1, 0);
+  useEffect(() => {
+    let active = true;
+    // Refresh for a cached proof too, in case verification finished before this effect ran.
+    const avatar = resolveRoomAvatar(seed, memberId, () => { if (active) refresh(); });
+    if (avatar.style === 'spiral') refresh();
+    return () => { active = false; };
+  }, [seed, memberId]);
+  const { style, base } = resolveRoomAvatar(seed, memberId);
   const pal = useMemo(() => palette(mulberry32(hashSeed(base))), [base]);
   const fg = pal.fg;
 
@@ -300,6 +275,7 @@ export const Identicon: React.FC<IdenticonProps> = ({ seed, size = 40, online, r
   const uid = rawId.replace(/:/g, '');
   const gradId = 'idg-' + uid;
   const clipId = 'idc-' + uid;
+  const spiral = useMemo(() => style === 'spiral' ? renderSpiralArtwork(base, 'desktop-' + uid) : null, [style, base, uid]);
 
   const fgNodes = useMemo(() => {
     // A fresh stream seeded from the base so the foreground is stable per seed
@@ -311,6 +287,7 @@ export const Identicon: React.FC<IdenticonProps> = ({ seed, size = 40, online, r
       case 'bauhaus': return buildBauhaus(rng, size, fg);
       case 'pixel': return buildPixel(rng, size, fg);
       case 'orbit': return buildOrbit(rng, size, fg);
+      case 'spiral': return null;
       case 'mirror':
       default: return buildMirror(rng, size, fg);
     }
@@ -324,22 +301,27 @@ export const Identicon: React.FC<IdenticonProps> = ({ seed, size = 40, online, r
       style={{ width: size, height: size }}
       title={title}
     >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={title || t('identicon.avatar')}>
-        <defs>
-          <linearGradient id={gradId} gradientTransform={`rotate(${pal.angle} 0.5 0.5)`}>
-            <stop offset="0%" stopColor={pal.c1} />
-            <stop offset="100%" stopColor={pal.c2} />
-          </linearGradient>
-          <clipPath id={clipId}>
-            {/* Square base — the HUD chamfer is applied by CSS on the svg. */}
-            <rect width={size} height={size} rx={0} ry={0} />
-          </clipPath>
-        </defs>
-        <g clipPath={`url(#${clipId})`}>
-          <rect width={size} height={size} fill={`url(#${gradId})`} />
-          {fgNodes}
-        </g>
-      </svg>
+      {spiral !== null ? (
+        <svg width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={title || t('identicon.avatar')}
+          dangerouslySetInnerHTML={{ __html: spiral }} />
+      ) : (
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={title || t('identicon.avatar')}>
+          <defs>
+            <linearGradient id={gradId} gradientTransform={`rotate(${pal.angle} 0.5 0.5)`}>
+              <stop offset="0%" stopColor={pal.c1} />
+              <stop offset="100%" stopColor={pal.c2} />
+            </linearGradient>
+            <clipPath id={clipId}>
+              {/* Square base — the HUD chamfer is applied by CSS on the svg. */}
+              <rect width={size} height={size} rx={0} ry={0} />
+            </clipPath>
+          </defs>
+          <g clipPath={`url(#${clipId})`}>
+            <rect width={size} height={size} fill={`url(#${gradId})`} />
+            {fgNodes}
+          </g>
+        </svg>
+      )}
       {online !== undefined && (
         <span
           className={`identicon-status ${online ? 'online' : 'offline'}`}
@@ -353,19 +335,15 @@ export const Identicon: React.FC<IdenticonProps> = ({ seed, size = 40, online, r
 
 // ── Avatar picker helpers ────────────────────────────────────────────────────
 
-/** A short random base for a freshly-rolled avatar. */
-export function randomAvatarBase(): string {
-  return Math.floor(Math.random() * 0xffffffff).toString(36) + Date.now().toString(36).slice(-3);
-}
-
 /**
  * A pool of candidate seeds for the picker: a spread across every style with a
  * couple of random bases each, shuffled. `current` (if given) is kept at the
  * front so the user's existing avatar stays selected.
  */
-export function avatarCandidates(perStyle = 3, current?: string): string[] {
-  const pool: string[] = [];
+export function avatarCandidates(perStyle = 3, current?: string, issuedSpirals: readonly string[] = []): string[] {
+  const pool = [...issuedSpirals];
   for (const style of AVATAR_STYLES) {
+    if (style === 'spiral') continue;
     for (let i = 0; i < perStyle; i++) pool.push(makeAvatarSeed(style, randomAvatarBase()));
   }
   // Fisher–Yates shuffle.

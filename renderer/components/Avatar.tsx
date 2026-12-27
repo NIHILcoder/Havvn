@@ -14,6 +14,7 @@ import { sanitizeProfileImg } from '../../shared/profile';
 
 interface AvatarProps {
   seed: string;
+  memberId?: string;
   img?: string;
   size?: number;
   online?: boolean;
@@ -22,11 +23,11 @@ interface AvatarProps {
   title?: string;
 }
 
-export const Avatar: React.FC<AvatarProps> = ({ seed, img, size = 40, online, ring, className, title }) => {
+export const Avatar: React.FC<AvatarProps> = ({ seed, memberId, img, size = 40, online, ring, className, title }) => {
   // Full shared validation (format + size + declared-dimension cap) — memoized,
   // it base64-decodes the payload once per distinct image string.
   const valid = useMemo(() => !!img && sanitizeProfileImg(img) === img, [img]);
-  if (!valid) return <Identicon seed={seed} size={size} online={online} ring={ring} className={className} title={title} />;
+  if (!valid) return <Identicon seed={seed} memberId={memberId} size={size} online={online} ring={ring} className={className} title={title} />;
   const dot = Math.max(7, Math.round(size * 0.22));
   return (
     <span

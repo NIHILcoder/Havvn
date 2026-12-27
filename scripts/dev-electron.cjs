@@ -1,4 +1,5 @@
 const http = require('node:http');
+const { readFileSync } = require('node:fs');
 const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -37,20 +38,50 @@ async function waitForRenderer(url, { timeout = 120000, interval = 500, signal }
   throw new Error(`Renderer did not become ready at ${url} within ${timeout / 1000}s. Check the webpack output.`);
 }
 
+async function startSpiral() {
+  const { HAVVN_DEV_SPIRAL_URL: url, HAVVN_DEV_SPIRAL_KEY_FILE: keyFile, HAVVN_DEV_SPIRAL_DB: dbPath,
+    HAVVN_DEV_SPIRAL_PUBLIC_KEY: expectedKey } = process.env;
+  if (!url || !keyFile || !dbPath || !expectedKey) return;
+  const endpoint = new URL(url);
+  const { createSpiralAuthority } = require('./spiral-authority.cjs');
+  const { server, publicKey } = createSpiralAuthority({ privateKey: readFileSync(keyFile), dbPath });
+  const close = () => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
+  try {
+    if (publicKey !== expectedKey) throw new Error('The local SPIRAL key does not match the dev renderer');
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(Number(endpoint.port || 80), '127.0.0.1', () => {
+        server.removeListener('error', reject);
+        resolve();
+      });
+    });
+    console.log(`[dev] SPIRAL ready at ${url}`);
+    return close;
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
 async function main() {
   const controller = new AbortController();
-  let child;
+  let child, closeSpiral;
   const stop = () => { controller.abort(); if (child && !child.killed) child.kill(); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   try {
+    closeSpiral = await startSpiral();
     console.log('[dev] Waiting for the renderer build at http://127.0.0.1:3000 ...');
     await waitForRenderer('http://127.0.0.1:3000/', { signal: controller.signal });
     controller.signal.throwIfAborted();
     console.log('[dev] Renderer ready. Starting Electron.');
-    child = spawn(require('electron'), ['.'], {
-      stdio: 'inherit', windowsHide: true, env: { ...process.env, NODE_ENV: 'development' },
-    });
+    const env = { ...process.env, NODE_ENV: 'development' };
+    delete env.HAVVN_DEV_SPIRAL_KEY_FILE;
+    delete env.HAVVN_DEV_SPIRAL_DB;
+    child = spawn(require('electron'), ['.'], { stdio: 'inherit', windowsHide: true, env });
     await new Promise((resolve, reject) => {
       child.once('error', reject);
       child.once('exit', code => { process.exitCode = code ?? 1; resolve(); });
@@ -59,6 +90,7 @@ async function main() {
     if (!controller.signal.aborted) console.error('[dev]', error.message);
     process.exitCode = 1;
   } finally {
+    await closeSpiral?.();
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
   }

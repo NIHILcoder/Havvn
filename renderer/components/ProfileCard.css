@@ -86,3 +86,35 @@
 .profile-card-act svg { flex-shrink: 0; }
 .profile-card-act:hover { color: var(--color-text-primary); border-color: var(--color-border-strong); }
 .profile-card-act.danger:hover { color: var(--color-error, #ef4444); border-color: var(--color-error, #ef4444); }
+.profile-card-head { flex: none; }
+.profile-card-id { flex: 1; }
+.profile-card-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-bg-hover);
+}
+.profile-card-close:hover { color: var(--color-text-primary); }
+.profile-card button:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="panels"] {
+    & .profile-card {
+      padding: 10px;
+      border-radius: 22px;
+      background: color-mix(in srgb, var(--color-bg-secondary) 93%, transparent);
+      box-shadow: inset 0 1px var(--ap-rim), 0 12px 32px #0003;
+      scrollbar-width: thin;
+    }
+    & .profile-card-head { border-radius: 16px; padding: 10px; }
+    & .profile-card-head > :first-of-type { flex: none; }
+    & .profile-card-presence { color: var(--color-text-secondary); }
+    & .profile-card-status, & .profile-card-meta { padding-inline: 6px; }
+    & .profile-card .profile-card-act { border-radius: 12px; min-height: 34px; }
+  }
+}
