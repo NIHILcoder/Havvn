@@ -3,42 +3,13 @@
  * Identicon so a guest wearing `rings:7f3a9c` looks like the same person in-app.
  */
 
-export const AVATAR_STYLES = ['mirror', 'grid', 'rings', 'bauhaus', 'pixel', 'orbit'] as const;
-export type AvatarStyle = (typeof AVATAR_STYLES)[number];
+import { AVATAR_STYLES, hashSeed, makeAvatarSeed, mulberry32, parseAvatar, randomAvatarBase } from '../shared/avatar-seed';
+import type { AvatarStyle } from '../shared/avatar-seed';
+import { renderSpiralArtwork } from '../shared/spiral-avatar';
+import { resolveRoomAvatar } from '../shared/spiral-profile-avatar';
 
-function hashSeed(seed: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
-
-function mulberry32(a: number): () => number {
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function parseAvatar(seed: string): { style: AvatarStyle; base: string } {
-  const i = (seed || '').indexOf(':');
-  if (i > 0) {
-    const prefix = seed.slice(0, i);
-    if ((AVATAR_STYLES as readonly string[]).includes(prefix)) {
-      return { style: prefix as AvatarStyle, base: seed.slice(i + 1) || 'anon' };
-    }
-  }
-  return { style: 'mirror', base: seed || 'anon' };
-}
-
-export function makeAvatarSeed(style: AvatarStyle, base: string): string {
-  return `${style}:${base}`;
-}
+export { AVATAR_STYLES, makeAvatarSeed, parseAvatar, randomAvatarBase };
+export type { AvatarStyle };
 
 function palette(rng: () => number): { c1: string; c2: string; angle: number; fg: string } {
   const h1 = Math.floor(rng() * 360);
@@ -154,19 +125,18 @@ function fgSvg(style: AvatarStyle, rng: () => number, size: number, fg: string):
 
 let uid = 0;
 
-export function identiconSvg(seed: string, size: number, online?: boolean): string {
-  const { style, base } = parseAvatar(seed);
+function legacyArtwork(style: AvatarStyle, base: string, size: number, id: string): string {
   const pal = palette(mulberry32(hashSeed(base)));
   const rng = mulberry32(hashSeed(base + '|' + style));
-  const id = 'g' + (++uid);
-  const dot = online === undefined ? '' : `<span class="identicon-status ${online ? 'online' : 'offline'}" style="width:${Math.max(7, Math.round(size * 0.22))}px;height:${Math.max(7, Math.round(size * 0.22))}px"></span>`;
-  return `<span class="identicon" style="width:${size}px;height:${size}px">${
-    `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><defs>`
-    + `<linearGradient id="${id}" gradientTransform="rotate(${pal.angle} 0.5 0.5)"><stop offset="0%" stop-color="${pal.c1}"/><stop offset="100%" stop-color="${pal.c2}"/></linearGradient>`
-    + `</defs><rect width="${size}" height="${size}" fill="url(#${id})"/>${fgSvg(style, rng, size, pal.fg)}</svg>`
-  }${dot}</span>`;
+  return `<defs><linearGradient id="${id}" gradientTransform="rotate(${pal.angle} 0.5 0.5)"><stop offset="0%" stop-color="${pal.c1}"/><stop offset="100%" stop-color="${pal.c2}"/></linearGradient></defs>`
+    + `<rect width="${size}" height="${size}" fill="url(#${id})"/>${fgSvg(style, rng, size, pal.fg)}`;
 }
 
-export function randomAvatarBase(): string {
-  return Math.floor(Math.random() * 0xffffffff).toString(36) + Date.now().toString(36).slice(-3);
+export function identiconSvg(seed: string, size: number, online?: boolean, memberId?: string, onVerified?: () => void): string {
+  const { style, base } = resolveRoomAvatar(seed, memberId, onVerified);
+  const id = 'g' + (++uid);
+  const viewBox = style === 'spiral' ? '0 0 100 100' : `0 0 ${size} ${size}`;
+  const artwork = style === 'spiral' ? renderSpiralArtwork(base, 'guest-' + id) : legacyArtwork(style, base, size, id);
+  const dot = online === undefined ? '' : `<span class="identicon-status ${online ? 'online' : 'offline'}" style="width:${Math.max(7, Math.round(size * 0.22))}px;height:${Math.max(7, Math.round(size * 0.22))}px"></span>`;
+  return `<span class="identicon" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="${viewBox}" aria-hidden="true">${artwork}</svg>${dot}</span>`;
 }

@@ -7,11 +7,12 @@ import { copyGuestText } from './clipboard';
  */
 
 import { RoomPlaybackController, watchQueueDriver, observeWatchPlayback } from '../shared/room-playback';
-import { classifyMediaKind } from '../shared/media';
+import { classifyMediaKind, isDirectlyPlayable } from '../shared/media';
 import { GuestRoom, type GuestSnapshot, type GuestFile, type SyncEvent } from './mesh';
 import { identiconSvg, makeAvatarSeed, randomAvatarBase } from './identicon';
 import { t, detectLang, persistLang, type GuestLang, type GuestKey } from './i18n';
 import { parseGuestLocation, PUBLIC_STUN_SERVERS, roomGuestHash } from '../shared/room-guest-url';
+import { downloadGuestFile } from './file-download';
 import { generateIdentityWeb, type GuestIdentity } from '../shared/room-web-crypto';
 import { parseChatSegments, splitLinks, isCopyworthy } from '../shared/chat-format';
 import { CHAT_REACT_EMOJIS } from '../shared/reactions';
@@ -24,6 +25,11 @@ import { publicRoomName } from '../shared/profile';
 const ID_KEY = 'havvn.guest.identity.v1';
 const NAME_KEY = 'havvn.guest.name';
 const SEED_KEY = 'havvn.guest.avatarSeed';
+
+type GuestDownload =
+  | { file: GuestFile; state: 'running'; controller: AbortController; progress: number }
+  | { file: GuestFile; state: 'ready'; blob: Blob; url: string; saved: boolean }
+  | { file: GuestFile; state: 'failed' };
 
 const MARK = `<svg class="mk" viewBox="0 0 512 295.8" aria-hidden="true"><path fill="#161311" d="M6.2 6.3L217 147.9L223.9 161.8L256 127.7L288.1 161.8L295 147.9L505.8 6.3L366.7 222.8L369.2 232.2L330.5 289.6L256 204.6L181.5 289.6L142.8 232.2L145.3 222.8Z"/><path fill="#e25117" d="M478.1 34.8L358.2 221.2L360.4 230.9L329.7 276.6L256 192.5L182.3 276.6L151.6 230.9L154.1 221.8L153.8 221.2L33.9 34.8L211 153.4L221.7 175.9L256 139.3L290.3 175.9L301 153.4Z"/></svg>`;
 const WORDMARK = `<svg class="wmh" viewBox="0 0 440 100" role="img" aria-label="Havvn"><path fill="#f2efe9" d="M11.5 18.0L40.0 0.0L26.0 100.0L0.0 100.0ZM60.0 0.0L86.0 0.0L74.5 82.0L46.0 100.0ZM28.7 38.0L60.7 38.0L57.5 61.0L25.5 61.0ZM138.0 0.0L133.8 30.0L111.0 100.0L85.0 100.0ZM138.0 0.0L163.0 100.0L137.0 100.0L133.8 30.0ZM110.3 62.0L148.3 62.0L145.2 84.0L107.2 84.0ZM364.0 0.0L390.0 0.0L376.0 100.0L350.0 100.0ZM411.5 18.0L440.0 0.0L426.0 100.0L400.0 100.0ZM364.0 0.0L390.0 0.0L426.0 100.0L400.0 100.0Z"/><path fill="#e25117" d="M190.0 0.0L218.0 0.0L218.9 72.0L215.0 100.0ZM268.0 0.0L240.0 0.0L218.9 72.0L215.0 100.0ZM273.0 0.0L301.0 0.0L301.9 72.0L298.0 100.0ZM351.0 0.0L323.0 0.0L301.9 72.0L298.0 100.0Z"/></svg>`;
@@ -98,6 +104,8 @@ export class GuestApp {
   private lang: GuestLang = detectLang();
   private room: GuestRoom | null = null;
   private watch: WatchHandle | null = null;
+  private iceServers: RTCIceServer[] = [...PUBLIC_STUN_SERVERS];
+  private fileDownload: GuestDownload | null = null;
   private watching: GuestFile | null = null;
   private together = true;
   private readiness: WatchReadiness = 'buffering';
@@ -172,6 +180,8 @@ export class GuestApp {
 
   private shutdown(): void {
     this.endWatching();
+    this.cancelFileDownload();
+    this.iceServers = [...PUBLIC_STUN_SERVERS];
     this.room?.leave();
   }
 
@@ -193,6 +203,13 @@ export class GuestApp {
           <label class="lbl">${this.L('name')}<input id="name" maxlength="64" placeholder="${esc(this.L('namePh'))}" value="${esc(name)}" autocomplete="nickname"/></label>
           <p class="hint">${esc(this.L('nameHint'))}</p>
           <label class="lbl">${this.L('invite')}<input id="invite" placeholder="${esc(this.L('invitePh'))}" value="${esc(loc.invite)}" autocomplete="off" spellcheck="false"/></label>
+          <details class="turn-settings">
+            <summary>${this.L('turnSettings')}</summary>
+            <p class="hint">${this.L('turnHint')}</p>
+            <label class="lbl">${this.L('turnServer')}<input id="turn-url" placeholder="turns:relay.example.org" maxlength="256" autocomplete="off" spellcheck="false"/></label>
+            <label class="lbl">${this.L('turnUser')}<input id="turn-user" maxlength="256" autocomplete="off" spellcheck="false"/></label>
+            <label class="lbl">${this.L('turnPassword')}<input id="turn-password" type="password" maxlength="256" autocomplete="off"/></label>
+          </details>
           <button type="button" class="btn" data-act="join" ${check.canAttempt ? '' : 'disabled'}>${this.L('join')}</button>
           <p class="hint" data-entry-status="${check.status}" role="status">${this.L(check.canAttempt ? 'entryNetworkUnmeasured' : check.reason === 'browser-crypto' ? 'cryptoFail' : 'webrtcFail')}</p>
           <p class="hint">${this.L('browserCapabilities')}</p>
@@ -222,6 +239,13 @@ export class GuestApp {
     const name = (nameEl?.value || '').trim();
     const invite = (invEl?.value || '').trim();
     if (invite.length < 8) { if (hint) hint.textContent = this.L('badInvite'); return; }
+    const turnUrl = (this.root.querySelector<HTMLInputElement>('#turn-url')?.value || '').trim();
+    const username = this.root.querySelector<HTMLInputElement>('#turn-user')?.value || '';
+    const credential = this.root.querySelector<HTMLInputElement>('#turn-password')?.value || '';
+    if ((turnUrl || username || credential) && !/^turns?:[^\s/?#@]+(?:\?transport=(?:udp|tcp))?$/i.test(turnUrl)) {
+      if (hint) hint.textContent = this.L('turnInvalid');
+      return;
+    }
     const check = checkGuestEntry({ crypto: !!globalThis.crypto?.subtle, webrtc: !!window.RTCPeerConnection });
     if (!check.canAttempt) {
       const entry = this.root.querySelector<HTMLElement>('[data-entry-status]');
@@ -243,9 +267,11 @@ export class GuestApp {
         try { localStorage.setItem(SEED_KEY, seed); } catch { /* ignore */ }
       }
       const loc = this.loc();
+      const iceServers = turnUrl ? [...PUBLIC_STUN_SERVERS, { urls: turnUrl, username, credential }]
+        : loc.turn ? [loc.turn] : [...PUBLIC_STUN_SERVERS];
       const room = new GuestRoom({
         identity, name: chosenName, avatarSeed: seed,
-        iceServers: loc.turn ? [loc.turn] : [...PUBLIC_STUN_SERVERS],
+        iceServers,
         trackers: loc.trackers,
         onChange: () => this.queuePaint(),
       });
@@ -257,6 +283,7 @@ export class GuestApp {
         if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
       } catch { /* ignore */ }
       this.room = room;
+      this.iceServers = iceServers;
       this.historyAnchor = undefined;
       this.hostWait = false;
       if (this.hostTimer) clearTimeout(this.hostTimer);
@@ -273,6 +300,11 @@ export class GuestApp {
       if (joinBtn) { joinBtn.disabled = false; joinBtn.textContent = this.L('join'); }
     }
   }
+
+  private readonly refreshVerifiedAvatar = () => {
+    this.last.chat = '';
+    this.queuePaint();
+  };
 
   private queuePaint(): void {
     if (this.paintQueued) return;
@@ -305,6 +337,11 @@ export class GuestApp {
           <section class="col stage" data-pane="watch">
             <div class="eyebrow">${this.L('files')}</div>
             <div id="player-host"></div>
+            <div class="file-transfer" id="file-transfer" hidden>
+              <span class="hint" id="file-transfer-status" role="status"></span>
+              <button type="button" class="ghost" data-act="cancel-file" hidden>${this.L('fileCancel')}</button>
+              <a class="ghost" id="file-download-save" data-act="save-file" hidden>${this.L('fileSave')}</a>
+            </div>
             <div class="files" id="files"></div>
           </section>
           <section class="col chat" data-pane="chat">
@@ -328,15 +365,20 @@ export class GuestApp {
     const s = this.room.snapshot();
     if (s.kicked) {
       this.endWatching();
+      this.cancelFileDownload();
+      this.iceServers = [...PUBLIC_STUN_SERVERS];
       this.kicked();
       return;
     }
+    if (this.watching && !this.watching.enc && this.room.requiresEncryptedFiles()) this.endWatching();
     if (this.view !== 'room') this.mountRoom(s);
     this.patchHeader(s);
     this.patchBanner(s);
     this.patchMembers(s);
     this.patchVoice(s);
+    if (this.fileDownload && (!s.files.includes(this.fileDownload.file) || (!this.fileDownload.file.enc && this.room.requiresEncryptedFiles()))) this.cancelFileDownload();
     this.patchFiles(s);
+    this.patchFileDownload();
     this.patchPlayer();
     this.patchChat(s);
     this.patchTyping(s);
@@ -385,7 +427,7 @@ export class GuestApp {
       const version = m.protocolVersion ? this.L('protocolVersion', { n: m.protocolVersion }) : this.L('protocolLegacy');
       const presence = !m.online ? this.L('offline') : m.relayed ? this.L('relayed') : this.L('direct');
       return `<div class="member ${m.online ? '' : 'off'}" title="${esc(presence + ' · ' + version)}">
-        ${identiconSvg(m.avatarSeed, 28, m.online)}
+        ${identiconSvg(m.avatarSeed, 28, m.online, m.memberId, this.refreshVerifiedAvatar)}
         <span class="nm">${esc(m.isSelf ? (m.name || this.L('you')) : m.name)}</span>
         ${m.role === 'owner' ? `<span class="tag">${this.L('owner')}</span>` : ''}
         ${m.guest ? `<span class="tag guest">${this.L('guest')}</span>` : ''}
@@ -402,7 +444,7 @@ export class GuestApp {
     const tiles = v.participants.map((p) => {
       const m = s.members.find((x) => x.memberId === p.memberId);
       return `<div class="vtile ${p.speaking ? 'talk' : ''} ${p.muted ? 'muted' : ''}">
-        ${identiconSvg(m?.avatarSeed || p.memberId, 36, true)}
+        ${identiconSvg(m?.avatarSeed || p.memberId, 36, true, p.memberId, this.refreshVerifiedAvatar)}
         <span>${esc(m?.name || p.memberId.slice(0, 6))}</span>
         ${p.waitingForSlot ? '<small>'+this.L('voiceWaitingForSlot')+'</small>' : p.connection === 'connecting' || p.connection === 'reconnecting' && !p.reconnectAttempts ? '<small>'+this.L('connecting')+'</small>' : p.connection === 'reconnecting' ? '<small>'+this.L('voiceRetryAttempt', { n: p.reconnectAttempts ?? 0 })+'</small>' : p.connection === 'failed' ? '<small>'+this.L('voiceLinkLost')+'</small>' : ''}
       </div>`;
@@ -427,18 +469,90 @@ export class GuestApp {
   }
 
   private patchFiles(s: GuestSnapshot): void {
-    const files = s.files.filter((f) => f.playable || f.enc);
-    const html = files.map((f) => {
+    const encryptedRoom = !!this.room?.requiresEncryptedFiles();
+    const downloadBusy = this.fileDownloadBusy();
+    const html = s.files.map((f) => {
       const on = this.watching?.fileId === f.fileId;
-      const why = f.enc ? this.L('e2eFile') : (!f.playable ? this.L('cantPlay') : '');
-      return `<button type="button" class="file ${on ? 'on' : ''}" data-file="${esc(f.fileId)}" ${f.playable ? '' : 'disabled'}>
-        <span class="fn">${esc(f.name)}</span>${why ? `<span class="why">${esc(why)}</span>` : ''}
-      </button>`;
+      const waitingKey = f.enc && !this.room?.keysForFile(f).length;
+      const canWatch = this.canWatchFile(f);
+      const canDownload = (!encryptedRoom || f.enc) && !waitingKey && webtorrentOk();
+      return `<div class="file ${on ? 'on' : ''}">
+        <span class="fn">${esc(f.name)}</span>
+        ${waitingKey ? `<span class="why">${this.L('fileWaitingKey')}</span>` : ''}
+        <div class="file-actions">
+          ${canWatch ? `<button type="button" class="ghost" data-file="${esc(f.fileId)}">${this.L('fileWatch')}</button>` : ''}
+          ${canDownload ? `<button type="button" class="ghost" data-download-file="${esc(f.fileId)}" aria-label="${esc(this.L('fileDownloadNamed', { file: f.name }))}" ${downloadBusy ? 'disabled' : ''}>${this.L('fileDownload')}</button>` : ''}
+        </div>
+      </div>`;
     }).join('') || `<p class="hint">${this.L('noFiles')}</p>`;
     if (html === this.last.files) return;
     this.last.files = html;
     const el = $('#files', this.root);
     if (el) el.innerHTML = html;
+  }
+
+  private canWatchFile(file: GuestFile): boolean {
+    if (!file.enc) return file.playable && !this.room?.requiresEncryptedFiles();
+    return classifyMediaKind(file.name) !== 'other' && isDirectlyPlayable(file.name)
+      && this.fileDownload?.state === 'ready' && this.fileDownload.file === file;
+  }
+
+  private fileDownloadBusy(): boolean {
+    const download = this.fileDownload;
+    return download?.state === 'running' || (download?.state === 'ready' && !download.saved);
+  }
+
+  private patchFileDownload(): void {
+    const transfer = $('#file-transfer', this.root);
+    const status = $('#file-transfer-status', this.root);
+    const cancel = this.root.querySelector<HTMLButtonElement>('[data-act="cancel-file"]');
+    const save = this.root.querySelector<HTMLAnchorElement>('#file-download-save');
+    if (!transfer || !status || !cancel || !save) return;
+    const download = this.fileDownload;
+    transfer.hidden = !download;
+    cancel.hidden = download?.state !== 'running' && download?.state !== 'ready';
+    cancel.textContent = this.L(download?.state === 'ready' ? 'fileDismiss' : 'fileCancel');
+    save.hidden = download?.state !== 'ready';
+    if (download?.state === 'ready') {
+      save.href = download.url; save.download = download.file.name;
+    } else save.removeAttribute('href');
+    const message = download && this.L(download.state === 'running' ? 'fileDownloading' : download.state === 'ready' ? 'fileReady' : 'fileFailed',
+      { file: download.file.name, percent: download.state === 'running' ? download.progress : 100 });
+    if (status.textContent !== (message ?? '')) status.textContent = message ?? '';
+  }
+
+  private cancelFileDownload(): void {
+    const download = this.fileDownload;
+    this.fileDownload = null;
+    if (download?.state === 'running') download.controller.abort();
+    if (download?.state === 'ready') URL.revokeObjectURL(download.url);
+    if (download && this.room && this.view === 'room') this.patchFiles(this.room.snapshot());
+    this.patchFileDownload();
+  }
+
+  private async startFileDownload(file: GuestFile): Promise<void> {
+    const room = this.room;
+    if (!room || this.fileDownloadBusy() || (room.requiresEncryptedFiles() && !file.enc)) return;
+    const keys = room.keysForFile(file);
+    if (file.enc && !keys.length) return;
+    this.cancelFileDownload();
+    const job = { file, state: 'running' as const, controller: new AbortController(), progress: 0 };
+    this.fileDownload = job;
+    this.patchFiles(room.snapshot());
+    this.patchFileDownload();
+    try {
+      const blob = await downloadGuestFile(file, this.loc().trackers, this.iceServers, keys, job.controller.signal, progress => {
+        if (this.fileDownload !== job || job.progress === progress) return;
+        job.progress = progress;
+        this.patchFileDownload();
+      });
+      if (this.fileDownload === job) this.fileDownload = { file, state: 'ready', blob, url: URL.createObjectURL(blob), saved: false };
+    } catch {
+      if (this.fileDownload === job) this.fileDownload = { file, state: 'failed' };
+    } finally {
+      if (this.room === room && this.view === 'room') this.patchFiles(room.snapshot());
+      this.patchFileDownload();
+    }
   }
 
   private patchPlayer(): void {
@@ -503,17 +617,29 @@ export class GuestApp {
 
   private startWatch(f: GuestFile, media: HTMLMediaElement | null): void {
     if (!media) return;
+    if (this.watch?.fileId === f.fileId) return;
+    this.watch?.destroy(); this.watch = null;
+    if (f.enc) {
+      const download = this.fileDownload;
+      if (download?.state !== 'ready' || download.file !== f) return;
+      const url = URL.createObjectURL(download.blob);
+      media.src = url;
+      this.watch = { fileId: f.fileId, destroy: () => URL.revokeObjectURL(url) };
+      return;
+    }
     if (!webtorrentOk()) {
       this.reportReadiness('error');
       const host = $('#player-host', this.root);
       if (host) host.insertAdjacentHTML('beforeend', `<p class="hint error">${esc(this.L('webtorrentFail'))}</p>`);
       return;
     }
-    if (this.watch?.fileId === f.fileId) return;
-    this.watch?.destroy();
     const loc = this.loc();
     try {
-      this.watch = playMagnet(f.magnetURI, f.fileId, f.name, media, loc.trackers, loc.turn);
+      this.watch = playMagnet(f.magnetURI, f.fileId, f.name, media, loc.trackers, this.iceServers, () => {
+        this.reportReadiness('error');
+        const status = $('#watch-phase', this.root);
+        if (status) { status.hidden = false; status.textContent = this.L('watchMediaError'); }
+      });
     } catch {
       this.watch = null; this.reportReadiness('error');
     }
@@ -557,7 +683,7 @@ export class GuestApp {
       const quoteBody = parent ? (s.chatEdits[parent.id] ?? parent.text) : (m.replyText || '');
       const quoteText = parseFileRequest(quoteBody)?.title ?? quoteBody;
       parts.push(`<article class="msg ${group ? 'grp' : ''} ${m.memberId === selfId ? 'self' : ''}" data-id="${esc(m.id)}">
-        ${group ? '' : identiconSvg(m.avatarSeed, 26)}
+        ${group ? '' : identiconSvg(m.avatarSeed, 26, undefined, m.memberId, this.refreshVerifiedAvatar)}
         <div class="bubble">
           ${group ? '' : `<header><b>${esc(m.name)}</b><time>${esc(timeLabel(m.at))}</time></header>`}
           ${m.replyTo ? `<div class="quote">${esc(quoteName)}: ${esc(quoteText.slice(0, 80))}${m.chatV !== 2 ? `<small class="quote-legacy" title="${esc(this.L('legacyQuoteHint'))}">${esc(this.L('legacyQuote'))}</small>` : ''}</div>` : ''}
@@ -601,7 +727,7 @@ export class GuestApp {
   }
 
   private onClick(e: Event): void {
-    const t = (e.target as HTMLElement).closest('[data-lang],[data-tab],[data-act],[data-file],[data-reply],[data-react],[data-copy]') as HTMLElement | null;
+    const t = (e.target as HTMLElement).closest('[data-lang],[data-tab],[data-act],[data-file],[data-download-file],[data-reply],[data-react],[data-copy]') as HTMLElement | null;
     if (!t) return;
     if (t.dataset.lang) { this.setLang(t.dataset.lang as GuestLang); return; }
     if (t.dataset.tab) { this.tab = t.dataset.tab as typeof this.tab; this.syncRoom(); return; }
@@ -651,9 +777,23 @@ export class GuestApp {
       if (log) log.scrollTop = top + log.scrollHeight - height;
       return;
     }
+    if (t.dataset.act === 'cancel-file') { this.cancelFileDownload(); return; }
+    if (t.dataset.act === 'save-file') {
+      if (this.fileDownload?.state === 'ready') {
+        this.fileDownload.saved = true;
+        if (this.room) this.patchFiles(this.room.snapshot());
+        this.patchFileDownload();
+      }
+      return;
+    }
+    if (t.dataset.downloadFile) {
+      const file = this.room?.snapshot().files.find(f => f.fileId === t.dataset.downloadFile);
+      if (file) void this.startFileDownload(file);
+      return;
+    }
     if (t.dataset.file) {
       const f = this.room?.snapshot().files.find((x) => x.fileId === t.dataset.file);
-      if (f?.playable) this.openFile(f);
+      if (f && this.canWatchFile(f)) this.openFile(f);
       return;
     }
     if (t.dataset.reply) { this.replyTo = t.dataset.reply; if (this.room) this.patchReply(this.room.snapshot()); return; }
@@ -731,6 +871,7 @@ export class GuestApp {
   }
 
   private openFile(f: GuestFile, announce = true): void {
+    if (!this.canWatchFile(f)) return;
     if (announce && this.watching && this.playback.followingHost) {
       void this.room?.sendSync({ fileId: f.fileId, action: 'request', requested: 'track', position: 0, rate: this.playback.rate, together: true, readiness: this.readiness }); return;
     }
