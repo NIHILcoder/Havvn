@@ -3,6 +3,7 @@
  */
 
 .rss-page {
+  --rss-inline-gutter: clamp(14px, 2.4vw, 24px);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -10,7 +11,7 @@
 }
 
 .rss-header {
-  padding: 1.25rem 1.5rem 0;
+  padding: 1.25rem var(--rss-inline-gutter) 10px;
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
@@ -45,20 +46,24 @@
 
 .rss-tabs {
   display: flex;
-  gap: 0;
-  border-bottom: none;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .rss-tab {
-  padding: 0.55rem 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 13px;
   font-size: 0.875rem;
   font-weight: 500;
-  border: none;
+  border: 1px solid transparent;
+  border-radius: var(--ap-radius-buttons, 12px);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition: all 0.15s ease;
+  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .rss-tab:hover {
@@ -66,14 +71,20 @@
 }
 
 .rss-tab.active {
-  color: var(--color-accent);
-  border-bottom-color: var(--color-accent);
+  color: var(--color-text-primary);
+  background: var(--color-accent-bg);
+  border-color: color-mix(in srgb, var(--color-accent-primary) 38%, transparent);
+}
+
+.rss-tab:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: -2px;
 }
 
 .rss-content {
   flex: 1;
   overflow-y: auto;
-  padding: 1.25rem 1.5rem;
+  padding: 1.25rem var(--rss-inline-gutter);
 }
 
 /* Feeds list */
@@ -211,7 +222,7 @@
 .filter-chip.active,
 .filter-chip:hover {
   background: var(--color-accent);
-  color: white;
+  color: var(--color-text-on-accent);
   border-color: var(--color-accent);
 }
 
@@ -524,10 +535,6 @@
 .filter-chip.active,
 .filter-chip:hover {
   color: var(--color-bg-primary);
-}
-
-.rss-tab.active {
-  box-shadow: inset 0 -2px 0 var(--color-accent);
 }
 
 /* Flat HUD hover — border state, no lift */
