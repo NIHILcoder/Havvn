@@ -93,9 +93,8 @@ import {
   dockDragSnapshot,
   encodeDockDrag,
   endDockDrag,
-  insertionIndexAt,
   isDockDrag,
-  markerTargetFor,
+  tabDropPosition,
   noteDockDragPoint,
   parseDockDragPayload,
   resolveDockDrop,
@@ -103,7 +102,7 @@ import {
   setDockInsertMarker,
   setDockDragOver,
 } from './dockDrag';
-import type { DockTabRect } from './dockDrag';
+import type { DockTabRowRect } from './dockDrag';
 import { planDockTearOff } from './dockTearOff';
 import './DockTabStrip.css';
 
@@ -447,7 +446,7 @@ export const DockTabButton = React.forwardRef<HTMLButtonElement, DockTabButtonPr
       data-menu-open={menuOpen ? '' : undefined}
       tabIndex={selected ? 0 : -1}
       className={`dock-tab${selected ? ' selected' : ''}`}
-      title={tab.title ?? tab.label}
+      title={tab.title ? `${tab.label} · ${tab.title}` : tab.label}
       draggable={draggable || undefined}
       onDragStart={onTabDragStart ? (e) => onTabDragStart(e, tab.id) : undefined}
       onDrag={onTabDrag}
@@ -533,23 +532,24 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
   // strip is NOT static during a drag: the room re-renders on every gossip push
   // (~700ms at best) and two tabs carry width-changing badges (People renders
   // `${online}/${total}`, LAN's appears and disappears). A push mid-drag re-lays
-  // out the strip, and rects cached on the session seq alone would leave the
-  // insertion marker pointing at one gap while `insertionIndexAt` computed another.
-  // So the key is the seq AND a cheap signature of what can change the widths.
+  // out the strip. A splitter move or outer scroll can also move whole rows.
+  // Measure the strip on dragover and re-read its child rects only when the
+  // strip geometry, contents, or drag session changes.
   // Each rect carries its tab id: a tab whose ref has not landed contributes no
   // rect, so rect index and `tabs` index are not interchangeable and the marker
   // must be looked up by id rather than by position.
-  const rectsRef = useRef<{ key: string; rects: (DockTabRect & { id: string })[] } | null>(null);
-  const tabRects = useCallback((): (DockTabRect & { id: string })[] => {
-    const key = `${currentDockDrag()?.seq ?? -1}|${dockTabSignature(tabs)}`;
+  const rectsRef = useRef<{ key: string; rects: (DockTabRowRect & { id: string })[] } | null>(null);
+  const tabRects = useCallback((): (DockTabRowRect & { id: string })[] => {
+    const strip = stripRef.current?.getBoundingClientRect();
+    const key = `${currentDockDrag()?.seq ?? -1}|${strip?.left},${strip?.top},${strip?.width},${strip?.height}|${dockTabSignature(tabs)}`;
     const cached = rectsRef.current;
     if (cached && cached.key === key) return cached.rects;
-    const rects: (DockTabRect & { id: string })[] = [];
+    const rects: (DockTabRowRect & { id: string })[] = [];
     for (const t of tabs) {
       const el = btnRefs.current[t.id];
       if (!el) continue;
       const r = el.getBoundingClientRect();
-      rects.push({ id: t.id, left: r.left, width: r.width });
+      rects.push({ id: t.id, left: r.left, width: r.width, top: r.top, bottom: r.bottom });
     }
     rectsRef.current = { key, rects };
     return rects;
@@ -627,7 +627,7 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
     e.dataTransfer.dropEffect = 'move';
     setDockDragOver(stripRef.current);
     const rects = tabRects();
-    const marker = markerTargetFor(insertionIndexAt(rects, e.clientX), rects.length);
+    const { marker } = tabDropPosition(rects, e.clientX, e.clientY);
     const el = marker ? btnRefs.current[rects[marker.tabIndex]?.id] ?? null : null;
     setDockInsertMarker(el, marker && el ? marker.side : null);
   }, [dock, tabRects]);
@@ -639,7 +639,10 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
     // At DROP the payload is readable again, and it — not the session ref — is
     // authoritative: the ref paints, the payload records.
     const payload = parseDockDragPayload(e.dataTransfer.getData(DOCK_DND_TYPE));
-    const index = insertionIndexAt(tabRects(), e.clientX);
+    const rects = tabRects();
+    const visualIndex = tabDropPosition(rects, e.clientX, e.clientY).index;
+    const next = rects[visualIndex];
+    const index = next ? tabs.findIndex(tab => tab.id === next.id) : tabs.length;
     endDockDrag();
     rectsRef.current = null;
     const plan = resolveDockDrop(payload, {

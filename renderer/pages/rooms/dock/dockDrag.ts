@@ -160,6 +160,30 @@ export function markerTargetFor(
   return i >= count ? { tabIndex: count - 1, side: 'after' } : { tabIndex: i, side: 'before' };
 }
 
+export interface DockTabRowRect extends DockTabRect {
+  top: number;
+  bottom: number;
+}
+
+/** A gap between wrapped rows maps to the nearer row's visual insertion edge. */
+export function tabDropPosition(rects: readonly DockTabRowRect[], clientX: number, clientY: number) {
+  if (!rects.length) return { index: 0, marker: null };
+  let nearest = rects[0], distance = Infinity;
+  for (const rect of rects) {
+    const gap = Math.max(rect.top - clientY, clientY - rect.bottom, 0);
+    if (gap < distance) { nearest = rect; distance = gap; }
+  }
+  const start = rects.findIndex(rect => rect.top === nearest.top);
+  let end = start + 1;
+  while (end < rects.length && rects[end].top === nearest.top) end++;
+  const column = insertionIndexAt(rects.slice(start, end), clientX);
+  const marker = markerTargetFor(column, end - start);
+  return {
+    index: start + column,
+    marker: marker ? { ...marker, tabIndex: start + marker.tabIndex } : null,
+  };
+}
+
 // ── drop legality ───────────────────────────────────────────────────────────
 
 export type DockDropKind =

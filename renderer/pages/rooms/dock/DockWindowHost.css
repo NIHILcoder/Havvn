@@ -37,6 +37,12 @@
   color: var(--color-text-primary);
 }
 
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="panels"][data-app-background]:not([data-app-background="none"]) .dock-window {
+    background-color: transparent;
+  }
+}
+
 /*
  * THE HEADER IS THE APP'S TITLE BAR.
  *
@@ -44,7 +50,7 @@
  * treatment as the main window: `frame: false`, `hiddenInset` on macOS), so this
  * bar REPLACES the OS caption — and it does that by wearing `.titlebar` itself
  * (renderer/styles/layout.css), not by imitating it. Height (`--titlebar-h`),
- * background, the blaze `::after` signal, the drag region and the 46px control
+ * background, the drag region and the 46px control
  * metrics therefore stay defined in exactly one place, and the app bar and the
  * dock bar cannot drift apart.
  *

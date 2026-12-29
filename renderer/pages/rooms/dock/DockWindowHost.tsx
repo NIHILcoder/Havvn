@@ -219,7 +219,7 @@ export const DockWindowShell: React.FC<DockWindowShellProps> = ({
             THE APP'S OWN TITLE BAR, not a lookalike. The window is frameless
             (main.ts gives the dock pool the same platform treatment as the main
             window), so this header replaces the OS caption — and it carries
-            `.titlebar` so its height, background, blaze line, hover washes and
+            `.titlebar` so its height, background, hover washes and
             control metrics are the ones defined once in layout.css. `--mac`
             reserves room for the traffic lights that `hiddenInset` keeps.
 

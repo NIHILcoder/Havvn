@@ -108,11 +108,12 @@ describe('DockWindowShell markup', () => {
 
   it('wears the app\'s own title bar rather than a lookalike', () => {
     // The window is frameless, so this header REPLACES the OS caption. Carrying
-    // `.titlebar` is what keeps its height, background, blaze line and control
+    // `.titlebar` is what keeps its height, background and control
     // metrics defined in exactly one place (layout.css) — a bespoke bar here
     // would drift from the app's the first time either is touched.
     const html = render();
     expect(html).toMatch(/<header class="titlebar dock-window-head/);
+    expect(html.match(/<header class="titlebar dock-window-head[^]*?<\/header>/)?.[0]).not.toContain('glass-refraction');
     // The flexible middle is the drag handle, exactly as in the app bar.
     expect(html).toContain('class="titlebar-drag"');
   });

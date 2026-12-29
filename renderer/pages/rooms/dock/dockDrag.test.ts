@@ -11,6 +11,7 @@ import {
   isDockDrag,
   isUsableDragPoint,
   markerTargetFor,
+  tabDropPosition,
   noteDockDragPoint,
   parseDockDragPayload,
   resolveDockDrop,
@@ -124,6 +125,26 @@ describe('markerTargetFor', () => {
 
   it('has nothing to mark in an empty strip', () => {
     expect(markerTargetFor(0, 0)).toBeNull();
+  });
+});
+
+describe('tabDropPosition', () => {
+  const wrapped = [
+    { left: 0, width: 75, top: 0, bottom: 38 },
+    { left: 80, width: 90, top: 0, bottom: 38 },
+    { left: 0, width: 170, top: 43, bottom: 81 },
+  ];
+
+  it('inserts before the tab on the row under the pointer', () => {
+    expect(tabDropPosition(wrapped, 30, 65)).toEqual({ index: 2, marker: { tabIndex: 2, side: 'before' } });
+  });
+
+  it('keeps the marker at the end of the first row for the same insertion index', () => {
+    expect(tabDropPosition(wrapped, 160, 39)).toEqual({ index: 2, marker: { tabIndex: 1, side: 'after' } });
+  });
+
+  it('appends at the end of the second row', () => {
+    expect(tabDropPosition(wrapped, 160, 67)).toEqual({ index: 3, marker: { tabIndex: 2, side: 'after' } });
   });
 });
 

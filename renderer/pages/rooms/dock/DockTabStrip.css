@@ -1,84 +1,59 @@
-/*
- * DockTabStrip styling.
- *
- * Visual lineage: `.room-zone-tab` (the Chat|History switcher in RoomsPage.css)
- * — the room's 11px/700 uppercase HUD eyebrow with a 2px accent underline, the
- * same scale as `.room-section-title`. It is deliberately NOT the full-page
- * `.tab-button` (12px 20px) which the Stage already has to shrink by override.
- *
- * Theme tokens ONLY. Radius comes from --radius-* (strict square at the default
- * --radius-scale: 0) — never a literal. No bespoke focus ring: base.css gives
- * :focus-visible a --shadow-focus box-shadow, and commit e35d5af was a fix for
- * DOUBLE rings, so nothing is added here (and the strip sets no overflow, which
- * would clip that ring).
- *
- * The rail can be 180px wide. Auxiliary chrome yields before the tab names do.
- *
- * Container queries only (@container room, from .room-detail-inner) — never
- * @media: the dock moves with its column, not with the window.
- */
-
 .dock-tabstrip {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: stretch;
-  gap: 2px;
-  flex: 0 0 auto; /* the strip is chrome; the panel body below takes the slack */
+  gap: 5px;
+  flex: 0 0 auto;
   min-width: 0;
+  padding: 4px;
   margin-bottom: var(--space-2);
-  border-bottom: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
 }
+
+.dock-tabstrip:not(:has(> .dock-tab:nth-child(4))) { flex-wrap: nowrap; }
 
 .dock-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  /* Containing block for the ::before/::after insertion rule. Nothing else here
-     positions against it, so this cannot shift the tab's own layout. */
+  gap: 6px;
   position: relative;
-  /* Share the strip, but start from CONTENT width, not an equal slice. With
-     `flex-basis: 0` every tab gets the same width regardless of what it holds,
-     while the icon and badge inside are `flex: 0 0 auto` — so the tab carrying a
-     badge spends its identical slice on fixed affixes and starves its LABEL
-     first, which is backwards (the badged tab is the one with most to say). */
-  flex: 1 1 auto;
-  min-width: 0; /* ...and are actually allowed to shrink below content size */
-  min-height: 24px;
-  padding: 4px 6px 6px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em; /* tighter than the .12em eyebrow — buys glyphs at 180px */
-  color: var(--color-text-tertiary);
+  font: 600 .8125rem/1.2 var(--font-family);
+  color: var(--color-text-secondary);
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast),
     background var(--transition-fast);
 }
 
 .dock-tab:hover {
-  color: var(--color-text-secondary);
+  color: var(--color-text-primary);
   background: var(--color-bg-hover);
 }
 
 .dock-tab.selected {
   color: var(--color-text-primary);
-  border-bottom-color: var(--color-accent-primary);
-  background: transparent;
+  border-color: color-mix(in srgb, var(--color-accent-primary) 40%, transparent);
+  background: var(--color-accent-bg);
 }
-.dock-tab.selected:hover { background: var(--color-bg-hover); }
+.dock-tab.selected:hover { border-color: var(--color-accent-primary); }
 
-/* Icon and badge are identity, not decoration: they survive the squeeze so a
-   compressed tab is still recognisable when its label is down to an ellipsis. */
 .dock-tab-icon {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
 }
+.dock-tab-icon > svg { width: 15px; height: 15px; }
 .dock-tab.selected .dock-tab-icon { color: var(--color-accent-primary); }
 
 .dock-tab-label {
@@ -91,13 +66,15 @@
 
 .dock-tab-badge {
   flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
-.dock-tab.selected .dock-tab-badge { color: var(--color-text-secondary); }
 
 /* ── P3: drag affordances ────────────────────────────────────────────────────
    Every rule below is driven by a DOM ATTRIBUTE written imperatively during a
@@ -113,7 +90,7 @@
    accent wash, so no rgba() math and no new colour. */
 .dock-tabstrip[data-dock-over] {
   background: var(--color-accent-bg);
-  border-bottom-color: var(--color-accent-primary);
+  border-color: var(--color-accent-primary);
 }
 
 /* The tab being dragged. Dimmed rather than hidden: it still holds its slot, so
@@ -150,15 +127,17 @@
   box-shadow: var(--shadow-md);
 }
 
-/* The ⋮ menu hint. `visibility` rather than `display`, so the slot is reserved at
-   all times: a hint that appears on hover would reflow the strip under the
-   pointer, and an invisible-but-hit-testable glyph would swallow clicks meant for
-   the tab. It is decorative (aria-hidden) — the tab's aria-haspopup is what
-   announces the menu, and Shift+F10 / the ContextMenu key open it without it. */
+/* Keep the menu hint out of the centred label group. It has a pointer target
+   when visible and the tab also opens its menu through Shift+F10. */
 .dock-tab-menu-hint {
-  flex: 0 0 auto;
-  width: 8px;
-  margin-left: -2px;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 22px;
+  margin-block: auto;
   line-height: 1;
   visibility: hidden;
   color: var(--color-text-tertiary);
@@ -167,32 +146,30 @@
 .dock-tab:focus-visible .dock-tab-menu-hint,
 .dock-tab[data-menu-open] .dock-tab-menu-hint { visibility: visible; }
 
-/* At the rail's 180px minimum three labels plus a non-shrinkable badge cannot all
-   fit. Drop the AFFIXES rather than clip the label: the count and the ⋮ are
-   niceties, the tab name is how you navigate. The zone establishes
-   `container-name: dock`, so this keys off the zone's own width and stays correct
-   when a panel is moved into a wider column. The tooltip still carries the
-   meaning, and right-click / Shift+F10 still open the menu with no hint visible. */
-@container dock (max-width: 260px) {
-  .dock-tab-badge,
-  .dock-tab-menu-hint { display: none; }
+/* Fit the usual two or three tabs in one row using the zone's actual width.
+   The badge uses the upper corner so longer counts cannot push a label off. */
+@container dock (max-width: 288px) {
+  .dock-tabstrip { gap: 3px; }
+  .dock-tab { flex-grow: 1; padding-inline: 4px; gap: 4px; }
+  .dock-tab-icon > svg { width: 13px; height: 13px; }
+  .dock-tab-badge {
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline-end: 2px;
+    padding: 1px 3px;
+    font-size: 9px;
+    line-height: 1;
+  }
+  .dock-tab-menu-hint {
+    inset-block: auto 0;
+    height: 14px;
+    margin-block: 0;
+  }
 }
-
 @container dock (max-width: 195px) {
-  .dock-tab { gap: 2px; padding-inline: 3px; letter-spacing: 0.03em; }
-  .dock-tab-icon { display: none; }
-  .dock-tab[data-dock-tab='lan'] .dock-tab-badge { display: inline; }
+  .dock-tab { padding-inline: 2px; gap: 3px; font-size: .75rem; }
+  .dock-tab-icon > svg { width: 11px; height: 11px; }
 }
-
-/* Single-column mode: the zone spans the full page width, so stretching three
-   tabs across it would look like a toolbar. Let them size to content instead.
-   REALM: `room` names the three-region room page, which exists only in the main
-   window — a named query walks up looking for THAT name and simply never matches
-   when there is no such ancestor. So this block is inert inside a torn-off zone,
-   which is the wanted outcome: page-layout adaptation must not leak into a child
-   window, and the `dock` block above still handles the narrow case there because
-   the zone establishes `dock` wherever it is mounted. */
-@container room (max-width: 720px) {
-  .dock-tabstrip { justify-content: flex-start; }
-  .dock-tab { flex: 0 1 auto; padding: 4px 10px 6px; }
+@media (hover: none) {
+  .dock-tab-menu-hint { visibility: visible; }
 }
