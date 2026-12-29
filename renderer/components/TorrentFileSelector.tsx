@@ -5,7 +5,8 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Button, Icon } from './index';
+import { Button } from './Button';
+import { Icon } from './Icon';
 import { DropdownMenu } from './DropdownMenu';
 import { Modal } from './Modal';
 import { useTranslation } from '../utils/i18nContext';
@@ -19,6 +20,7 @@ import { ErrorMessage } from './ErrorMessage';
 import { VirtualFileList } from './VirtualFileList';
 import { Select } from './Select';
 import { TorrentFolderPicker } from './TorrentFolderPicker';
+import { torrentFileIcon } from '../utils/torrent-files';
 import { applyPickerAction, filesInPickerScope, pickerFolders, type PickerAction } from '../../shared/torrent-file-picker';
 
 interface TorrentFile {
@@ -42,6 +44,7 @@ interface TorrentFileSelectorProps {
   magnetUri?: string;
   onConfirm: (selectedIndices: number[], savePath?: string, options?: DownloadDefaults & { categoryId?: string; name?: string }) => void | Promise<void>;
   allowCategory?: boolean;
+  backdropClassName?: string;
   downloadOptions?: DownloadDefaults & { categoryId?: string };
   onCancel: () => void;
 }
@@ -61,6 +64,7 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
   onConfirm,
   onCancel,
   allowCategory = false,
+  backdropClassName,
   downloadOptions,
 }) => {
   const { t } = useTranslation();
@@ -72,9 +76,9 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
   const [folder, setFolder] = useState(''), [showFolders, setShowFolders] = useState(false);
   const [selectionScope, setSelectionScope] = useState<'filtered' | 'all'>('filtered');
   const [savePath, setSavePath] = useState<string>();
-  const [categoryId, setCategoryId] = useState('');
-  const [paused, setPaused] = useState<boolean | undefined>();
-  const options = allowCategory ? { categoryId: categoryId || undefined, paused } : downloadOptions;
+  const [categoryId, setCategoryId] = useState(downloadOptions?.categoryId ?? '');
+  const [paused, setPaused] = useState<boolean | undefined>(downloadOptions?.paused);
+  const options = allowCategory ? { ...downloadOptions, categoryId: categoryId || undefined, paused } : downloadOptions;
   const [choosingPath, setChoosingPath] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -108,14 +112,15 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
     return filesInPickerScope(torrentInfo.files, searchQuery, folder);
   }, [torrentInfo, searchQuery, folder]);
   const folders = useMemo(() => pickerFolders(torrentInfo?.files ?? []), [torrentInfo]);
-  const scopeFiles = useMemo(() => selectionScope === 'all' ? torrentInfo?.files ?? [] : filteredFiles, [selectionScope, torrentInfo, filteredFiles]);
-
-  const selectAllState = useMemo(() => {
+  const scopeFiles = selectionScope === 'all' && torrentInfo ? torrentInfo.files : filteredFiles;
+  const visibleSelected = useMemo(() => {
     let count = 0;
-    for (const file of scopeFiles) if (selectedFiles.has(file.index)) count++;
-    return count === 0 ? 'none' : count === scopeFiles.length ? 'all' : 'partial';
-  }, [scopeFiles, selectedFiles]);
-  const selectedOutsideList = useMemo(() => selectedFiles.size - filteredFiles.filter(file => selectedFiles.has(file.index)).length, [filteredFiles, selectedFiles]);
+    for (const file of filteredFiles) if (selectedFiles.has(file.index)) count++;
+    return count;
+  }, [filteredFiles, selectedFiles]);
+  const scopeSelected = selectionScope === 'all' ? selectedFiles.size : visibleSelected;
+  const selectAllState = !scopeSelected ? 'none' : scopeSelected === scopeFiles.length ? 'all' : 'partial';
+  const selectedOutsideList = selectedFiles.size - visibleSelected;
 
   const handleToggleFile = (index: number) => {
     if (submittingRef.current) return;
@@ -176,8 +181,14 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
   const pathPicker = (
     <>
     {allowCategory && <div className="tfs-destination tfs-category-options">
-      <CategorySelect disabled={submitting} value={categoryId} onChange={setCategoryId} />
-      <InheritedBooleanSelect disabled={submitting} label={t('category.defaults.paused')} value={paused} onChange={setPaused} yes={t('category.defaults.paused')} no={t('category.defaults.active')} />
+      <div className="tfs-destination-field">
+        <span>{t('rss.form.category')}</span>
+        <CategorySelect disabled={submitting} value={categoryId} onChange={setCategoryId} />
+      </div>
+      <div className="tfs-destination-field">
+        <span>{t('filePicker.startMode')}</span>
+        <InheritedBooleanSelect disabled={submitting} label={t('filePicker.startMode')} value={paused} onChange={setPaused} yes={t('category.defaults.paused')} no={t('category.defaults.active')} />
+      </div>
     </div>}
     <div className="tfs-destination">
       <div className="tfs-destination-path">
@@ -205,7 +216,7 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
       >{t('settings.choose')}</Button>
       {savePath && (
         <Button variant="ghost" size="sm" disabled={submitting} onClick={() => setSavePath(undefined)}>
-          {t('filePicker.defaultPath')}
+          {t('filePicker.resetPath')}
         </Button>
       )}
     </div>
@@ -218,6 +229,7 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
     return (
       <Modal
         onClose={onCancel}
+        backdropClassName={backdropClassName}
         size="xl"
         hideClose
         closeOnBackdrop={false}
@@ -237,6 +249,7 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
     return (
       <Modal
         onClose={onCancel}
+        backdropClassName={backdropClassName}
         size="xl"
         hideClose
         closeOnBackdrop={false}
@@ -265,6 +278,7 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
     <>
     <Modal
       onClose={onCancel}
+      backdropClassName={backdropClassName}
       size="xl"
       icon="file"
       busy={submitting}
@@ -309,6 +323,9 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
               <strong>{formatBytes(selectedSize)}</strong> {t('filePicker.of')} <strong>{formatBytes(torrentInfo.totalSize)}</strong>
             </span>
           </div>
+          {torrentInfo.totalSize > 0 && <span className="tfs-size-track" aria-hidden="true">
+            <span style={{ width: `${Math.min(100, 100 * selectedSize / torrentInfo.totalSize)}%` }} />
+          </span>}
         </div>
 
         {/* Search and Quick Actions */}
@@ -319,12 +336,13 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
             <input
               type="text"
               placeholder={t('filePicker.searchPlaceholder')}
+              aria-label={t('filePicker.searchPlaceholder')}
               value={searchQuery}
               disabled={submitting}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             {searchQuery && (
-              <button className="search-clear" disabled={submitting} onClick={() => setSearchQuery('')}>
+              <button className="search-clear" type="button" aria-label={t('downloads.clearSearch')} disabled={submitting} onClick={() => setSearchQuery('')}>
                 <Icon name="x" size={14} />
               </button>
             )}
@@ -432,10 +450,10 @@ export const TorrentFileSelector: React.FC<TorrentFileSelectorProps> = ({
                   onClick={(e) => e.stopPropagation()}
                 />
                 <div className="file-icon">
-                  <Icon name="file" size={16} />
+                  <Icon name={torrentFileIcon(file.path)} size={16} />
                 </div>
                 <div className="file-info">
-                  <span className="file-path">{file.path}</span>
+                  <span className="file-path" title={file.path}>{file.path}</span>
                   <span className="file-size">{formatBytes(file.size)}</span>
                 </div>
               </div>

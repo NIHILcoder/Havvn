@@ -7,10 +7,12 @@ import { ErrorMessage } from '../components/ErrorMessage';
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button, Icon, Input, ProgressBar, ToastContainer, FileTreeSelector, FileNode, QRCode, TrackerTemplates, MetadataPreview, BatchCreate } from '../components';
+import { LensSelection } from '../components/LensSelection';
 import { CreateTorrentOptions, CreateTorrentProgress, CreateTorrentResult } from '../../shared/types';
 import { useTranslation } from '../utils/i18nContext';
 import { useCreateTorrentStore, useCreateTorrentDraftField } from '../stores/createTorrentStore';
 import { Select } from '../components/Select';
+import { GlassRefraction } from '../components/GlassRefraction';
 import { Toggle } from '../components/Toggle';
 import { CreatedTorrentSeed } from '../components/CreatedTorrentSeed';
 import { useClipboardCopy } from '../utils/useClipboardCopy';
@@ -18,6 +20,7 @@ import './CreateTorrentPage.css';
 import { calculateTorrentPieceLength, torrentSelectionStats, mergeTorrentSources, torrentSourceKey, parseTorrentUrls } from '../../shared/torrent-creation';
 
 import { TORRENT_PIECE_SIZES, formatTorrentBytes } from '../../shared/create-torrent-labels';
+import { isRoomPublicationPath } from '../../shared/room-publications';
 
 interface CreateTorrentPageProps {
   onNavigateBack?: () => void;
@@ -262,8 +265,10 @@ export const CreateTorrentPage: React.FC<CreateTorrentPageProps> = ({ onNavigate
     dragDepth.current = 0;
     setIsDragging(false);
     try {
-      const paths = Array.from(e.dataTransfer.files).map(file => window.api.getPathForFile(file));
-      if (!paths.length || paths.some(value => !value)) { setError(t('create.dropReadError')); return; }
+      const files = Array.from(e.dataTransfer.files).filter(file => !isRoomPublicationPath(file.name));
+      if (!files.length) return;
+      const paths = files.map(file => window.api.getPathForFile(file));
+      if (paths.some(value => !value)) { setError(t('create.dropReadError')); return; }
       addSources(paths);
     } catch { setError(t('create.dropReadError')); }
   }, [addSources, setError, t]);
@@ -522,6 +527,7 @@ export const CreateTorrentPage: React.FC<CreateTorrentPageProps> = ({ onNavigate
     <div className="page-container create-torrent-page">
       {/* Page Header */}
       <div className="page-header create-header">
+        <GlassRefraction variant="panel" strength={.55} />
         <div className="page-title-section">
           <button className="back-button" onClick={onNavigateBack} title={t('create.backToDownloads')} aria-label={t('create.backToDownloads')}>
             <Icon name="chevron-left" size={20} />
@@ -632,6 +638,7 @@ export const CreateTorrentPage: React.FC<CreateTorrentPageProps> = ({ onNavigate
                     <Icon name="zap" size={14} />
                     {t('create.tabAdvanced')}
                   </button>
+                  <LensSelection value={activeTab} />
                 </div>
               </div>
 

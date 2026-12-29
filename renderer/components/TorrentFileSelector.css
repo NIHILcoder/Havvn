@@ -39,9 +39,11 @@
 
 .tfs-category-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
   align-items: stretch;
 }
+.tfs-destination-field { display: grid; gap: 4px; min-width: 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.tfs-destination-field .custom-select-container { min-width: 0; }
 
 .tfs-destination-path {
   display: flex;
@@ -83,6 +85,20 @@
 .file-selector-stats .stat strong {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-bold);
+}
+
+.tfs-size-track {
+  flex: 1 1 100px;
+  height: 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-text-secondary) 18%, transparent);
+  overflow: hidden;
+}
+.tfs-size-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent-primary);
 }
 
 /* Controls */
@@ -210,7 +226,13 @@
   max-height: 50vh;
 }
 
-.tfs-body > .file-list { padding-inline: var(--tfs-inset); }
+/* Shrink the viewport before scrolling the whole dialog. Otherwise End can
+   focus a virtual row behind the footer on a short window. */
+.tfs-body > .file-list.vfl {
+  padding-inline: var(--tfs-inset);
+  flex-shrink: 1;
+  min-height: min(152px, 24vh);
+}
 
 .file-list::-webkit-scrollbar {
   width: 10px;

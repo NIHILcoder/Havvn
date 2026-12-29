@@ -20,7 +20,7 @@
 .create-torrent-page .page-title-section { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
 .create-torrent-page .page-title-wrapper { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .create-torrent-page .page-title { margin: 0; font-family: var(--font-display); font-size: 24px; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
-.create-torrent-page .page-subtitle { margin: 0; font: 12px/1.6 var(--font-family); letter-spacing: 0; white-space: normal; color: var(--color-text-tertiary); }
+.create-torrent-page .page-subtitle { margin: 0; font: 12px/1.6 var(--font-family); letter-spacing: 0; white-space: normal; color: var(--color-text-secondary); }
 .create-torrent-page .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .create-torrent-page .back-button {
   display: inline-flex; align-items: center; justify-content: center;
