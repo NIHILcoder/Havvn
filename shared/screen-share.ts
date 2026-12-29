@@ -41,9 +41,18 @@ export function effectiveScreenBitrate(settings: ScreenShareSettings, roomLimitK
 
 /** Capture ceilings preserve the source aspect ratio and do not require upscaling. */
 export function screenCaptureVideo(sourceId: string, settings: ScreenShareSettings) {
+  const { width, height, frameRate } = screenCaptureLimits(settings);
   return { mandatory: {
     chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId,
-    maxWidth: Math.round(settings.height * 16 / 18) * 2,
-    maxHeight: settings.height, maxFrameRate: settings.fps,
+    maxWidth: width, maxHeight: height, maxFrameRate: frameRate,
   } };
+}
+
+function screenCaptureLimits({ height, fps }: ScreenShareSettings) {
+  return { width: Math.round(height * 16 / 18) * 2, height, frameRate: fps };
+}
+
+export function screenTrackConstraints(settings: ScreenShareSettings) {
+  const { width, height, frameRate } = screenCaptureLimits(settings);
+  return { width: { max: width }, height: { max: height }, frameRate: { max: frameRate } };
 }

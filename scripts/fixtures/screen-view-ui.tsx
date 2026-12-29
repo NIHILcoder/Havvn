@@ -4,7 +4,11 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ScreenView } from '../../renderer/components/ScreenShare';
 import { I18nProvider } from '../../renderer/utils/i18nContext';
+import { installAppearanceMotion, paintAppearance } from '../../renderer/utils/appearance';
+import { APPEARANCE_PRESETS } from '../../shared/appearance';
+import aero from '../../themes/nihil-aero-midnight.havvn-theme.json';
 import '../../renderer/index.css';
+import '../../renderer/pages/rooms/RoomWatch.css';
 localStorage.setItem('language', 'ru');
 document.documentElement.dataset.theme = 'dark';
 const extra = document.createElement('style');
@@ -13,19 +17,21 @@ document.head.append(extra);
 const canvas = document.createElement('canvas'); canvas.width = 960; canvas.height = 540;
 const ctx = canvas.getContext('2d')!;
 let frame = 0;
+let bright = false;
 setInterval(() => {
-  frame++; ctx.fillStyle = '#101217'; ctx.fillRect(0, 0, 960, 540);
+  frame++; ctx.fillStyle = bright ? '#f5f2e8' : '#101217'; ctx.fillRect(0, 0, 960, 540);
   ctx.fillStyle = '#ff681e'; ctx.fillRect(36, 36, 8, 468);
-  ctx.fillStyle = '#eeeeef'; ctx.font = 'bold 32px sans-serif'; ctx.fillText('HAVVN · SCREEN SHARE', 72, 106);
-  ctx.font = '20px sans-serif'; ctx.fillStyle = '#a4a9b3'; ctx.fillText('Live synthetic video — no screen or microphone access', 72, 148);
+  ctx.fillStyle = bright ? '#252a36' : '#eeeeef'; ctx.font = 'bold 32px sans-serif'; ctx.fillText('HAVVN · SCREEN SHARE', 72, 106);
+  ctx.font = '20px sans-serif'; ctx.fillStyle = bright ? '#48536a' : '#a4a9b3'; ctx.fillText('Live synthetic video — no screen or microphone access', 72, 148);
   for (let i = 0; i < 4; i++) { ctx.fillStyle = ['#ff681e', '#9ca36b', '#4d83b8', '#786bb4'][i]; ctx.fillRect(72 + i * 205, 215, 180, 155); }
-  ctx.fillStyle = '#eeeeef'; ctx.fillText(`Frame ${frame}`, 72, 450);
+  ctx.fillStyle = bright ? '#252a36' : '#eeeeef'; ctx.fillText(`Frame ${frame}`, 72, 450);
   ctx.fillStyle = '#ff681e'; ctx.fillRect(72, 482, frame % 790, 4);
 }, 50);
 const stream = canvas.captureStream(20), listeners = new Set<(value: any) => void>();
 const peers = new Map<string, { pc: RTCPeerConnection; ice: RTCIceCandidateInit[] }>();
 const fixture: any = { starts: 0, stops: 0, closed: 0, detached: false, settings: { height: 1080, fps: 30, bitrateKbps: 0 },
   playback: [], configured: [], failConfigure: false, holdConfigure: false, child: null, originalVideo: null };
+fixture.sharePeer = () => peers.get('self')?.pc;
 Object.assign(window, { fixture });
 const nativeOpen = window.open.bind(window);
 window.open = (...args) => { fixture.child = nativeOpen(...args); return fixture.child; };
@@ -66,9 +72,15 @@ const root = createRoot(document.querySelector('#root')!);
 function Harness({ self }: { self: boolean }) {
   const [detached, setDetached] = useState(false);
   return <><div id="fixture-home" hidden={detached}>
-    <ScreenView roomId="room" memberId={self ? 'self' : 'remote'} title={self ? 'Вы' : 'Участник'} isSelf={self}
+    <ScreenView roomId="room" memberId={self ? 'self' : 'remote'} title={self ? 'Моя демонстрация' : 'Александра Ковалёва — тестовая демонстрация'} isSelf={self}
       settings={fixture.settings} onClose={() => { fixture.closed++; root.render(null); }}
       onDetachedChange={value => { fixture.detached = value; setDetached(value); }} />
   </div>{detached && <p id="files-ready">Общие файлы доступны, пока демонстрация открыта отдельно.</p>}</>;
 }
 fixture.mount = (self = true) => flushSync(() => root.render(<I18nProvider><Harness self={self} /></I18nProvider>));
+fixture.lens = (quality: 'full' | 'light') => {
+  for (const [key, value] of Object.entries(aero.dark)) document.documentElement.style.setProperty(key, value);
+  paintAppearance({ ...APPEARANCE_PRESETS.lens, quality, background: 'aurora', motion: true });
+  fixture.stopAppearanceMotion ??= installAppearanceMotion(document);
+};
+fixture.setBright = (value: boolean) => { bright = value; };

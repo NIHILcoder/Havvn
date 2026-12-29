@@ -71,7 +71,7 @@ if (!process.versions.electron) {
       function mountPicker(key){dom.flushSync(()=>tree.render(React.createElement(screen.ScreenSourcePicker,{key,onClose:()=>{},onPick:(id,audio)=>calls.push({kind:'pick',id,audio})})));}
       function WebHarness(){var pair=React.useState({...info});settingsCtx={settings:{},webRemote:pair[0],setWebRemote:pair[1],shareUseTurn:false,turnUrl:'',turnUser:'',turnCred:'',customTrackers:'',netEnabled:false,netProfiles:[],netDraft:null,setMessage:message=>notices.push(message),setNetDraft:()=>{}};return React.createElement(Sharing);}
       function mountWeb(key){dom.flushSync(()=>tree.render(React.createElement(WebHarness,{key})));}
-      function click(label){var node=[...document.querySelectorAll('button')].find(n=>n.textContent.trim()===label);if(!node)throw Error('Missing '+label);dom.flushSync(()=>node.click());}
+      function click(label){var node=[...document.querySelectorAll('button')].find(n=>n.textContent.trim()===label||n.getAttribute('aria-label')===label);if(!node)throw Error('Missing '+label);dom.flushSync(()=>node.click());}
       function emit(kind,data,memberId){signalListeners.forEach(fn=>fn({roomId:'room',memberId,kind,data}));}
       mountView('first');mountView('second');watchJobs[0].reject(Error('Old screen start failed'));void 0;
     `);
