@@ -605,6 +605,11 @@ const api: IpcApi = {
     ipcRenderer.on('app:openTorrent', handler);
     return () => { ipcRenderer.removeListener('app:openTorrent', handler); };
   },
+  onOpenRoomPublication: (callback) => {
+    const handler = (_event: IpcRendererEvent, filename: string) => callback(filename);
+    ipcRenderer.on('app:openRoomPublication', handler);
+    return () => { ipcRenderer.removeListener('app:openRoomPublication', handler); };
+  },
 
   // A havvn://join/<invite> deep link — the renderer opens the Join dialog
   // PREFILLED with the invite (never auto-joins; the user confirms).
@@ -924,8 +929,26 @@ const api: IpcApi = {
       ipcRenderer.invoke('audioTracks:list', id, fileIndex),
   },
 
+  publicShares: {
+    getRegistry: () => ipcRenderer.invoke('publicShares:getRegistry'),
+    setRegistry: address => ipcRenderer.invoke('publicShares:setRegistry', address),
+    checkRegistry: address => ipcRenderer.invoke('publicShares:checkRegistry', address),
+    savePilotKit: () => ipcRenderer.invoke('publicShares:savePilotKit'),
+    capabilities: () => ipcRenderer.invoke('publicShares:capabilities'),
+    refresh: id => ipcRenderer.invoke('publicShares:refresh', id),
+    download: id => ipcRenderer.invoke('publicShares:download', id),
+    publish: () => ipcRenderer.invoke('publicShares:publish'),
+    export: id => ipcRenderer.invoke('publicShares:export', id),
+  },
+
   // Friend swarms / private rooms (Phase 3)
   rooms: {
+    publications: {
+      list: roomId => ipcRenderer.invoke('rooms:publicationsList', roomId),
+      open: filename => ipcRenderer.invoke('rooms:publicationsOpen', filename),
+      publish: roomId => ipcRenderer.invoke('rooms:publicationsPublish', roomId),
+      save: (roomId, id, kind) => ipcRenderer.invoke('rooms:publicationsSave', roomId, id, kind),
+    },
     documents: {
       requestAccess: (roomId, id, expected) => ipcRenderer.invoke('rooms:docsRequestAccess', roomId, id, expected),
       dismissAccess: (roomId, id, requestId) => ipcRenderer.invoke('rooms:docsDismissAccess', roomId, id, requestId),
@@ -992,6 +1015,7 @@ const api: IpcApi = {
       action: (roomId, rootId, action, enabled) => ipcRenderer.invoke('rooms:syncAction', roomId, rootId, action, enabled),
     },
     getProfile: (): Promise<RoomProfile> => ipcRenderer.invoke('rooms:getProfile'),
+    rollSpiralAvatars: (): Promise<import('../shared/spiral-roll').SpiralRollResult> => ipcRenderer.invoke('rooms:rollSpiralAvatars'),
     setProfile: (updates: Partial<Pick<RoomProfile, 'name' | 'avatarSeed' | 'color' | 'status' | 'avatarImg'>>): Promise<RoomProfile> =>
       ipcRenderer.invoke('rooms:setProfile', updates),
     create: (name: string, e2e?: boolean, autoFetch?: boolean): Promise<RoomState> => ipcRenderer.invoke('rooms:create', name, e2e, autoFetch),
@@ -1071,6 +1095,7 @@ const api: IpcApi = {
     },
     screen: {
       sources: (): Promise<ScreenSourceInfo[]> => ipcRenderer.invoke('rooms:screenSources'),
+      previewSource: (id: string): Promise<string | null> => ipcRenderer.invoke('rooms:screenSourcePreview', id),
       shareStart: (roomId: string, sourceId: string, withAudio?: boolean, settings?: import('../shared/screen-share').ScreenShareSettings): Promise<{ ok: boolean }> => ipcRenderer.invoke('rooms:screenShareStart', roomId, sourceId, withAudio, settings),
       shareStop: (roomId: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('rooms:screenShareStop', roomId),
       configure: (roomId: string, settings: import('../shared/screen-share').ScreenShareSettings): Promise<{ ok: boolean }> => ipcRenderer.invoke('rooms:screenConfigure', roomId, settings),

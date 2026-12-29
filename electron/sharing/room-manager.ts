@@ -42,6 +42,7 @@ import { readRoomResources, validateRoomResources, type RoomResourcePolicy, type
 import { validateScreenShareSettings, type ScreenShareSettings } from '../../shared/screen-share';
 import { buildRoomDiagnosticReport, type RoomConnectionDiagnostics, type RoomDiagnosticReport } from '../../shared/room-diagnostics';
 import type { RoomNetworkProbe } from '../../shared/room-connection-help';
+import { rollSpiralAvatars } from '../services/spiral-roll';
 import { probeRoomEndpoint } from './room-network-probe';
 import { parseTrackers } from '../../shared/trackers';
 import { normalizeRoomRate } from '../../shared/room-chat-delivery';
@@ -65,6 +66,7 @@ import {
 import type { LanRoomPrefs } from '../../shared/lan-prefs';
 import { LAN_START_TIMEOUT_MS } from '../../shared/lan-startup';
 import { installRoomEnginePolicy, ROOM_ENGINE_PARTITION } from './room-engine-policy';
+import { listScreenSources } from './screen-sources';
 import { assertCompatibleOwnerPin } from '../../shared/room-owner-pin';
 import { assertAppUiSender } from '../utils/app-ui-security';
 
@@ -1197,6 +1199,11 @@ export class RoomManager {
   // ── Public API ─────────────────────────────────────────────────────────────
   getProfile(): RoomProfile { return db.getRoomProfile(); }
 
+  rollSpiralAvatars() {
+    this.assertNotSuspended();
+    return rollSpiralAvatars(db.getRoomIdentity(), db.getRoomProfile().memberId);
+  }
+
   setProfile(updates: Partial<Pick<RoomProfile, 'name' | 'avatarSeed' | 'color' | 'status' | 'avatarImg'>>): RoomProfile {
     const profile = db.updateRoomProfile(updates);
     // Push the change into the live engine so active rooms re-broadcast the new
@@ -1400,6 +1407,19 @@ export class RoomManager {
         notifyMode: roomNotifyMode(r),
         notificationRule: r.notificationRule,
       };
+    }));
+  }
+
+  publicationRooms(): Array<{ roomId: string; code: string }> {
+    if (this.destroyed) return [];
+    const self = db.getRoomProfile().memberId;
+    return db.withRoomRead(() => db.getPersistedRooms().flatMap(({ roomId }) => {
+      const record = this.roomRecord(roomId);
+      const state = this.cache.get(roomId);
+      const code = state?.code ?? record?.code;
+      if (!record || !code || record.e2e || state?.e2e || state?.kicked || this.leaving.has(roomId)
+          || record.bans?.includes(self)) return [];
+      return [{ roomId, code }];
     }));
   }
 
@@ -1872,12 +1892,7 @@ export class RoomManager {
   voiceSpeakerTestStop(): Promise<{ ok: boolean }> { this.speakerTestIntent++; this.speakerTestAllowedUntil = 0; return this.callIfRunning('voiceSpeakerTestStop'); }
 
   // ── Screenshare ───────────────────────────────────────────────────────────
-  /** Shareable screens/windows with picker thumbnails (data URLs). */
-  async screenSources(): Promise<ScreenSourceInfo[]> {
-    const { desktopCapturer } = await import('electron');
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
-    return sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL(), display: s.id.startsWith('screen:'), systemAudioSupported: process.platform === 'win32' }));
-  }
+  screenSources(): Promise<ScreenSourceInfo[]> { return listScreenSources(); }
 
   async screenShareStart(roomId: string, sourceId: string, withAudio = false, requested?: ScreenShareSettings): Promise<{ ok: boolean }> {
     const settings = validateScreenShareSettings(requested);

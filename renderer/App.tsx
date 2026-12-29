@@ -55,6 +55,10 @@ import { useWorkingProfiles } from './utils/working-profiles';
 import { STORAGE_OPEN_PAGE } from '../shared/storage-overview';
 import { useDocumentVisible } from './utils/visible-work';
 import { pageLeave } from './state/page-leave';
+import type { RoomPublicationOpenRequest } from '../shared/room-publications';
+import { PUBLIC_SHARE_REGISTRY_CHANGED, type PublicShare } from '../shared/public-shares';
+import type { AddDownloadsDraft } from './components/AddDownloadsModal';
+import { useRoomPublicationOpen } from './utils/useRoomPublicationOpen';
 
 
 /** Dismissible warning strip above the page content (VPN / bind / disk guards). */
@@ -86,6 +90,7 @@ const AppContent: React.FC = () => {
   useEffect(bootResourceEffects, []);
   useEffect(() => receiveExternalWatch(window.api.externalPlayer), []);
   const { t } = useTranslation();
+  const toast = useHostToast();
   const { confirm } = useConfirm();
   // The theme editor is a top-level dock (not a Settings modal) so it stays open
   // beside every page — click Rooms/Downloads and watch them recolor live.
@@ -128,6 +133,14 @@ const AppContent: React.FC = () => {
   const [onlinePeople, setOnlinePeople] = useState<OnlinePerson[]>([]);
   // A room the user asked to open (rail click / status-bar Join) — consumed by RoomsPage
   const [roomFocusId, setRoomFocusId] = useState<string | null>(null);
+  const [publicationRequest, setPublicationRequest] = useState<RoomPublicationOpenRequest | null>(null);
+  const [publicShare, setPublicShare] = useState<PublicShare | null>(null);
+  useEffect(() => {
+    const clearShare = () => setPublicShare(null);
+    window.addEventListener(PUBLIC_SHARE_REGISTRY_CHANGED, clearShare);
+    return () => window.removeEventListener(PUBLIC_SHARE_REGISTRY_CHANGED, clearShare);
+  }, []);
+  const addDownloadsDraft = useRef<AddDownloadsDraft | null>(null);
   // The room currently open on the rooms page — highlights the rail entry
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   // Last full RoomState per room (pushed via onRoomUpdate) — member-level truth
@@ -136,6 +149,19 @@ const AppContent: React.FC = () => {
   const [firstStepsView, setFirstStepsView] = useState<FirstStepsView>('hidden');
   const startupIntent = useRef(false);
   const onboardingChecked = useRef(false);
+
+  const publicationOpen = useRoomPublicationOpen(useCallback((request: RoomPublicationOpenRequest) => {
+    startupIntent.current = true;
+    setFirstStepsView(view => view === 'hidden' ? view : 'collapsed');
+    setRoomFocusId(request.roomId);
+    setPublicationRequest(request);
+    setCurrentPageNow('rooms');
+  }, []), useCallback((share: PublicShare) => {
+    startupIntent.current = true;
+    setFirstStepsView(view => view === 'hidden' ? view : 'collapsed');
+    setPublicShare(share);
+    setCurrentPageNow('downloads');
+  }, []));
 
   // Apply theme on mount
   useEffect(() => {
@@ -403,10 +429,9 @@ const AppContent: React.FC = () => {
   }, []);
   useEffect(() => window.api.onRoomOpen((roomId) => { if (roomId) openRoom(roomId); }), []);
 
-  const toast = useHostToast();
   const eventSummary = useAppEventSummary();
   const [commandHost, setCommandHost] = useState<Window | null>(null);
-  const [downloadTarget, setDownloadTarget] = useState<{ id: string; requestId: number } | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<{ id: string; requestId: number; reveal?: boolean } | null>(null);
   const [settingTarget, setSettingTarget] = useState<{ entry: Extract<NavigationTarget, { kind: 'setting' }>['entry']; requestId: number } | null>(null);
   const [addTorrentRequest, setAddTorrentRequest] = useState(0);
   const [streamRequest, setStreamRequest] = useState<{ id: string; requestId: number } | null>(null);
@@ -434,7 +459,7 @@ const AppContent: React.FC = () => {
     }
     else if (target.kind === 'download') {
       try { downloadViews.select(null); } catch { /* Opening an object must not depend on writable preferences. */ }
-      setFilterMode('all'); setDownloadTarget({ id: target.id, requestId }); setCurrentPageNow('downloads');
+      setFilterMode('all'); setDownloadTarget({ id: target.id, requestId, reveal: target.reveal }); setCurrentPageNow('downloads');
     } else if (target.kind === 'setting') {
       setSettingTarget({ entry: target.entry, requestId }); setCurrentPageNow('settings');
     } else if (target.kind === 'room') { setRoomFocusId(target.id); setCurrentPageNow('rooms'); }
@@ -466,6 +491,16 @@ const AppContent: React.FC = () => {
     void pageLeave.run(open);
   };
 
+  const showAddedDownload = (id: string) => setNavigationTarget({ kind: 'download', id, reveal: true });
+  const renderDownloads = () => (
+    <DownloadsPage seedingLibrary={seedingLibrary} libraryOpen={libraryOpen} setLibraryOpen={setLibraryOpen}
+      publicShare={publicShare} onPublicShare={setPublicShare} onOpenHavvn={publicationOpen.open}
+      addDraft={addDownloadsDraft} onOpenEvents={() => setNavigationTarget({ kind: 'page', page: 'events' })}
+      onOpenSetting={entry => setNavigationTarget({ kind: 'setting', entry })} streamRequest={streamRequest}
+      onStreamHandled={() => setStreamRequest(null)} focusRequest={downloadTarget} onFocusHandled={() => setDownloadTarget(null)}
+      onShowAddedDownload={showAddedDownload} addTorrentRequest={addTorrentRequest} onAddTorrentHandled={() => setAddTorrentRequest(0)}
+      filterMode={filterMode} onFilterChange={setFilterMode} openTorrentUri={openTorrentUri} onOpenHandled={() => setOpenTorrentUri(null)} />
+  );
   const renderPage = () => {
     switch (currentPage) {
       case 'events':
@@ -479,7 +514,7 @@ const AppContent: React.FC = () => {
       case 'settings':
         return <SettingsPage getNavigationCommands={getNavigationCommands} focusRequest={settingTarget} onFocusHandled={() => setSettingTarget(null)} />;
       case 'search':
-        return <SearchPage />;
+        return <SearchPage onShowDownload={showAddedDownload} />;
       case 'rss':
         return <RSSPage />;
       case 'rooms':
@@ -491,6 +526,8 @@ const AppContent: React.FC = () => {
             onRoomSelected={setActiveRoomId}
             pendingJoinInvite={pendingJoinInvite}
             onJoinInviteHandled={() => setPendingJoinInvite(null)}
+            publicationRequest={publicationRequest}
+            onPublicationHandled={requestId => setPublicationRequest(current => current?.requestId === requestId ? null : current)}
           />
         );
       case 'swarm':
@@ -499,17 +536,6 @@ const AppContent: React.FC = () => {
         return renderDownloads();
     }
   };
-
-  const renderDownloads = () => (
-    <DownloadsPage seedingLibrary={seedingLibrary} libraryOpen={libraryOpen} setLibraryOpen={setLibraryOpen}
-      onOpenEvents={() => setNavigationTarget({ kind: 'page', page: 'events' })}
-      onOpenSetting={entry => setNavigationTarget({ kind: 'setting', entry })}
-      streamRequest={streamRequest} onStreamHandled={() => setStreamRequest(null)}
-      focusRequest={downloadTarget} onFocusHandled={() => setDownloadTarget(null)}
-      addTorrentRequest={addTorrentRequest} onAddTorrentHandled={() => setAddTorrentRequest(0)}
-      filterMode={filterMode} onFilterChange={setFilterMode} openTorrentUri={openTorrentUri}
-      onOpenHandled={() => setOpenTorrentUri(null)} />
-  );
 
   const firstStepsControl = firstStepsView !== 'hidden' && <FirstStepsGuide view={firstStepsView}
     onView={setFirstStepsView} rooms={roomSummaries} navigate={setNavigationTarget} floating={!panels.statusBar} />;
@@ -522,7 +548,7 @@ const AppContent: React.FC = () => {
           its frame name as the id (utils/hostToast.tsx). */}
       <HostToaster />
       <DownloadUndoNotice />
-      <div className="app-shell">
+      <div className="app-shell" {...publicationOpen.dropHandlers}>
         <TitleBar onOpenCommands={() => setCommandHost(window)} onOpenEvents={() => setCurrentPage('events')} activeProblems={eventSummary.active} />
         <div className="app-container">
         {panels.sidebar && <DownloadSidebar

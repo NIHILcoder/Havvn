@@ -4,9 +4,12 @@
   "description": "A modern, privacy-focused BitTorrent client",
   "main": "dist/electron/electron/main.js",
   "scripts": {
-    "dev": "concurrently --kill-others \"npm run dev:electron\" \"npm run dev:renderer\"",
+    "dev": "node scripts/dev.cjs",
     "dev:electron": "npm run build:electron && npm run build:guest && node scripts/dev-electron.cjs",
     "dev:renderer": "node scripts/dev-renderer.cjs",
+    "dev:spiral": "webpack --config scripts/spiral-preview/webpack.cjs",
+    "spiral:serve": "node scripts/spiral-authority.cjs",
+    "test:spiral-authority": "npm run build:electron && node --test scripts/check-spiral-authority.cjs",
     "build": "npm run build:electron && npm run build:renderer && npm run build:guest",
     "build:electron": "tsc -p tsconfig.electron.json && node scripts/copy-room-engine.cjs",
     "build:renderer": "webpack --config webpack.renderer.config.js --mode production",
@@ -274,6 +277,13 @@
           "description": "Open with Havvn",
           "role": "Editor",
           "icon": "build/icon2.ico"
+        },
+        {
+          "ext": "hvsh",
+          "name": "Havvn Share",
+          "description": "Havvn room publication",
+          "role": "Viewer",
+          "icon": "hvsh-document.icns"
         }
       ],
       "protocols": [
@@ -378,6 +388,10 @@
         {
           "from": "build/icon2.ico",
           "to": "icon2.ico"
+        },
+        {
+          "from": "build/hvsh-document.ico",
+          "to": "hvsh-document.ico"
         }
       ],
       "extraResources": [

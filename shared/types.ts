@@ -419,7 +419,6 @@ export interface RoomVoiceParticipant {
 export interface ScreenSourceInfo {
   id: string;
   name: string;
-  thumbnail: string; // data URL
   display: boolean;  // true = a whole screen, false = a single window
   systemAudioSupported?: boolean; // current engine capture supports loopback on Windows
 }
@@ -1465,6 +1464,8 @@ export interface IpcApi {
 
   // App events
   onOpenTorrent: (callback: (torrentUri: string) => void) => () => void;
+  onOpenRoomPublication: (callback: (filename: string) => void) => () => void;
+  publicShares: import('./public-shares').PublicSharesApi;
   onJoinInvite: (callback: (invite: string) => void) => () => void;
   // Renderer announces its IPC listeners are attached (flushes buffered OS opens)
   notifyReady: () => void;
@@ -1633,6 +1634,7 @@ export interface IpcApi {
   // Friend swarms / private rooms (Phase 3)
   rooms: {
     documents: import('./room-documents').DocumentsApi;
+    publications: import('./room-publications').RoomPublicationsApi;
     fileSync: {
       checkpointPreview(roomId: string, rootId: string): Promise<import('./room-file-sync-ui').SyncCheckpointPreview>;
       checkpointConfirm(roomId: string, previewId: string): Promise<void>;
@@ -1681,6 +1683,7 @@ export interface IpcApi {
       action(roomId: string, rootId: string, action: import('./room-file-sync-ui').SyncLocalAction, enabled?: boolean): Promise<import('./room-file-sync-ui').SyncRoomView>;
     };
     getProfile: () => Promise<RoomProfile>;
+    rollSpiralAvatars: () => Promise<import('./spiral-roll').SpiralRollResult>;
     setProfile: (updates: Partial<Pick<RoomProfile, 'name' | 'avatarSeed' | 'color' | 'status' | 'avatarImg'>>) => Promise<RoomProfile>;
     create: (name: string, e2e?: boolean, autoFetch?: boolean) => Promise<RoomState>;
     join: (code: string, autoFetch?: boolean) => Promise<RoomState>;
@@ -1775,6 +1778,7 @@ export interface IpcApi {
     // onRoomScreenSignal for the renderer side of its signaling).
     screen: {
       sources: () => Promise<ScreenSourceInfo[]>;
+      previewSource: (id: string) => Promise<string | null>;
       shareStart: (roomId: string, sourceId: string, withAudio?: boolean, settings?: import('./screen-share').ScreenShareSettings) => Promise<{ ok: boolean }>;
       shareStop: (roomId: string) => Promise<{ ok: boolean }>;
       configure: (roomId: string, settings: import('./screen-share').ScreenShareSettings) => Promise<{ ok: boolean }>;

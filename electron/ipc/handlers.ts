@@ -40,10 +40,12 @@ import { customTurnToIce } from '../sharing/ice-servers';
 import { getRoomManager } from '../sharing/room-manager';
 import { collectRoomSharePaths } from '../sharing/room-share-paths';
 import { ROOM_FILE_LIMIT } from '../../shared/room-manifest-sync';
+import { previewScreenSource } from '../sharing/screen-sources';
 import { registerRoomFileSyncIpc } from './room-file-sync';
 import { registerStorageOverviewIpc } from './storage-overview';
 import { decryptSecretStrict, encryptSecret } from '../db/secrets';
 import { registerRoomDocumentsIpc } from './room-documents';
+import { registerRoomPublicationsIpc } from './room-publications';
 import { registerSettingsTransferIpc, notifyCategoriesChanged } from './settings-transfer';
 import { registerAppEventsIpc } from './app-events';
 import { registerAutomationIpc } from './automation-rules';
@@ -63,6 +65,8 @@ import { getWatchFolderService } from '../torrent/watch-folder';
 import { t } from '../i18n';
 import { setAutoLaunch } from '../utils/auto-launch';
 import { sanitizeProfileColor, sanitizeProfileStatus, sanitizeProfileImg } from '../../shared/profile';
+import { isSpiralProfileSeed } from '../../shared/spiral-roll';
+import { verifySpiralProfileSeed } from '../services/spiral-roll';
 
 // Security: Import validation and rate limiting utilities
 import {
@@ -802,8 +806,12 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   registerStorageOverviewIpc(mainWindow, { userData: app.getPath('userData'), sessionData: app.getPath('sessionData'),
     downloads: db.getAllDownloads, rooms: db.getStorageRoomRecords, manifest: db.getRoomManifest, decrypt: decryptSecretStrict });
   registerRoomDocumentsIpc(mainWindow, roomManager);
+  registerRoomPublicationsIpc(mainWindow, roomManager);
   ipcMain.handle('rooms:getProfile', wrapHandler('rooms:getProfile',
     async () => roomManager.getProfile()
+  ));
+  ipcMain.handle('rooms:rollSpiralAvatars', wrapHandler('rooms:rollSpiralAvatars',
+    async () => roomManager.rollSpiralAvatars()
   ));
 
   ipcMain.handle('rooms:setProfile', wrapHandler('rooms:setProfile',
@@ -813,7 +821,14 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       const u = updates || {};
       const clean: { name?: string; avatarSeed?: string; color?: string; status?: string; avatarImg?: string } = {};
       if (typeof u.name === 'string') clean.name = u.name;
-      if (typeof u.avatarSeed === 'string') clean.avatarSeed = u.avatarSeed;
+      if (typeof u.avatarSeed === 'string') {
+        const current = roomManager.getProfile();
+        if (u.avatarSeed !== current.avatarSeed && isSpiralProfileSeed(u.avatarSeed) &&
+          !verifySpiralProfileSeed(u.avatarSeed, current.memberId)) {
+          throw new Error('SPIRAL avatar requires a verified roll for this profile');
+        }
+        clean.avatarSeed = u.avatarSeed;
+      }
       if (u.color !== undefined) {
         const c = sanitizeProfileColor(u.color);
         if (c !== null) clean.color = c;
@@ -1180,6 +1195,9 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   // ── Screenshare ───────────────────────────────────────────────────────────
   ipcMain.handle('rooms:screenSources', wrapHandler('rooms:screenSources',
     async () => roomManager.screenSources()
+  ));
+  ipcMain.handle('rooms:screenSourcePreview', wrapHandler('rooms:screenSourcePreview',
+    async (_event, id: unknown) => previewScreenSource(id)
   ));
   ipcMain.handle('rooms:screenShareStart', wrapHandler('rooms:screenShareStart',
     async (_event, roomId: string, sourceId: string, withAudio?: boolean, settings?: import('../../shared/screen-share').ScreenShareSettings) => roomManager.screenShareStart(roomId, String(sourceId || ''), !!withAudio, settings)
