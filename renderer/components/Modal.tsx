@@ -23,6 +23,7 @@
 
 import React, { useEffect, useRef, useId } from 'react';
 import Icon, { IconName } from './Icon';
+import { GlassRefraction } from './GlassRefraction';
 import { useTranslation } from '../utils/i18nContext';
 import { useHostWindow } from '../utils/hostWindow';
 import './Modal.css';
@@ -187,6 +188,8 @@ export interface ModalProps {
   hideClose?: boolean;
   /** Lock dismissal (Escape + backdrop) while an async action runs. */
   busy?: boolean;
+  /** Opt out of backdrop filtering for dialogs that use a static glass surface. */
+  refract?: boolean;
   /** Backdrop click closes (default true; ignored while busy). */
   closeOnBackdrop?: boolean;
   /** Extra class on the card (e.g. a bespoke width). */
@@ -209,7 +212,7 @@ export interface ModalProps {
 
 export const Modal: React.FC<ModalProps> = ({
   onClose, title, icon, size = 'md', footer, hideClose = false, busy = false,
-  closeOnBackdrop = true, className = '', backdropClassName = '', bodyClassName = '', ariaLabel, children,
+  refract = true, closeOnBackdrop = true, className = '', backdropClassName = '', bodyClassName = '', ariaLabel, children,
 }) => {
   const { t } = useTranslation();
   const token = useRef({});
@@ -220,9 +223,10 @@ export const Modal: React.FC<ModalProps> = ({
   const onBackdrop = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget && closeOnBackdrop && !busy) onClose();
   };
+  const surfaceStyle = refract ? undefined : { backdropFilter: 'none' };
 
   return (
-    <div className={`um-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`} onClick={onBackdrop}>
+    <div className={`um-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`} onClick={onBackdrop} style={surfaceStyle}>
       <div
         ref={ref}
         className={`um-card um-${size} ${className}`}
@@ -233,7 +237,9 @@ export const Modal: React.FC<ModalProps> = ({
         aria-labelledby={title && typeof title !== 'string' && !ariaLabel ? titleId : undefined}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
+        style={surfaceStyle}
       >
+        {refract && <GlassRefraction strength={.88} />}
         {(title || !hideClose) && (
           <div className="um-head">
             <h3 id={titleId} className="um-title">{icon && <Icon name={icon} size={16} />}{title}</h3>

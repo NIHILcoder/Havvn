@@ -133,21 +133,26 @@
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   html[data-material="lens"][data-glass-scopes~="panels"] {
     & .toggle-switch {
-      --track: color-mix(in srgb, var(--color-text-primary) 22%, transparent);
+      --track: color-mix(in srgb, var(--ap-control-tone) 27%, transparent);
+      --thumb-contrast: var(--color-text-primary);
+      --thumb-tone: color-mix(in oklab, var(--ap-control-tone) 54%, var(--thumb-contrast));
+      --thumb-glint: color-mix(in oklab, var(--thumb-tone) 70%, var(--ap-control-glint));
       border-radius: 99px;
-      border: 1px solid color-mix(in srgb, var(--color-text-primary) 24%, transparent);
-      background: radial-gradient(ellipse 75% 65% at 50% 108%, #ffffff75, transparent),
-        linear-gradient(158deg, #ffffff35, transparent 46%, #00000024), var(--track);
-      box-shadow: inset 0 2px 4px rgb(0 0 0 / 32%), inset 0 -1px 1px rgb(255 255 255 / 30%);
+      border: 1px solid color-mix(in srgb, var(--ap-control-glint) 36%, transparent);
+      background: radial-gradient(ellipse 75% 65% at 50% 108%, color-mix(in srgb, var(--ap-control-glint) 27%, transparent), transparent),
+        linear-gradient(158deg, color-mix(in srgb, var(--ap-control-glint) 14%, transparent), transparent 46%, #00000024), var(--track);
+      box-shadow: inset 0 2px 4px color-mix(in srgb, var(--color-bg-primary) 33%, transparent),
+        inset 0 -1px 1px color-mix(in srgb, var(--ap-control-glint) 24%, transparent);
     }
 
     & .toggle-switch.active {
       --track: color-mix(in srgb, var(--color-accent-primary) 88%, transparent);
-      border-color: color-mix(in srgb, var(--track) 80%, white);
+      --thumb-contrast: var(--color-text-on-accent);
+      border-color: color-mix(in srgb, var(--track) 80%, var(--ap-control-glint));
     }
 
     & .toggle-switch:enabled:hover {
-      border-color: color-mix(in srgb, var(--color-text-primary) 60%, var(--track));
+      border-color: color-mix(in srgb, var(--ap-control-glint) 62%, var(--track));
     }
 
     & .toggle-switch:focus-visible {
@@ -158,7 +163,8 @@
     & .toggle-slider {
       border-radius: 99px;
       transform: translate(var(--x), -50%) scale(1.14, 1.06);
-      background: radial-gradient(ellipse at 38% 18%, white, rgb(255 255 255 / 85%) 58%, rgb(213 224 238 / 90%));
+      background: radial-gradient(ellipse at 38% 18%, var(--thumb-glint),
+        color-mix(in srgb, var(--thumb-tone) 86%, transparent) 65%, var(--thumb-tone));
       box-shadow: 0 1px 3px #0005, 0 3px 7px #0002;
     }
 
@@ -167,13 +173,18 @@
     }
 
     &[data-glass-quality="full"] .toggle-slider[data-lens-tone] {
-      --ap-fixed-glass-color: #f7fbff;
-      --ap-tone-density: 60%;
+      --ap-fixed-glass-color: var(--thumb-tone);
+      --ap-tone-density: 67%;
       --ap-optical-blur: 0px;
-      --ap-tone-sheen: radial-gradient(ellipse 72% 54% at 38% 8%, white, #ffffff14 83%, transparent),
-        radial-gradient(ellipse 72% 45% at 62% 100%, #ffffffca, transparent);
+      --ap-edge-color: var(--thumb-glint);
+      --ap-edge-haze: color-mix(in srgb, var(--thumb-glint) 25%, transparent);
+      --ap-panel-glint: .42;
+      --ap-tone-sheen: radial-gradient(ellipse 72% 54% at 38% 8%, color-mix(in srgb, var(--thumb-glint) 66%, transparent), transparent 83%),
+        radial-gradient(ellipse 72% 45% at 62% 100%, color-mix(in srgb, var(--thumb-glint) 35%, transparent), transparent);
       & > .glass-refraction {
-        box-shadow: inset 0 0 0 1px #ffffffa6, inset 0 1px 3px #fff9, inset 0 -2px 2px #31467833;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thumb-glint) 55%, transparent),
+          inset 0 1px 3px color-mix(in srgb, var(--thumb-glint) 48%, transparent),
+          inset 0 -2px 2px color-mix(in srgb, var(--color-bg-primary) 24%, transparent);
       }
     }
 

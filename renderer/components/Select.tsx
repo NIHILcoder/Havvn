@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
 import { Icon } from './Icon';
+import { GlassRefraction } from './GlassRefraction';
 import { useFieldLabel } from '../utils/fieldLabel';
+import { menuTrigger, useLensMenuReveal } from '../utils/useLensMenuReveal';
 import { useTranslation } from '../utils/i18nContext';
 import './Select.css';
 
@@ -8,6 +10,7 @@ export interface SelectOption {
   value: string;
   label: string;
   icon?: string;
+  preview?: React.ReactNode;
 }
 
 interface SelectProps {
@@ -51,7 +54,7 @@ export const Select: React.FC<SelectProps> = ({
     const el = selectRef.current, menu = menuRef.current;
     if (!el || !menu) return;
     const win = el.ownerDocument.defaultView ?? window;
-    const r = el.getBoundingClientRect(), gap = 6, edge = 8;
+    const r = menuTrigger(el).getBoundingClientRect(), gap = 6, edge = 8;
     const below = win.innerHeight - r.bottom - gap - edge, above = r.top - gap - edge;
     const list = menu.querySelector<HTMLElement>('.custom-select-list');
     const up = below < Math.min(list?.scrollHeight ?? menu.scrollHeight, 250) + 2 && above > below;
@@ -60,6 +63,10 @@ export const Select: React.FC<SelectProps> = ({
     menu.style.setProperty('--select-list-max-height', `${Math.max(0, Math.min(250, available - 2))}px`);
     menu.style.left = `${Math.max(edge, Math.min(r.left, win.innerWidth - menu.offsetWidth - edge))}px`;
     menu.style.top = `${Math.max(edge, up ? r.top - gap - menu.offsetHeight : r.bottom + gap)}px`;
+    menu.style.setProperty('--ap-popup-left', menu.style.left);
+    menu.style.setProperty('--ap-popup-top', menu.style.top);
+    menu.style.setProperty('--ap-popup-width', `${menu.offsetWidth}px`);
+    menu.style.setProperty('--ap-popup-height', `${menu.offsetHeight}px`);
     menu.classList.toggle('drop-up', up);
   }, []);
 
@@ -69,7 +76,8 @@ export const Select: React.FC<SelectProps> = ({
     const menu = menuRef.current, el = selectRef.current;
     if (!isOpen || !menu || !el) return;
     menu.setAttribute('popover', 'manual');
-    menu.showPopover(); positionMenu();
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    positionMenu();
     const win = el.ownerDocument.defaultView ?? window, doc = el.ownerDocument;
     const observer = new (win as Window & typeof globalThis).ResizeObserver(positionMenu);
     observer.observe(el);
@@ -79,17 +87,24 @@ export const Select: React.FC<SelectProps> = ({
     return () => {
       observer.disconnect(); win.removeEventListener('resize', positionMenu);
       doc.removeEventListener('scroll', onScroll, true);
-      if (menu.matches(':popover-open')) menu.hidePopover();
     };
   }, [isOpen, positionMenu]);
 
   useLayoutEffect(() => { if (isOpen) positionMenu(); });
+  const menuPresent = useLensMenuReveal(menuRef, selectRef, isOpen);
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    return () => { if (menu?.matches(':popover-open')) menu.hidePopover(); };
+  }, [menuPresent]);
   useLayoutEffect(() => {
     if (!isOpen) return;
     const list = menuRef.current?.querySelector<HTMLElement>('.custom-select-list');
     const selected = list?.querySelector<HTMLElement>('[data-active="true"]');
     if (list && selected) {
-      if (selected.offsetTop < list.scrollTop) list.scrollTop = selected.offsetTop;
+      // Include the natural padding when keyboard navigation hits an end.
+      if (!selected.previousElementSibling) list.scrollTop = 0;
+      else if (!selected.nextElementSibling) list.scrollTop = list.scrollHeight - list.clientHeight;
+      else if (selected.offsetTop < list.scrollTop) list.scrollTop = selected.offsetTop;
       else if (selected.offsetTop + selected.offsetHeight > list.scrollTop + list.clientHeight)
         list.scrollTop = selected.offsetTop + selected.offsetHeight - list.clientHeight;
     }
@@ -182,6 +197,7 @@ export const Select: React.FC<SelectProps> = ({
           {selectedOption ? (
             <>
               {selectedOption.icon && <Icon name={selectedOption.icon as any} size={16} />}
+              {selectedOption.preview}
               <span>{selectedOption.label}</span>
             </>
           ) : (
@@ -193,8 +209,9 @@ export const Select: React.FC<SelectProps> = ({
         </span>
       </button>
 
-      {isOpen && (
-        <div ref={menuRef} className="custom-select-dropdown">
+      {menuPresent && (
+        <div ref={menuRef} className="custom-select-dropdown glass-lens-menu">
+          <GlassRefraction strength={1.1} animatedStrength />
           <ul id={listId} role="listbox" aria-label={ariaLabel ?? (field ? undefined : placeholder ?? t('select.placeholder'))} aria-labelledby={ariaLabel ? undefined : field?.labelId} className="custom-select-list">
             {options.map((option, index) => (
               <li
@@ -211,6 +228,7 @@ export const Select: React.FC<SelectProps> = ({
                 aria-selected={option.value === value}
               >
                 {option.icon && <Icon name={option.icon as any} size={16} />}
+                {option.preview}
                 <span>{option.label}</span>
                 {option.value === value && (
                   <span className="custom-select-check" aria-hidden="true" />

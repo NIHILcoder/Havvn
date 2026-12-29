@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ContextMenu, clampContextMenuPos } from './ContextMenu';
+import { ContextMenu, clampContextMenuPos, placeContextMenuByTrigger } from './ContextMenu';
 
 describe('clampContextMenuPos', () => {
   it('keeps a click that already fits', () => {
@@ -38,13 +38,24 @@ describe('ContextMenu markup', () => {
   it('renders without touching document.body (DOM-less / SSR)', () => {
     const html = renderToStaticMarkup(
       <ContextMenu
-        x={10}
-        y={10}
+        anchor={{ x: 10, y: 10 }}
         onClose={() => {}}
         items={[{ label: 'Open', onClick: () => {} }]}
       />,
     );
     expect(html).toContain('context-menu');
     expect(html).toContain('Open');
+  });
+});
+
+describe('placeContextMenuByTrigger', () => {
+  it('leaves room for the reveal below the trigger and aligns to its right edge', () => {
+    expect(placeContextMenuByTrigger({ top: 100, bottom: 128, right: 480 }, 220, 180, 640, 480))
+      .toEqual({ x: 260, y: 140, maxHeight: 332 });
+  });
+
+  it('fits a tall menu above the trigger without covering it', () => {
+    expect(placeContextMenuByTrigger({ top: 270, bottom: 298, right: 320 }, 220, 500, 324, 420))
+      .toEqual({ x: 96, y: 8, maxHeight: 250 });
   });
 });
