@@ -229,6 +229,7 @@ function load(file) {
           },
         };
       if (
+        !(name === './pages/SearchPage' && typeof testSearchHandoff !== 'undefined' && testSearchHandoff) &&
         /\.\/pages\/(SearchPage|RSSPage|SwarmPage|WatchHistoryPage|CreateTorrentPage)/.test(
           name,
         )
@@ -292,6 +293,11 @@ Object.assign(
 if (typeof testDownloadUndo !== 'undefined' && testDownloadUndo || typeof testAccessibility !== 'undefined' && testAccessibility) {
   Object.assign(components, load(path.join(fixtureRoot, 'renderer/components/Toast.tsx')));
   components.useConfirm = load(path.join(fixtureRoot, 'renderer/components/ConfirmDialog.tsx')).useConfirm;
+}
+if (typeof testSearchHandoff !== 'undefined' && testSearchHandoff) {
+  for (const name of ['CategorySelect', 'TorrentSearchModal', 'TorrentFileSelector']) {
+    Object.assign(components, load(path.join(fixtureRoot, 'renderer/components/' + name + '.tsx')));
+  }
 }
 if (!(typeof testFirstSteps !== 'undefined' && testFirstSteps)) localStorage.setItem("onboarded", "1");
 if (typeof testEventCenter !== "undefined" && testEventCenter) {

@@ -3,7 +3,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 if (!process.versions.electron) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'havvn-navigation-'));
   const env = { ...process.env, HAVVN_NAVIGATION_SCRATCH: scratch }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => {
     process.exitCode = code ?? 1;
@@ -18,6 +18,7 @@ if (!process.versions.electron) {
   app.setPath('userData', path.join(scratch, 'profile')); app.disableHardwareAcceleration();
   app.on('window-all-closed', () => {});
   const deadline = setTimeout(() => app.exit(1), 90000), output = path.join(root, 'dist/navigation-ui');
+  const searchHandoff = process.argv.includes('--search-handoff');
   fs.mkdirSync(output, { recursive: true });
   app.whenReady().then(async () => {
     const settings = require('../dist/electron/electron/db/store.js').readSettingsImportState();
@@ -27,6 +28,9 @@ if (!process.versions.electron) {
       'renderer/components/CommandPalette.css', 'renderer/pages/DownloadViewsBar.css', 'renderer/layout/SidebarFavorites.css',
       'renderer/pages/settings/controls.css', 'renderer/pages/settings/sections/NavigationPanel.css', 'renderer/pages/RoomsPage.css',
       'renderer/pages/rooms/RoomServerPanel.css', 'renderer/components/DownloadDefaultsPreview.css', 'renderer/pages/settings/sections/NotificationPolicyPanel.css',
+      ...(searchHandoff ? ['renderer/pages/SearchPage.css', 'renderer/components/TorrentSearchModal.css',
+        'renderer/components/SearchDownloadNotice.css', 'renderer/components/SearchQueryInput.css', 'renderer/components/NumberInput.css',
+        'renderer/components/ReleaseDetailsModal.css', 'renderer/components/TorrentFileSelector.css', 'renderer/components/VirtualFileList.css'] : []),
     ].map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(scratch, 'ui.html');
     fs.writeFileSync(html, '<html lang="ru" data-theme="dark"><meta charset="utf-8"><style>' + css + '*{animation:none!important;transition:none!important}#root{height:100vh}</style><div id="root"></div></html>');
@@ -36,7 +40,15 @@ if (!process.versions.electron) {
     const run = code => win.webContents.executeJavaScript(code), pause = () => new Promise(resolve => setTimeout(resolve, 85));
     const check = async (label, code) => {
       for (let i = 0; i < 45; i++) { if (await run(code)) { checks.push(label); console.log('PASS ' + label); return; } await pause(); }
-      console.error(await run('({text:document.body.innerText,markers:[...document.querySelectorAll("#layout-checkboxes input")].map(node=>{var s=getComputedStyle(node),p=getComputedStyle(node,"::after");return {display:s.display,place:s.placeContent,transform:p.transform,border:p.borderTopWidth,width:p.width,height:p.height}})})')); throw Error(label);
+      if (searchHandoff) {
+        console.error(await run(`(() => {
+          const list=document.querySelector('.downloads-scroll'), row=list?.querySelector('[data-download-id^=added-search]');
+          return {active:document.activeElement?.outerHTML.slice(0,200),view:views.getSnapshot().catalog.activeId,
+            row:row?.getBoundingClientRect().toJSON(),viewport:list?.getBoundingClientRect().toJSON(),
+            scroll:list?.scrollTop,height:list?.clientHeight,scrollHeight:list?.scrollHeight, text:document.body.innerText.slice(0,400)};
+        })()`));
+      } else console.error(await run('({text:document.body.innerText,markers:[...document.querySelectorAll("#layout-checkboxes input")].map(node=>{var s=getComputedStyle(node),p=getComputedStyle(node,"::after");return {display:s.display,place:s.placeContent,transform:p.transform,border:p.borderTopWidth,width:p.width,height:p.height}})})'));
+      throw Error(label);
     };
     const capture = async name => {
       const [width, height] = win.getSize(); win.setSize(width + 1, height);
@@ -46,7 +58,7 @@ if (!process.versions.electron) {
     };
     const bootstrap = async seed => {
       await win.loadFile(html);
-      await run('var fixtureRoot=' + JSON.stringify(root) + ',settingsFixture=' + JSON.stringify(settings) + ',testSavedViews=true;\n' +
+      await run('var fixtureRoot=' + JSON.stringify(root) + ',settingsFixture=' + JSON.stringify(settings) + ',testSavedViews=true,testSearchHandoff=' + searchHandoff + ';\n' +
         (seed ? `localStorage.setItem('havvn.navigation.v1',JSON.stringify({version:1,utilities:[{id:'rss',visible:true},{id:'search',visible:false}],showHistory:false,favorites:[{kind:'room',id:'r1'},{kind:'view',id:'v1'},{kind:'command',id:'pause-all'},{kind:'command',id:'future-command'}]}));
         localStorage.setItem('havvn.download-views.v1',JSON.stringify({version:1,views:[{id:'v1',name:'Фильмы',pinned:true,conditions:{status:'all',name:'',path:''},sort:{by:'added',direction:'desc'},mode:'compact'}],activeId:null}));` : '') +
         fs.readFileSync(path.join(__dirname, 'fixtures/command-palette-ui.cjs'), 'utf8') + `
@@ -64,6 +76,17 @@ if (!process.versions.electron) {
         void 0;`);
       await check('App loads the persisted menu and keeps one engine subscription', '!!document.querySelector(".sidebar")&&statsSubscriptions===1');
     };
+    if (searchHandoff) {
+      await bootstrap(false);
+      await require('./fixtures/search-handoff.cjs')({ run, check, capture, win });
+      assert.deepEqual(errors, []);
+      await run('tree.unmount();void 0');
+      win.destroy();
+      clearTimeout(deadline);
+      console.log(JSON.stringify({ passed: true, checks: checks.length, output }));
+      app.quit();
+      return;
+    }
     await bootstrap(true);
     await check('Hidden utilities disappear, required entries remain, and favorites do not execute on load', `!document.querySelector('.sidebar-footer [title="'+t('nav.search')+'"]')&&!!document.querySelector('.sidebar-footer [title="'+t('nav.settings')+'"]')&&pauseCalls===0&&document.querySelectorAll('.pillar-btn').length===2`);
     await check('Missing command is disabled and globally favorited pinned view has one sidebar link', `favorite('command:future-command').disabled&&document.querySelectorAll('.sidebar .download-view-name').length===0&&favorite('view:v1').textContent.includes('Фильмы')`);
@@ -81,7 +104,7 @@ if (!process.versions.electron) {
     await run(`finishPause();void 0`);
     await check('An action becomes available again when its promise completes', `!favorite('command:pause-all').disabled`);
     await run(`document.querySelector('[aria-label="'+t('commands.title')+'"]').click();void 0`);
-    await check('The command palette loads on demand', `!!document.querySelector('[role=combobox]')`);
+    await check('The command palette loads on demand', `!!document.querySelector('.command-palette-input')`);
     await run(`dom.flushSync(()=>setQuery(t('nav.search')));void 0`);
     await check('Hidden pages remain available in the command palette', `!!document.querySelector('[data-command-id="open-search"]')`);
     await run(`document.querySelector('[data-command-id="open-search"]').click();void 0`);

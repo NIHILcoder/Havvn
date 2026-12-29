@@ -9,7 +9,7 @@ import { NAVIGATION_PAGES } from '../../shared/navigation';
 export type Translate = (key: keyof typeof import("../i18n/en.json")) => string;
 export type NavigationTarget =
   | { kind: "page"; page: PageId }
-  | { kind: "download"; id: string }
+  | { kind: "download"; id: string; reveal?: boolean }
   | { kind: "room"; id: string }
   | { kind: "download-view"; id: string }
   | { kind: "setting"; entry: SettingSearchEntry }

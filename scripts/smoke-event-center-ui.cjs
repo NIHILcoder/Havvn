@@ -9,7 +9,7 @@ if (!process.versions.electron) {
   delete env.ELECTRON_RUN_AS_NODE;
   const child = require("node:child_process").spawn(
     require("electron"),
-    [__filename],
+    [__filename, ...process.argv.slice(2)],
     { env, windowsHide: true, stdio: "inherit" },
   );
   child.on("error", (error) => {
@@ -41,10 +41,11 @@ if (!process.versions.electron) {
   )
     throw Error("Missing UI profile");
   app.setPath("userData", path.join(scratch, "profile"));
-  app.disableHardwareAcceleration();
+  const benchmark = process.argv.includes("--lens-performance");
+  if (!benchmark) app.disableHardwareAcceleration();
   const output = path.join(root, "dist/event-center-ui");
   fs.mkdirSync(output, { recursive: true });
-  const deadline = setTimeout(() => app.exit(1), 60000);
+  const deadline = setTimeout(() => app.exit(1), 90000);
   app
     .whenReady()
     .then(async () => {
@@ -57,6 +58,7 @@ if (!process.versions.electron) {
           "renderer/styles/base.css",
           "renderer/styles/components.css",
           "renderer/styles/layout.css",
+          "renderer/styles/appearance.css",
           "renderer/pages/DownloadsPage.css",
           "renderer/components/Modal.css",
           "renderer/components/CommandPalette.css",
@@ -102,6 +104,9 @@ if (!process.versions.electron) {
         for (let i = 0; i < 40; i++) {
           result = await run(code);
           if (result) break;
+          // Hidden windows need a frame to advance Web Animations and
+          // IntersectionObserver, even with JS timer throttling disabled.
+          if (!benchmark) await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
           await pause();
         }
         assert.ok(result, label);
@@ -110,6 +115,13 @@ if (!process.versions.electron) {
       const key = (keyCode, modifiers = []) => {
         win.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
         win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+      };
+      const capture = async (name) => {
+        const options = { stayHidden: true, stayAwake: true };
+        await win.webContents.capturePage(undefined, options);
+        await pause();
+        const image = await win.webContents.capturePage(undefined, options);
+        fs.writeFileSync(path.join(output, name + ".png"), image.toPNG());
       };
       await run(
         "var fixtureRoot=" +
@@ -126,9 +138,9 @@ if (!process.versions.electron) {
       await pause();
       const openEvents = async () => {
         await run("commandsButton().click()");
-        await pause();
+        await check("Palette input is ready", '!!document.querySelector(".command-palette-input")');
         await run('setQuery(t("events.title"))');
-        await pause();
+        await check("Events command is selected", 'document.querySelector("[aria-selected=true][data-command-id]")?.dataset.commandId==="open-events"');
         key("Enter");
         await check(
           "Event center opens from the command registry",
@@ -147,6 +159,135 @@ if (!process.versions.electron) {
         "Cursor pagination loads the remaining records",
         'document.querySelectorAll("[data-event-id]").length===58',
       );
+      if (benchmark) win.showInactive();
+      await run(`
+        var optics=load(path.join(fixtureRoot,"renderer/utils/appearance.ts"));
+        var preset=load(path.join(fixtureRoot,"shared/appearance.ts")).APPEARANCE_PRESETS.lens;
+        var paint=options=>optics.paintAppearance({...preset,background:'aero',motion:true,...options});
+        var stopMotion=optics.installAppearanceMotion(document);
+        var eventScroller=document.querySelector('.event-center-scroll');
+        var aligned=selector=>{
+          const track=document.querySelector(selector);
+          const selected=track.querySelector('[aria-selected=true],[aria-pressed=true]');
+          const plate=track.querySelector('.lens-selection');
+          const r=selected.getBoundingClientRect(),p=plate.getBoundingClientRect();
+          return ['top','left','width','height'].every(k=>Math.abs(p[k]-r[k])<1);
+        };
+        paint();void 0`);
+      await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
+      await check("58 events share two stationary optical surfaces", `
+        document.querySelectorAll('.event-center-panel[data-lens-tone] > .glass-refraction feDisplacementMap').length===2 &&
+        !eventScroller.querySelector('filter') && aligned('.event-center-filters')`);
+      await capture("events");
+      const measure = async (name, action) => {
+        if (!benchmark) return;
+        await pause();
+        app.getAppMetrics();
+        const start = Date.now();
+        await run(action);
+        const cpu = app.getAppMetrics().reduce((sum,m)=>sum+m.cpu.percentCPUUsage,0);
+        console.log(name, {elapsed:Date.now()-start,cpuPercent: Number(cpu.toFixed(2))});
+      };
+      await measure("58 events / scroll", `new Promise(resolve=>{
+        const distance=eventScroller.scrollHeight-eventScroller.clientHeight;
+        let tick=0;
+        const timer=setInterval(()=>{
+          eventScroller.scrollTop=distance*(.5-.5*Math.cos(++tick*Math.PI/90));
+          if(tick===180){clearInterval(timer);resolve(true)}
+        },16);
+      })`);
+      await run("eventScroller.scrollTop=eventScroller.scrollHeight");
+      await pause();
+      await check("The optical layer stays fixed as history scrolls", `
+        eventScroller.scrollTop>500 && !eventScroller.querySelector('filter') &&
+        document.querySelector('.event-center-history > .glass-refraction').getBoundingClientRect().top<=eventScroller.getBoundingClientRect().top`);
+      await run("eventScroller.scrollTop=0;commandsButton().focus()");
+      key("k", ["control"]);
+      await check("Palette lens tracks the active option", `
+        document.querySelectorAll('.command-palette[data-lens-tone] [role=option]').length===60 &&
+        aligned('.command-palette-results') && document.activeElement.matches('.command-palette-input')`);
+      key("Down");
+      await check("Keyboard moves one shared indicator", `
+        document.querySelector('.command-palette-results .lens-selection[data-travelling]') &&
+        !document.querySelector('.command-palette-results filter')`);
+      await check("Selection settles below the result", "aligned('.command-palette-results')");
+      await capture("palette");
+      await check("The resting palette releases the moving filter", `
+        !document.querySelector('.command-palette-results .glass-refraction') &&
+        !document.querySelector('.command-palette-results [data-travelling]')`);
+      await measure("Palette / idle", "new Promise(resolve=>setTimeout(()=>resolve(true),2000))");
+      await run(`
+        var resultList = document.querySelector('.command-palette-results');
+        var partialRow = document.querySelector('#command-result-2');
+        resultList.scrollTop = partialRow.offsetTop + 12;
+        var beforeHover = resultList.scrollTop;
+        partialRow.dispatchEvent(new MouseEvent('mousemove',{bubbles:true}));
+      `);
+      await check("Hovering a clipped row keeps the scroll position", `
+        partialRow.getAttribute('aria-selected')==='true' && aligned('.command-palette-results') &&
+        beforeHover > 0 && resultList.scrollTop === beforeHover`);
+      key("Home", ["control"]);
+      await check("Keyboard navigation reveals the first row again", `
+        resultList.scrollTop===0 && aligned('.command-palette-results')`);
+      const edge = await run(`(() => {
+        const plate = resultList.querySelector('.lens-selection');
+        const top = () => plate.getBoundingClientRect().top;
+        let maxShift = 0, stationary = 0;
+        for (const key of [...Array(12).fill('ArrowDown'), ...Array(12).fill('ArrowUp')]) {
+          const before = top(), scroll = resultList.scrollTop;
+          dom.flushSync(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true})));
+          const motion = plate.getAnimations().find(a => a.id === 'lens-selection');
+          if (motion) { motion.pause(); motion.currentTime = 0; }
+          if (resultList.scrollTop !== scroll) {
+            maxShift = Math.max(maxShift, Math.abs(top() - before));
+            if (!motion) stationary++;
+          }
+          motion?.finish();
+        }
+        return { maxShift, stationary };
+      })()`);
+      assert.ok(edge.maxShift <= 1, 'No first-frame jump when the list scrolls: ' + edge.maxShift);
+      assert.ok(edge.stationary > 0, 'Scrolling a full row avoids animating stationary glass');
+      await measure("60 commands / keyboard", `new Promise(resolve=>{
+        let tick=0;
+        const timer=setInterval(()=>{
+          document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+          if(++tick===30){clearInterval(timer);resolve(true)}
+        },100);
+      })`);
+      key("End", ["control"]);
+      await check("Selection follows Ctrl+End inside a scrolled listbox", `
+        document.querySelector('.command-palette-results').scrollTop>0 && aligned('.command-palette-results') &&
+        document.activeElement.getAttribute('aria-activedescendant')==='command-result-59'`);
+      await run(`
+        document.documentElement.dataset.reduceMotion='true';
+        document.querySelector('#command-result-58').dispatchEvent(new MouseEvent('mousemove',{bubbles:true}));
+      `);
+      await check("Pointer selection respects reduced motion and keyboard focus", `
+        document.activeElement.getAttribute('aria-activedescendant')==='command-result-58' &&
+        aligned('.command-palette-results') && !document.querySelector('.command-palette-results [data-travelling]')`);
+      await run("delete document.documentElement.dataset.reduceMotion;paint({background:'none'})");
+      await check("Disabling wallpaper removes the rim in both views", `
+        !document.querySelector('.event-center feOffset,.command-palette feOffset')`);
+      await run("setQuery('___no_commands___')");
+      await check("Empty query results leave no floating selection", `
+        !!document.querySelector('.command-palette-empty') && !document.querySelector('.command-palette-results .lens-selection').offsetWidth`);
+      await run("setQuery('');paint({quality:'light'})");
+      await check("Light quality drops the history and dialog filters", `
+        !document.querySelector('.event-center [data-lens-tone],.command-palette[data-lens-tone]') &&
+        !document.querySelector('.command-palette-results .lens-selection').offsetWidth`);
+      key("Escape");
+      await check("Escape returns focus to the launcher","document.activeElement===commandsButton()");
+      if (process.argv.includes("--palette-lens")) {
+        assert.deepEqual(errors, []);
+        await run("stopMotion();tree.unmount()");
+        win.destroy();
+        clearTimeout(deadline);
+        console.log("PASS command-palette Lens checks");
+        app.quit();
+        return;
+      }
+      await run("paint()");
       await run(
         '[...document.querySelectorAll(".event-center button")].find(button=>button.textContent===t("events.readAll")).click()',
       );
@@ -161,6 +302,7 @@ if (!process.versions.electron) {
         "Problem view shows active rows only",
         'document.querySelectorAll("[data-event-id]").length===3',
       );
+      await check("Filter selection settles on the problems button", "aligned('.event-center-filters')");
       await run(
         'eventButton(eventRow("download-error"),"events.action.retry").click()',
       );
@@ -197,7 +339,7 @@ if (!process.versions.electron) {
       );
       await check(
         "Removed room produces a recoverable message",
-        'document.querySelector(".event-center [role=alert]")?.textContent.includes(t("events.actionError.missing"))',
+        '!eventRow("room-disconnected") && document.querySelector(".event-center [role=alert]")?.textContent.includes(t("events.actionError.missing"))',
       );
       await run(
         'eventStore.record("download-error",{kind:"download",id:"fixture-79"},{reason:"permission"})',
@@ -249,7 +391,7 @@ if (!process.versions.electron) {
         ).toPNG(),
       );
       assert.deepEqual(errors, []);
-      await run("tree.unmount()");
+      await run("stopMotion();tree.unmount()");
       win.destroy();
       clearTimeout(deadline);
       console.log(JSON.stringify({ passed: true, output }));
