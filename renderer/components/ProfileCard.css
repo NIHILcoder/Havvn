@@ -2,34 +2,46 @@
 .profile-card {
   position: fixed;
   box-sizing: border-box;
+  width: 296px;
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-text-secondary) 42%, transparent) transparent;
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 9px;
+  padding: 9px;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   background: var(--color-bg-secondary);
   box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.35));
 }
-.profile-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.profile-card-head {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: none;
+  padding: 8px;
+  border-radius: 12px;
+}
 .profile-card-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .profile-card-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 600;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 650;
   color: var(--color-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .profile-card-owner { color: var(--color-warning, #f59e0b); flex-shrink: 0; }
-.profile-card-presence { font-size: 11px; color: var(--color-text-tertiary); }
+.profile-card-presence, .profile-card-protocol { font-size: 11px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.profile-card-protocol, .profile-card-status { padding-inline: 8px; }
 .profile-card-status {
   font-size: 12px;
   line-height: 1.4;
@@ -39,36 +51,44 @@
 }
 .profile-card-meta {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-inline: 8px;
   font-size: 11px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
-.profile-card-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.profile-card-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--color-bg-tertiary);
+}
+.profile-card-meta svg { flex: none; }
 .profile-card-mutedtag { color: var(--color-warning, #f59e0b); }
 .profile-card-guesttag {
   color: var(--color-accent-primary);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-size: 10px;
   font-weight: 600;
 }
 .profile-card-acts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  padding-top: 8px;
+  gap: 4px;
+  padding-top: 7px;
   border-top: 1px solid var(--color-border-subtle);
 }
 .profile-card .profile-card-act {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   justify-content: flex-start;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  min-height: 34px;
+  min-height: 38px;
   height: auto;
   padding: 7px 10px;
   font-size: 12px;
@@ -76,24 +96,27 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  border-radius: 11px;
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), background-color var(--transition-fast);
 }
 .profile-card-act svg { flex-shrink: 0; }
-.profile-card-act:hover { color: var(--color-text-primary); border-color: var(--color-border-strong); }
-.profile-card-act.danger:hover { color: var(--color-error, #ef4444); border-color: var(--color-error, #ef4444); }
-.profile-card-head { flex: none; }
+.profile-card .profile-card-act:hover:not(:disabled) { color: var(--color-text-primary); background: var(--color-bg-hover); }
+.profile-card .profile-card-act.danger { color: var(--color-error); }
+.profile-card .profile-card-act.danger:hover:not(:disabled) {
+  color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 10%, transparent);
+}
 .profile-card-id { flex: 1; }
 .profile-card-close {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   cursor: pointer;
   color: var(--color-text-secondary);
   border: 0;
@@ -102,19 +125,26 @@
 }
 .profile-card-close:hover { color: var(--color-text-primary); }
 .profile-card button:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .profile-card[data-side="right"] { --profile-enter-x: -4px; }
+  .profile-card[data-side="left"] { --profile-enter-x: 4px; }
+  .profile-card[data-side="below"] { --profile-enter-y: -4px; }
+  .profile-card[data-side="above"] { --profile-enter-y: 4px; }
+  html:not([data-reduce-motion], [data-glass-motion="off"], [data-resource-mode="economy"]) .profile-card[data-side] {
+    animation: profile-card-appear 120ms ease-out;
+  }
+}
+@keyframes profile-card-appear { from { transform: translate(var(--profile-enter-x, 0), var(--profile-enter-y, 0)); } }
+@media (forced-colors: active) {
+  .profile-card { scrollbar-color: auto; }
+}
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   html[data-material="lens"][data-glass-scopes~="panels"] {
     & .profile-card {
-      padding: 10px;
       border-radius: 22px;
-      background: color-mix(in srgb, var(--color-bg-secondary) 93%, transparent);
+      background: color-mix(in srgb, var(--color-bg-secondary) 95%, transparent);
       box-shadow: inset 0 1px var(--ap-rim), 0 12px 32px #0003;
-      scrollbar-width: thin;
     }
-    & .profile-card-head { border-radius: 16px; padding: 10px; }
-    & .profile-card-head > :first-of-type { flex: none; }
-    & .profile-card-presence { color: var(--color-text-secondary); }
-    & .profile-card-status, & .profile-card-meta { padding-inline: 6px; }
-    & .profile-card .profile-card-act { border-radius: 12px; min-height: 34px; }
+    & .profile-card-head { border-radius: 15px; }
   }
 }
