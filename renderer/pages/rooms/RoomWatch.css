@@ -61,7 +61,7 @@
       background: color-mix(in srgb, var(--color-bg-primary) 60%, transparent);
     }
     & .room-player-top {
-      background: linear-gradient(120deg, #ffffff0f, transparent), color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+      background: linear-gradient(120deg, color-mix(in srgb, var(--ap-surface-glint) 6%, transparent), transparent), var(--ap-workspace-fill);
       box-shadow: inset 0 1px 1px var(--ap-rim);
       gap: 7px;
     }
@@ -74,7 +74,7 @@
       justify-content: center;
     }
     & .room-player-sync:not(.on) { background: color-mix(in srgb, var(--color-text-primary) 7%, transparent); }
-    & .room-player-sync.on { box-shadow: inset 0 1px 1px #fff8, 0 2px 6px #0002; }
+    & .room-player-sync.on { box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-surface-glint) 30%, transparent), 0 2px 6px #0002; }
     & .room-player-sync:enabled:hover { border-color: var(--color-accent-primary); }
     & .room-player-sync:disabled { opacity: .6; cursor: default; }
     & .room-watch-host-panel {
@@ -84,7 +84,7 @@
       margin: 0 10px 10px;
       padding: 10px 12px;
       border-radius: 16px;
-      background: color-mix(in srgb, var(--color-bg-secondary) 84%, transparent);
+      background: var(--ap-workspace-fill);
       font-size: 13px;
     }
     & .room-watch-host-choice .custom-select-trigger { min-height: 32px; border-radius: 12px; }
@@ -142,11 +142,13 @@
       isolation: isolate;
       border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent);
       box-shadow: inset 0 1px 1px var(--ap-rim);
-      background: color-mix(in srgb, var(--color-bg-secondary) 83%, transparent);
+      background: var(--ap-workspace-fill);
     }
+    /* The chat draws its own face; the containing dock slot must not tint it twice. */
+    & .dock-panel-chat { background-color: transparent; }
     & .room-chat {
       border-radius: 20px;
-      background: color-mix(in srgb, var(--color-bg-primary) 72%, transparent);
+      background: var(--ap-workspace-fill);
     }
     & .room-chat-log { padding-inline: 12px; }
     & .room-chat-bubble { border-radius: 15px 15px 15px 5px; clip-path: none; padding-block: 8px; }

@@ -53,7 +53,7 @@
   white-space: nowrap;
 }
 .vsm-test-btn:hover { color: var(--color-text-primary); border-color: var(--color-accent-primary); }
-.vsm-test-btn.active { background: var(--color-accent-primary); border-color: var(--color-accent-primary); color: #fff; }
+.vsm-test-btn.active { background: var(--color-accent-primary); border-color: var(--color-accent-primary); color: var(--color-text-on-accent); }
 
 .vsm-meter {
   position: relative;
@@ -105,7 +105,7 @@
 .vsm-mode.active {
   background: var(--color-accent-primary);
   border-color: var(--color-accent-primary);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .vsm-key {
   min-width: 72px;

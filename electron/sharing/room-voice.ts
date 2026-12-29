@@ -23,7 +23,7 @@ import { ScreenAec } from './voice/screen-aec';
 
 import { VoiceLinkRecovery, type VoiceLinkState } from '../../shared/room-voice-recovery';
 import { acceptVoiceStamp, ROOM_VOICE_PEERS, ROOM_VOICE_ROSTER, voiceMeshMembers } from '../../shared/room-voice-policy';
-import { DEFAULT_SCREEN_SHARE, effectiveScreenBitrate, validateScreenShareSettings, type ScreenShareSettings } from '../../shared/screen-share';
+import { DEFAULT_SCREEN_SHARE, effectiveScreenBitrate, screenTrackConstraints, validateScreenShareSettings, type ScreenShareSettings } from '../../shared/screen-share';
 
 export type SignalKind = 'offer' | 'answer' | 'ice';
 
@@ -1194,8 +1194,7 @@ export class VoiceSession {
     if (this.configuringShare) throw new Error('Screen share settings are already being applied');
     this.configuringShare = true;
     try {
-      await track.applyConstraints({ width: { max: Math.round(settings.height * 16 / 18) * 2 },
-        height: { max: settings.height }, frameRate: { max: settings.fps } });
+      await track.applyConstraints(screenTrackConstraints(settings));
       if (this.shareStream !== stream || this.shareTrack !== track || !this.active) throw new Error('Screen sharing is not active');
       this.shareSettings = settings;
       for (const peer of this.peers.values()) peer.setScreenBitrate(this.effectiveScreenBitrate(), settings.fps);

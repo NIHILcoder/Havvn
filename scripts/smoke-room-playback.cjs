@@ -2,23 +2,29 @@
 // isolated profile, loopback HTTP only; no user's rooms, clipboard or devices.
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
   const { app, BrowserWindow } = require('electron');
   const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
   const root = path.resolve(__dirname, '..'), output = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'havvn-room-playback-'));
-  app.setPath('userData', path.join(output, 'profile')); app.disableHardwareAcceleration();
-  app.commandLine.appendSwitch('in-process-gpu'); app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess');
+  const lens = process.argv.includes('--lens');
+  app.setPath('userData', path.join(output, 'profile'));
+  if (!lens) {
+    app.disableHardwareAcceleration();
+    app.commandLine.appendSwitch('in-process-gpu'); app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess');
+  }
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); app.commandLine.appendSwitch('mute-audio');
-  const deadline = setTimeout(() => { console.error('Room playback smoke deadline'); app.exit(1); }, 60_000);
+  const deadline = setTimeout(() => { console.error('Room playback smoke deadline'); app.exit(1); }, lens ? 150_000 : 60_000);
   let server;
   app.whenReady().then(async () => {
     const ffmpeg = require('ffmpeg-static'), exec = require('node:child_process').execFileSync;
     const source = path.join(output, 'movie.mp4'), audio = path.join(output, 'song.wav');
-    exec(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=160x90:r=5:d=90',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-movflags', '+faststart', source], { windowsHide: true, timeout: 15000 });
+    const picture = lens ? 'gradients=s=960x540:r=24:d=24:c0=0x080c2a:c1=0x4a37c9:c2=0xff9776:c3=0x101031:n=4:type=spiral:speed=0.035:seed=89,format=yuv420p'
+      : 'color=c=gray:s=160x90:r=5:d=90';
+    exec(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', picture,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-movflags', '+faststart', source], { windowsHide: true, timeout: lens ? 60000 : 15000 });
     exec(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', source, '-c', 'copy', '-hls_time', '5', '-hls_list_size', '0',
       path.join(output, 'stream.m3u8')], { windowsHide: true, timeout: 10000 });
     exec(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=30', audio], { windowsHide: true, timeout: 10000 });
@@ -40,10 +46,12 @@ if (!process.versions.electron) {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = 'http://127.0.0.1:' + server.address().port;
     const win = new BrowserWindow({ show: false, width: 1000, height: 800, webPreferences: { nodeIntegration: true,
-      contextIsolation: false, backgroundThrottling: false, offscreen: true } });
+      contextIsolation: false, backgroundThrottling: false, offscreen: !lens } });
     win.webContents.session.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file|data|blob):/.test(d.url) && !d.url.startsWith(base + '/') }));
     win.webContents.on('console-message', d => { if (d.level === 'error') console.error('Renderer:', d.message); });
-    const css = ['renderer/styles/variables.css','renderer/styles/base.css','renderer/styles/components.css','renderer/components/Select.css','renderer/components/PlayerControls.css','renderer/pages/RoomsPage.css'].map(p=>fs.readFileSync(path.join(root,p),'utf8').replace(/^@import[^;]+;/gm,'')).join('\n');
+    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css','renderer/styles/base.css','renderer/styles/components.css',
+      'renderer/styles/appearance.css','renderer/components/Select.css','renderer/components/PlayerControls.css','renderer/pages/RoomsPage.css',
+      'renderer/pages/rooms/RoomActionHint.css','renderer/pages/rooms/RoomWatch.css','renderer/pages/rooms/RoomContentTabs.css'].map(p=>fs.readFileSync(path.join(root,p),'utf8').replace(/^@import[^;]+;/gm,'')).join('\n');
     const page = path.join(output, 'preview.html'); fs.writeFileSync(page, '<html lang="ru"><style>'+css+'</style><div id="root" style="width:100vw;height:100vh;display:flex"></div><div id="guest"></div></html>');
     await win.loadFile(page); const run = code => win.webContents.executeJavaScript(code);
     async function wait(expression, timeout = 8000) {
@@ -60,9 +68,9 @@ if (!process.versions.electron) {
         const js=ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
         new Function('require','module','exports',js)(s=>{if(s.endsWith('.css'))return{};
           if(s.includes('i18nContext'))return{useTranslation:()=>({t:translate,language:'ru'})};
-          if(s==='../../components')return Object.assign({},load(path.join(root,'renderer/components/Button.tsx')),load(path.join(root,'renderer/components/Icon.tsx')));
+          if(s==='../../components')return Object.assign({ProfileCard:()=>null},...['Button','Icon','Avatar','Identicon','Select'].map(n=>load(path.join(root,'renderer/components/'+n+'.tsx'))));
           if(s==='./Icon')return load(path.join(root,'renderer/components/Icon.tsx'));
-          if(s.startsWith('.')){const q=path.resolve(path.dirname(p),s);for(const ext of ['.ts','.tsx'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
+          if(s.startsWith('.')){const q=path.resolve(path.dirname(p),s);if(s.endsWith('.json'))return require(q);for(const ext of ['.ts','.tsx'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
           return require(path.join(root,'node_modules',s));},m,m.exports);return m.exports;}
       var calls=[],subscribers=new Set(),seq=0,sessionStarted=Date.now()-1000;
       var files=[{fileId:'movie',name:'movie.mp4',size:1000},{fileId:'hls',name:'hls.mkv',size:1000},{fileId:'song1',name:'song1.wav',size:1000},{fileId:'song2',name:'song2.wav',size:1000}];
@@ -76,8 +84,10 @@ if (!process.versions.electron) {
       var deps={React,...React,...prefs,...load(path.join(root,'shared/profile.ts')),...load(path.join(root,'shared/room-preflight.ts')),...load(path.join(root,'renderer/utils/useRoomPlaybackSender.ts')),...load(path.join(root,'renderer/pages/rooms/RoomActionHint.tsx')),...load(path.join(root,'renderer/components/ErrorMessage.tsx')),...load(path.join(root,'shared/room-playback.ts')),...load(path.join(root,'shared/room-watch-host.ts')),...load(path.join(root,'shared/media.ts')),
         ...load(path.join(root,'renderer/pages/rooms/WatchReadyGate.tsx')),Hls:require(path.join(root,'node_modules/hls.js')),
         PlayerControls:load(path.join(root,'renderer/components/PlayerControls.tsx')).PlayerControls,
+        PlayerMenu:load(path.join(root,'renderer/components/PlayerMenu.tsx')).PlayerMenu,
+        PanelRefraction:load(path.join(root,'renderer/components/GlassRefraction.tsx')).PanelRefraction,
         Select:load(path.join(root,'renderer/components/Select.tsx')).Select,Button:load(path.join(root,'renderer/components/Button.tsx')).Button,cleanError:e=>String(e),
-        Icon:load(path.join(root,'renderer/components/Icon.tsx')).default,Identicon:()=>null,AudioSettings:()=>null,WindowControls:()=>null,
+        Icon:load(path.join(root,'renderer/components/Icon.tsx')).default,Identicon:load(path.join(root,'renderer/components/Identicon.tsx')).Identicon,AudioSettings:()=>null,WindowControls:()=>null,
         FieldPicker:load(path.join(root,'renderer/components/FieldPicker.tsx')).FieldPicker,
         useTranslation:()=>({t:translate}),usePopout:()=>({popout:null,portal:()=>null,openPopout:()=>false,closePopout:()=>{}}),
         useDockWindowMaximized:()=>false,minimizeDockWindow:()=>{},toggleMaximizeDockWindow:()=>{},isModalOpen:()=>false,
@@ -95,6 +105,11 @@ if (!process.versions.electron) {
     await wait(`document.querySelector('#root video')?.readyState>=3`);
     assert.equal(await run(`document.querySelector('.room-watch-options summary').dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',bubbles:true,cancelable:true}))`), true,
       'the playback shortcut leaves native keyboard activation on the settings disclosure');
+    if (lens) {
+      await require('./fixtures/room-watch-lens.cjs')({ app, win, run, wait, root, output });
+      server.close(); clearTimeout(deadline); app.exit(0);
+      return;
+    }
     await wait(`!!document.querySelector('.room-sub-btn')`);
     await run(`document.querySelector('.room-sub-btn').click();void 0`);await wait(`document.querySelectorAll('.room-sub-item').length===2`);
     await run(`document.querySelectorAll('.room-sub-item')[1].click();void 0`);
@@ -173,7 +188,7 @@ if (!process.versions.electron) {
         renderTo(media){media.src=base+(m.startsWith('song')?'/song.wav':'/movie.mp4')},getBlobURL(){}}]}),0)}remove(){}destroy(){}};
       window.guestCalls=[];window.guestApp=new (load(path.join(root,'guest/ui.ts')).GuestApp)(document.getElementById('guest'));
       var guestFiles=files.filter(f=>f.fileId!=='hls').map(f=>({...f,playable:true,magnetURI:f.fileId}));
-      guestApp.room={identity:{memberId:'Z'},snapshot:()=>({files:guestFiles,members:[],chat:[],chatEdits:{},chatReacts:{},kicked:false}),sendSync:async m=>{guestCalls.push(m)},leave(){}};
+      guestApp.room={identity:{memberId:'Z'},requiresEncryptedFiles:()=>false,snapshot:()=>({files:guestFiles,members:[],chat:[],chatEdits:{},chatReacts:{},kicked:false}),sendSync:async m=>{guestCalls.push(m)},leave(){}};
       for(const key of ['patchHeader','patchBanner','patchMembers','patchVoice','patchFiles','patchChat','patchTyping','patchReply'])guestApp[key]=()=>{};
       guestApp.view='room';document.getElementById('guest').innerHTML='<div id="player-host"></div>';
       guestApp.openFile(guestFiles[0]);void 0;

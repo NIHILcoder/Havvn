@@ -259,15 +259,18 @@ it('changes live capture quality without restarting voice, sharing or the viewer
   desktop.startShare(media(new Stream([track]))); desktop.watchStart('A'); await flush();
   const originalPeers = [...Peer.all], announcements = hooks.announceShare.mock.calls.length;
   desktop.setMuted(true);
-  await desktop.configureShare({ height: 720, fps: 60, bitrateKbps: 1000 }); await flush();
-  expect(track.applyConstraints).toHaveBeenCalledWith({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 60 } });
-  expect(desktop.getState()).toMatchObject({ inVoice: true, muted: true, sharing: true, shareSettings: { height: 720, fps: 60, bitrateKbps: 1000 } });
+  const sender = Peer.all[0].senders.find(sender => sender.track.kind === 'video')!;
+  await desktop.configureShare({ height: 480, fps: 15, bitrateKbps: 750 }); await flush();
+  expect(track.applyConstraints).toHaveBeenLastCalledWith({ width: { max: 854 }, height: { max: 480 }, frameRate: { max: 15 } });
+  expect(sender.setParameters).toHaveBeenLastCalledWith(expect.objectContaining({ encodings: [{ maxBitrate: 750000, maxFramerate: 15 }] }));
+  await desktop.configureShare({ height: 720, fps: 60, bitrateKbps: 5000 }); await flush();
+  expect(track.applyConstraints).toHaveBeenLastCalledWith({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 60 } });
+  expect(desktop.getState()).toMatchObject({ inVoice: true, muted: true, sharing: true, shareSettings: { height: 720, fps: 60, bitrateKbps: 5000 } });
   expect(Peer.all).toEqual(originalPeers);
   for (const peer of Peer.all) expect(peer.close).not.toHaveBeenCalled();
   expect(track.stop).not.toHaveBeenCalled(); expect(capture).toHaveBeenCalledTimes(1);
   expect(hooks.announceShare).toHaveBeenCalledTimes(announcements);
-  expect(Peer.all[0].senders.find(sender => sender.track.kind === 'video')!.setParameters)
-    .toHaveBeenLastCalledWith(expect.objectContaining({ encodings: [{ maxBitrate: 1000000, maxFramerate: 60 }] }));
+  expect(sender.setParameters).toHaveBeenLastCalledWith(expect.objectContaining({ encodings: [{ maxBitrate: 2500000, maxFramerate: 60 }] }));
 });
 
 it('keeps the previous share and quality when constraints fail, and accepts a retry', async () => {
