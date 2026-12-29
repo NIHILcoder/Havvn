@@ -65,6 +65,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Avatar, Button, Icon, Toggle } from '../../components';
+import { PanelRefraction } from '../../components/GlassRefraction';
 import { useTranslation } from '../../utils/i18nContext';
 import { useHostWindow, resolveHostWindow } from '../../utils/hostWindow';
 import { useHostToast } from '../../utils/hostToast';
@@ -500,7 +501,8 @@ export const RoomLanPanel: React.FC<RoomLanPanelProps> = ({
 
       {lan.active ? (
         <>
-          <div className="room-lan-self">
+          <div className="room-lan-self room-glass-panel">
+            <PanelRefraction />
             <span className="room-lan-self-label">{t('rooms.lan.yourIp')}</span>
             <Button size="sm"
               className="room-lan-ip"
@@ -700,6 +702,11 @@ export const RoomLanPanel: React.FC<RoomLanPanelProps> = ({
       {lan.active && (
         <section className="room-lan-addresses" aria-label={t('rooms.lan.peerAddresses')}>
           <div className="room-lan-addresses-title">{t('rooms.lan.peerAddresses')}</div>
+          {peers.length > 0 && <span className="room-lan-count">
+            {t('rooms.lan.connectedPeers')
+              .replace('{n}', String(peers.filter(p => p.relayVia || (p.status === 'connected' && !(p.memberId in failLatch))).length))
+              .replace('{total}', String(peers.length))}
+          </span>}
           <p className="room-lan-address-hint">{t('rooms.lan.peerAddressesHint')}</p>
           {peers.length === 0 && <p className="room-lan-address-hint">{t('rooms.lan.waitingForPlayers')}</p>}
           <div className="room-lan-people">
@@ -710,7 +717,7 @@ export const RoomLanPanel: React.FC<RoomLanPanelProps> = ({
               title={nameOf(p.memberId)}
             >
               <span className="room-lan-ring">
-                <Avatar seed={seedOf(p.memberId)} img={memberOf(p.memberId)?.avatarImg} size={30} />
+                <Avatar seed={seedOf(p.memberId)} memberId={p.memberId} img={memberOf(p.memberId)?.avatarImg} size={30} />
                 <span className={`room-lan-quality ${dotClass(p)}`} title={dotTitle(p)} />
                 {/* Relay glyph: the tile must read "not direct" WITHOUT a hover. */}
                 {p.relayVia && (
@@ -752,7 +759,7 @@ export const RoomLanPanel: React.FC<RoomLanPanelProps> = ({
                 <span>{p.vip || t('rooms.lan.connecting')}</span>
                 <Icon name="copy" size={12} />
               </Button>
-              <span className="room-lan-peer-status">{statusText(p)}</span>
+              <span className="room-lan-peer-status" title={dotTitle(p)}>{statusText(p)}</span>
               {/* "via <name>" caption — the one fact the dot cannot carry. */}
               {p.relayVia && (
                 <span

@@ -496,7 +496,7 @@
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   html[data-material="lens"][data-glass-scopes~="panels"] {
     & .dock-panel-lan {
-      background: color-mix(in srgb, var(--color-bg-secondary) 84%, transparent);
+      background: var(--ap-workspace-fill);
       border-radius: var(--ap-radius-panels, 22px);
       box-shadow: inset 0 1px var(--ap-rim);
       overflow-y: auto;
@@ -604,7 +604,7 @@
   border: 2px solid var(--color-bg-secondary);
   border-radius: var(--radius-full);
   background: var(--color-accent-primary);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .lpp-selection::after { content:''; width:5px; height:5px; border-radius:50%; background:currentColor; }
 .lpp-name {

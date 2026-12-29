@@ -1,5 +1,5 @@
 import { ErrorMessage } from '../../components/ErrorMessage';
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { yCollab, yUndoManagerKeymap, ySyncAnnotation } from 'y-codemirror.next';
@@ -14,6 +14,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Modal } from '../../components/Modal';
 import { RoomToolSurface, type EmbeddedRoomTool } from './RoomToolSurface';
+import { RoomContentTabs, roomContentTabId } from './RoomContentTabs';
 import { RoomObjectCopy } from '../../components/RoomObjectCopy';
 import { Icon } from '../../components/Icon';
 import { Select } from '../../components/Select';
@@ -39,6 +40,7 @@ const Preview = React.memo(function Preview({ text, font }: { text: string; font
   }}>{text}</ReactMarkdown></article>;
 });
 export function RoomDocumentsEditor({ roomId, onClose, seed, aboveFileEditor, embedded, registerClose, visible = true, initialDocumentId, openRequestRevision = 0 }: { roomId: string; onClose(): void; seed?: { title: string; text: string }; aboveFileEditor?: boolean; visible?: boolean; initialDocumentId?: string; openRequestRevision?: number } & EmbeddedRoomTool) {
+  const tabsId = useId();
   const { t, language: uiLanguage } = useTranslation(), host = useHostWindow(), { confirm } = useConfirm();
   const [catalog, setCatalog] = useState<DocumentsView | null>(null), [tabs, setTabs] = useState<DocumentOpenView[]>([]), [selected, setSelected] = useState('');
   const [query, setQuery] = useState(''), [showArchived, setShowArchived] = useState(false), [creating, setCreating] = useState(!!seed), [sidebar, setSidebar] = useState(() => host.window.innerWidth > 570);
@@ -118,7 +120,16 @@ export function RoomDocumentsEditor({ roomId, onClose, seed, aboveFileEditor, em
         </aside>
         <main className="hd-main">
           {(error || catalogError) && <div className="hd-error" role="alert"><ErrorMessage error={error || catalogError} /></div>}
-          {!!tabs.length && <div className="hd-tabs" role="tablist" aria-label={t('rooms.docs.openTabs')}>{tabs.map(d => <div className={'hd-tab' + (selected === d.documentId && !creating ? ' active' : '')} key={d.documentId}><button role="tab" aria-selected={selected === d.documentId && !creating} onClick={() => { setSelected(d.documentId); setCreating(false); }}>{catalog?.items.find(i => i.documentId === d.documentId)?.title ?? d.title}</button><button aria-label={t('common.close') + ' ' + d.title} onClick={() => { void run(() => closeTab(d.documentId)); }}><Icon name="x" size={14} /></button></div>)}</div>}
+          {!!tabs.length && <RoomContentTabs id={tabsId} className="hd-tabs" itemClassName="hd-tab"
+            label={t('rooms.docs.openTabs')} active={creating ? null : selected}
+            onSelect={id => { setSelected(id); setCreating(false); }}
+            tabs={tabs.map(doc => ({
+              id: doc.documentId,
+              label: catalog?.items.find(item => item.documentId === doc.documentId)?.title ?? doc.title,
+              icon: 'file-text',
+              panelId: `${roomContentTabId(tabsId, doc.documentId)}-panel`,
+              onClose: () => { void run(() => closeTab(doc.documentId)); },
+            }))} />}
           {creating ? <form className="hd-create" onSubmit={e => { e.preventDefault(); create(); }}><span className="hd-create-symbol"><Icon name="file-plus" size={28} /></span><span className="hd-eyebrow">{t('rooms.docs.together')}</span><h2>{t('rooms.docs.new')}</h2><p>{t('rooms.docs.createHint')}</p>
             <label>{t('rooms.docs.name')}<input data-docs-title disabled={busy} required maxLength={120} autoFocus value={title} placeholder={t('rooms.docs.namePlaceholder')} onChange={e => setTitle(e.target.value)} /></label>
             <div className="hd-field"><span>{t('rooms.docs.template')}</span><Select disabled={busy} ariaLabel={t('rooms.docs.template')} value={template} options={DOCUMENT_TEMPLATES.map(id => ({ value: id, label: t(`rooms.docs.template.${id}`) }))} onChange={value => { void (async () => {
@@ -133,15 +144,17 @@ export function RoomDocumentsEditor({ roomId, onClose, seed, aboveFileEditor, em
             <fieldset disabled={busy}><legend>{t('rooms.docs.writers')}</legend>{catalog?.members.filter(m => m.capable).map(m => <label className="hd-check" key={m.memberId}><input type="checkbox" checked={m.memberId === catalog.ownerId || writers.includes(m.memberId)} disabled={m.memberId === catalog.ownerId || !writers.includes(m.memberId) && new Set([catalog.ownerId, ...writers]).size >= 32} onChange={e => setWriters(old => e.target.checked ? [...old, m.memberId] : old.filter(id => id !== m.memberId))} />{m.name}<small>{m.online ? '●' : '○'}</small></label>)}</fieldset>
             {seed && <p>{t('rooms.docs.importCopy')}</p>}<button className="btn btn-primary btn-sm hd-primary" disabled={busy || !title.trim() || !catalog?.canCreate} type="submit">{t('rooms.docs.create')}</button>
           </form> : !catalog ? <div className="hd-empty" role="status">{t('common.loading')}</div> : tabs.length === 0 ? <div className="hd-empty"><Icon name="book-open" size={46} /><h2>{t('rooms.docs.empty')}</h2><p>{t(catalog?.canCreate ? 'rooms.docs.emptyOwner' : 'rooms.docs.emptyReader')}</p></div> : null}
-          {tabs.map(d => <DocumentBuffer key={d.token} roomId={roomId} initial={d} catalog={catalog} visible={visible && selected === d.documentId && !creating} register={flush => { if (flush) closers.current.set(d.documentId, flush); else closers.current.delete(d.documentId); }} confirm={confirm} />)}
+          {tabs.map(d => <DocumentBuffer key={d.token} roomId={roomId} initial={d} catalog={catalog}
+            tabId={roomContentTabId(tabsId, d.documentId)} visible={visible && selected === d.documentId && !creating}
+            register={flush => { if (flush) closers.current.set(d.documentId, flush); else closers.current.delete(d.documentId); }} confirm={confirm} />)}
         </main>
       </div>
     </div>
   </RoomToolSurface>;
 }
 
-function DocumentBuffer({ roomId, initial, catalog, visible, register, confirm }: {
-  roomId: string; initial: DocumentOpenView; catalog: DocumentsView | null; visible: boolean;
+function DocumentBuffer({ roomId, initial, catalog, tabId, visible, register, confirm }: {
+  roomId: string; initial: DocumentOpenView; catalog: DocumentsView | null; tabId: string; visible: boolean;
   register(flush: (() => Promise<void>) | null): void; confirm: ReturnType<typeof useConfirm>['confirm'];
 }) {
   const { t } = useTranslation(), host = useHostWindow();
@@ -244,7 +257,11 @@ function DocumentBuffer({ roomId, initial, catalog, visible, register, confirm }
   }, [resource]);
   useEffect(() => { editor.current?.dispatch({ effects: writeAccess.current.reconfigure(EditorState.readOnly.of(!view.writable || view.blockedPending || busy)) }); }, [view.writable, view.blockedPending, busy, generation]);
   useEffect(() => { editor.current?.dispatch({ effects: wrapping.current.reconfigure(wrap ? EditorView.lineWrapping : []) }); }, [wrap, generation]);
-  useEffect(() => { if (visible) { editor.current?.requestMeasure(); editor.current?.focus(); } }, [visible, resource]);
+  useEffect(() => {
+    if (!visible) return;
+    editor.current?.requestMeasure();
+    if (!host.document.activeElement?.matches('.room-content-tab-select[aria-selected="true"]')) editor.current?.focus();
+  }, [visible, resource, host]);
   useEffect(() => {
     if (!visible) return; let last = 0, timer: number | undefined;
     const send = () => {
@@ -278,7 +295,8 @@ function DocumentBuffer({ roomId, initial, catalog, visible, register, confirm }
   const outline = text.split('\n').map((line, index) => ({ line: index + 1, match: /^(#{1,6})\s+(.+)$/.exec(line) })).filter(i => i.match);
   const readonly = !view.writable || view.blockedPending || busy;
   const status = documentSaveStatus(view, unsaved);
-  return <section className={'hd-buffer' + (focus ? ' hd-focus' : '')} style={{ display: visible ? 'flex' : 'none' }} data-docs-buffer={view.documentId}>
+  return <section className={'hd-buffer' + (focus ? ' hd-focus' : '')} role="tabpanel" id={`${tabId}-panel`} aria-labelledby={tabId}
+    style={{ display: visible ? 'flex' : 'none' }} data-docs-buffer={view.documentId}>
     <div className="hd-doc-header"><div><span className="hd-eyebrow">{t(view.archived ? 'rooms.docs.archived' : 'rooms.docs.liveDocument')}</span><h2>{view.title}</h2></div><div className="hd-collaborators">{view.cursors.slice(0, 5).map(c => <button key={c.memberId + c.sessionId} style={{ '--peer-color': c.color } as React.CSSProperties} title={c.name} onClick={() => followCursor(c)}>{c.name.slice(0, 2).toUpperCase()}<span>{c.name}</span></button>)}<span className="hd-self">{t('rooms.docs.you')}</span></div></div>
     <div className="hd-toolbar"><div className="hd-tool-group"><button title={t('rooms.sync.editorUndo') + ' · Ctrl+Z'} aria-label={t('rooms.sync.editorUndo')} disabled={readonly} onClick={() => resource.undo.undo()}><Icon name="rotate-ccw" size={15} /></button><button title={t('rooms.sync.editorRedo') + ' · Ctrl+Shift+Z'} aria-label={t('rooms.sync.editorRedo')} disabled={readonly} onClick={() => resource.undo.redo()}><Icon name="rotate-cw" size={15} /></button></div>
       {view.language === 'markdown' && <div className="hd-tool-group hd-format"><button title={t('rooms.docs.bold')} disabled={readonly} onClick={() => format('**')}><Icon name="bold" size={15} /></button><button title={t('rooms.docs.italic')} disabled={readonly} onClick={() => format('*')}><Icon name="italic" size={15} /></button><button title={t('rooms.docs.heading')} disabled={readonly} onClick={() => format('## ', '', true)}><Icon name="heading" size={15} /></button><button title={t('rooms.docs.task')} disabled={readonly} onClick={() => format('- [ ] ', '', true)}><Icon name="list" size={15} /></button><button title={t('rooms.docs.code')} disabled={readonly} onClick={() => format('`')}><Icon name="code" size={15} /></button></div>}

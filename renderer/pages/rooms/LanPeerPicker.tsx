@@ -160,7 +160,7 @@ export const LanPeerPicker: React.FC<LanPeerPickerProps> = ({
                 aria-pressed={on}
               >
                 <span className="lpp-avatar">
-                  <Avatar seed={m.avatarSeed || m.memberId} img={m.avatarImg} size={36} />
+                  <Avatar seed={m.avatarSeed || m.memberId} memberId={m.memberId} img={m.avatarImg} size={36} />
                   {on && <span className="lpp-selection" aria-hidden="true" />}
                 </span>
                 <span className="lpp-name" style={m.color ? { color: m.color } : undefined}>{m.name}</span>
