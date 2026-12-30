@@ -6,7 +6,13 @@ import { BUILTIN_WORKSPACES, MAX_WORKSPACES, builtinWorkspace, captureWorkspace,
 import type { DockLayout } from './dock/dockModel';
 import type { RoomLayout } from '../../utils/roomLayout';
 
-export const RoomWorkspaceMenu: React.FC<{ roomId: string; dock: DockLayout; widths: RoomLayout; onApply: (workspace: RoomWorkspace) => void }> = ({ roomId, dock, widths, onApply }) => {
+export const RoomWorkspaceMenu: React.FC<{
+  roomId: string;
+  dock: DockLayout;
+  widths: RoomLayout;
+  onApply: (workspace: RoomWorkspace) => void;
+  onDiagnostics?: () => void;
+}> = ({ roomId, dock, widths, onApply, onDiagnostics }) => {
   const { t } = useTranslation();
   const toast = useHostToast();
   const [items, setItems] = useState(loadWorkspaces);
@@ -22,10 +28,19 @@ export const RoomWorkspaceMenu: React.FC<{ roomId: string; dock: DockLayout; wid
     if (persist([...items, item])) { setName(''); toast.success(t('rooms.workspace.saved')); }
   };
   return <>
-    <DropdownMenu portal renderTrigger={({ toggle, open }) => <Button variant="ghost" size="sm" onClick={toggle} aria-expanded={open} icon={<Icon name="layout-template" size={14} />}>{t('rooms.workspace.title')}</Button>}
+    <DropdownMenu portal menuClassName="dropdown-menu room-workspace-dropdown" renderTrigger={({ toggle, open }) => (
+      <Button variant="ghost" size="sm" className="room-workspace-trigger" onClick={toggle}
+        aria-haspopup="menu" aria-expanded={open}
+        aria-label={t(onDiagnostics ? 'rooms.moreActions' : 'rooms.workspace.title')}
+        title={t(onDiagnostics ? 'rooms.moreActions' : 'rooms.workspace.title')}
+        icon={<Icon name={onDiagnostics ? 'more-horizontal' : 'layout-template'} size={14} />}>
+        {t(onDiagnostics ? 'rooms.more' : 'rooms.workspace.title')}
+      </Button>
+    )}
       items={[
-        ...BUILTIN_WORKSPACES.map(id => ({ key: id, label: t(`rooms.workspace.${id}`), onSelect: () => onApply(builtinWorkspace(id)) })),
-        ...items.map(item => ({ key: item.id, label: item.name, onSelect: () => onApply(item) })),
+        ...(onDiagnostics ? [{ key: 'diagnostics', label: t('rooms.diag.title'), icon: <Icon name="activity" size={14} />, onSelect: onDiagnostics }] : []),
+        ...BUILTIN_WORKSPACES.map(id => ({ key: id, label: t(`rooms.workspace.${id}`), icon: <Icon name="layout-template" size={14} />, onSelect: () => onApply(builtinWorkspace(id)) })),
+        ...items.map(item => ({ key: item.id, label: item.name, icon: <Icon name="layout-template" size={14} />, onSelect: () => onApply(item) })),
         { key: 'manage', label: t('rooms.workspace.manage'), icon: <Icon name="settings" size={13} />, onSelect: () => { setItems(loadWorkspaces()); setEditing(true); } },
       ]} />
     {editing && <Modal title={t('rooms.workspace.manage')} onClose={() => setEditing(false)} size="sm">

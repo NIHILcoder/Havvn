@@ -9,6 +9,7 @@ import { Button, Icon, Identicon, Avatar, ProfileCard, Select } from '../../comp
 import { useTranslation } from '../../utils/i18nContext';
 import { useHostToast } from '../../utils/hostToast';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { PanelRefraction } from '../../components/GlassRefraction';
 import { readableError } from '../../utils/error-messages';
 import { useRoomChatComposer } from '../../utils/useRoomChatComposer';
 import { EMPTY_CHAT_FILTER, roomMentionRanges, chatFilterActive, parseFileRequest, firstUnreadMessage, type RoomChatFilter } from '../../../shared/room-chat-tools';
@@ -16,6 +17,7 @@ import { parseSeedCall } from '../../../shared/seed-calls';
 import { useRoomChatSearch } from './useRoomChatSearch';
 import { useRoomChatRead } from './useRoomChatRead';
 import { RoomFileRequestCard } from './RoomFileRequestCard';
+import { RoomContentTabs, roomContentTabId } from './RoomContentTabs';
 import { splitRoomObjectLinks, type RoomObjectLink } from '../../../shared/room-object-links';
 import { openRoomObject, RoomObjectOpener } from './RoomObjectOpener';
 type RoomsTFn = ReturnType<typeof useTranslation>['t'];
@@ -147,8 +149,6 @@ export const RoomChatBody: React.FC<{ text: string; copyLabel: string; copiedLab
  */
 export const RoomChat: React.FC<{
   room: RoomState;
-  /** False when the dock strip above already names this panel. */
-  showTitle?: boolean;
   onAttachRequest?: () => void;
   onWatchFile?(file: RoomFile): void;
   /**
@@ -157,7 +157,7 @@ export const RoomChat: React.FC<{
    * duplicate — so the strip hides and this takes over the gesture.
    */
   soloHandle?: React.ReactNode;
-}> = ({ room, showTitle = true, onAttachRequest, soloHandle, onWatchFile }) => {
+}> = ({ room, onAttachRequest, soloHandle, onWatchFile }) => {
   const { t } = useTranslation();
   const [objectTarget, setObjectTarget] = useState<RoomObjectLink | null>(null);
   useEffect(() => { setObjectTarget(null); }, [room.roomId]);
@@ -168,6 +168,9 @@ export const RoomChat: React.FC<{
   const text = composeState.draft.text, sending = composeState.phase === 'sending';
   const setText = (value: string) => composer.setText(value);
   const [zoneTab, setZoneTab] = useState<'chat' | 'history' | 'pins'>('chat');
+  const viewsId = useId();
+  const panelId = `${viewsId}-panel`;
+  const panelLabel = roomContentTabId(viewsId, zoneTab);
   // Per-message reaction palette — PORTALED to the chat's document at fixed
   // coords (the log clips overflow, and the chat column can be 260px narrow).
   const [reactFor, setReactFor] = useState<{ msgId: string; x: number; y: number } | null>(null);
@@ -436,37 +439,33 @@ export const RoomChat: React.FC<{
   const zone = (
     <div className="room-section room-chat-section">
       <div className="room-chat-zone-tabs">
-        {showTitle && <span className="room-zone-name">{t('rooms.chat')}</span>}
-        {/* A VIEW SWITCH, not an action — so it sits at the START of the row, where
-            the eye looks for "what am I looking at", and the actions keep the end.
-            Labelled rather than a bare glyph: it was indistinguishable from search
-            sitting next to it, and the two do entirely different things. */}
-        <button
-          type="button"
-          className={`room-zone-switch${zoneTab === 'history' ? ' active' : ''}`}
-          aria-pressed={zoneTab === 'history'}
-          onClick={() => setZoneTab((v) => (v === 'history' ? 'chat' : 'history'))}
-        >
-          <Icon name="list" size={12} />
-          {t('rooms.history')}
-        </button>
-        <button
-          type="button"
-          className={`room-zone-action room-zone-search${searchOpen ? ' active' : ''}`}
-          title={t('rooms.chatSearch')}
-          onClick={() => { setZoneTab('chat'); setSearchOpen((o) => { if (o) { setChatQuery(''); setFilters(EMPTY_CHAT_FILTER); setFiltersExpanded(false); } return !o; }); }}
-        >
-          <Icon name="search" size={13} />
-        </button>
-        <button type="button" className={`room-zone-action${zoneTab === 'pins' ? ' active' : ''}`} title={t('rooms.chatPins')} aria-label={t('rooms.chatPins')}
-          aria-pressed={zoneTab === 'pins'} onClick={() => setZoneTab(v => v === 'pins' ? 'chat' : 'pins')}><Icon name="pin" size={13} />{pins.length > 0 && <span>{pins.length}</span>}</button>
-        {/* No detach button here: the tab's "Move to ▸ New window" is the ONE way
-            a panel leaves the room, for every panel — and when this zone holds only
-            chat its strip is hidden, so the handle below IS that tab's menu. */}
-        {soloHandle}
+        <RoomContentTabs<typeof zoneTab> id={viewsId} label={t('rooms.chat')} active={zoneTab}
+          onSelect={setZoneTab} wrap tabs={[
+            { id: 'chat', label: t('rooms.chat'), icon: 'message-square', panelId },
+            { id: 'history', label: t('rooms.history'), icon: 'clock', panelId },
+            { id: 'pins', label: t('rooms.chatPins'), icon: 'pin', iconOnly: true, badge: pins.length, panelId },
+          ]} />
+        <div className="room-chat-zone-actions">
+          <button type="button" className={`room-zone-action room-zone-search${searchOpen && zoneTab === 'chat' ? ' active' : ''}`}
+            aria-label={t('rooms.chatSearch')} aria-expanded={searchOpen && zoneTab === 'chat'} title={t('rooms.chatSearch')}
+            onClick={() => {
+              setZoneTab('chat');
+              if (!searchOpen || zoneTab !== 'chat') {
+                setSearchOpen(true);
+              } else {
+                setChatQuery('');
+                setFilters(EMPTY_CHAT_FILTER);
+                setFiltersExpanded(false);
+                setSearchOpen(false);
+              }
+            }}>
+            <Icon name="search" size={15} />
+          </button>
+          {soloHandle}
+        </div>
       </div>
       {zoneTab === 'history' ? (
-        <div className="room-chat room-zone-history">
+        <div className="room-chat room-zone-history" role="tabpanel" id={panelId} aria-labelledby={panelLabel} tabIndex={0}>
           {room.history.length === 0 ? (
             <div className="room-files-empty">{t('rooms.historyEmpty')}</div>
           ) : (
@@ -482,7 +481,7 @@ export const RoomChat: React.FC<{
           )}
         </div>
       ) : zoneTab === 'pins' ? (
-        <div className="room-chat room-chat-pins">
+        <div className="room-chat room-chat-pins" role="tabpanel" id={panelId} aria-labelledby={panelLabel} tabIndex={0}>
           <div className="room-chat-pins-intro">
             <h3>{t('rooms.chatPins')}</h3>
             <p className="room-chat-tools-hint">{t('rooms.chatPinsHint')}</p>
@@ -502,7 +501,7 @@ export const RoomChat: React.FC<{
           })}</div>}
         </div>
       ) : (
-      <div className="room-chat">
+      <div className="room-chat" role="tabpanel" id={panelId} aria-labelledby={panelLabel}>
         {chatCardMember && chatCardFor && (
           <ProfileCard
             member={chatCardMember}
@@ -622,10 +621,10 @@ export const RoomChat: React.FC<{
                           setChatCardFor((cur) => (cur?.memberId === m.memberId ? null : { memberId: m.memberId, anchor }));
                         }}
                       >
-                        <Avatar seed={profile?.avatarSeed ?? m.avatarSeed} img={profile?.avatarImg} size={28} />
+                        <Avatar seed={live.avatarSeed} memberId={live.memberId} img={live.avatarImg} size={28} />
                       </button>
                     ) : (
-                      <Identicon seed={m.avatarSeed} size={28} />
+                      <Identicon seed={m.avatarSeed} memberId={m.memberId} size={28} />
                     ))}
                     <div className="room-chat-bubble-wrap">
                       {!mine && !cont && <span className="room-chat-author" title={m.memberId} style={profile?.color ? { color: profile.color } : undefined}>
@@ -787,13 +786,14 @@ export const RoomChat: React.FC<{
                   // mousedown, not click — a click would blur the textarea first.
                   onMouseDown={(e) => { e.preventDefault(); insertMention(m.name); }}
                 >
-                  <Identicon seed={m.avatarSeed} size={18} />
+                  <Identicon seed={m.avatarSeed} memberId={m.memberId} size={18} />
                   <span style={m.color ? { color: m.color } : undefined}>{m.name}</span>
                 </button>
               ))}
             </div>
           )}
-          <div className="room-chat-compose-row">
+          <div className="room-chat-compose-row room-glass-panel">
+            <PanelRefraction />
             <textarea
               ref={composeRef}
               className="rooms-input room-chat-input"

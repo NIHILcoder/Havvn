@@ -29,13 +29,15 @@ import { ROOM_VOICE_PARTICIPANTS } from '../../shared/room-voice-policy';
  * live "who has what" view of the shared manifest.
  */
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useId } from 'react';
 import { firstSteps } from '../utils/first-steps';
 import type { NavigationTarget } from '../commands/appCommands';
 import { RoomChat } from './rooms/RoomChat';
 import { RoomFileBudgetInfo } from './rooms/RoomFileBudgetInfo';
 import { RoomReceiveActivity } from './rooms/RoomReceiveActivity';
 import { roomFileAutoFetch, roomFileReceiveActions, selectRoomFiles, type FileSelectionGesture } from './rooms/roomFileSelection';
+import { RoomPublications } from './rooms/RoomPublications';
+import { isRoomPublicationPath, type RoomPublicationOpenRequest } from '../../shared/room-publications';
 import { fileRequestText, roomNotifyMode, type RoomNotifyMode } from '../../shared/room-chat-tools';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
@@ -54,11 +56,13 @@ import { useHostWindow, resolveHostWindow, portalTargetFor } from '../utils/host
 import { useHostToast, bindToastRealm } from '../utils/hostToast';
 import { LiveAnnouncer, announcerHub } from '../utils/liveAnnouncer';
 import { RoomFilesPrefs, loadRoomFilesPrefs, saveRoomFilesPrefs, loadRoomSort, saveRoomSort, loadRoomSortDir, saveRoomSortDir, SORT_NATURAL_DIR, RoomFilesSortDir, loadCollapsedFolders, saveCollapsedFolders, clearRoomFilesPrefs } from '../utils/roomFilesPrefs';
-import { ContextMenu } from '../components/ContextMenu';
+import { ContextMenu, type ContextMenuAnchor } from '../components/ContextMenu';
 import { RoomLanPanel } from './rooms/RoomLanPanel';
 import { RoomServerPanel } from './rooms/RoomServerPanel';
 import { RoomWorkspaceMenu } from './rooms/RoomWorkspaceMenu';
 import { WatchReadyGate } from './rooms/WatchReadyGate';
+import { PanelRefraction } from '../components/GlassRefraction';
+import { PlayerMenu } from '../components/PlayerMenu';
 import { RoomActionHint } from './rooms/RoomActionHint';
 import { checkRoomAction } from '../../shared/room-preflight';
 import { applyServerView, loadServerView, type RoomWorkspace } from './rooms/roomWorkspace';
@@ -83,6 +87,7 @@ import {
 import { soloHandleZone, pttWindowSet } from './rooms/roomDock';
 import type { LanDiagReportView } from './rooms/LanDiagnosticsModal';
 import { avatarCandidates } from '../components/Identicon';
+import { parseSpiralReceipt, SPIRAL_AUTHORITY } from '../../shared/spiral-roll';
 import { groupFilesByHierarchy, wantAutoFetch, FOLDER_ICONS } from '../../shared/room-folders';
 import { sanitizeProfileColor, sanitizeProfileStatus, PROFILE_COLOR_RE, PROFILE_NAME_MAX, publicRoomName } from '../../shared/profile';
 import { isRoomInvite } from '../../shared/room-invite';
@@ -103,6 +108,11 @@ import { usePopout } from '../utils/popout';
 import { formatBytes, formatSpeed, cleanError } from '../utils/format-helpers';
 import { useTranslation } from '../utils/i18nContext';
 import './RoomsPage.css';
+import './rooms/RoomWatch.css';
+import { RoomVoicePeerControls } from './rooms/RoomVoicePeerControls';
+import { RoomLobby } from './rooms/RoomLobby';
+import './rooms/RoomLobby.css';
+import './rooms/RoomWorkspaceGlass.css';
 
 const isPlayable = (name: string): boolean => classifyMediaKind(name) !== 'other';
 // Rooms file-list kind: images are a display category (thumbnail/lightbox) layered
@@ -205,9 +215,11 @@ interface RoomsPageProps {
   /** Invite from a havvn://join/<invite> deep link — opens a prefilled Join dialog. */
   pendingJoinInvite?: string | null;
   onJoinInviteHandled?: () => void;
+  publicationRequest?: RoomPublicationOpenRequest | null;
+  onPublicationHandled?: (requestId: number) => void;
 }
 
-const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focusRoomId, onFocusHandled, onRoomSelected, pendingJoinInvite, onJoinInviteHandled }) => {
+const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focusRoomId, onFocusHandled, onRoomSelected, pendingJoinInvite, onJoinInviteHandled, publicationRequest, onPublicationHandled }) => {
   const { t } = useTranslation();
   const [profile, setProfile] = useState<RoomProfile | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -224,7 +236,9 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   // Lightweight inline dialogs
-  const [dialog, setDialog] = useState<null | 'create' | 'join' | 'profile' | 'invite' | 'guests' | 'leave'>(null);
+  const [dialog, setDialog] = useState<null | 'lobby' | 'create' | 'join' | 'profile' | 'invite' | 'guests' | 'leave'>(null);
+  const [revealedRoom, setRevealedRoom] = useState<string | null>(null);
+  useEffect(() => { setRevealedRoom(null); }, [dialog, selectedId]);
   const [entryName, setEntryName] = useState('');
   useEffect(() => {
     if (dialog === 'create' || dialog === 'join') setEntryName(profile?.name ?? '');
@@ -262,6 +276,20 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   const [profileName, setProfileName] = useState('');
   const [profileSeed, setProfileSeed] = useState('');
   const [avatarPool, setAvatarPool] = useState<string[]>([]);
+  const [spiralDraw, setSpiralDraw] = useState<{ memberId: string; seeds: string[]; readyAt: number }>();
+  const [spiralClock, setSpiralClock] = useState(0);
+  const [spiralRolling, setSpiralRolling] = useState(false);
+  const [spiralUnavailable, setSpiralUnavailable] = useState(false);
+  const spiralPending = useRef(false);
+  const profileDraw = spiralDraw?.memberId === profile?.memberId ? spiralDraw : undefined;
+  const spiralReadyAt = profileDraw?.readyAt ?? 0;
+  const spiralSeconds = Math.max(0, Math.ceil((spiralReadyAt - spiralClock) / 1000));
+  useEffect(() => {
+    if (dialog !== 'profile' || spiralSeconds === 0) return;
+    const nextSecondAt = spiralReadyAt - (spiralSeconds - 1) * 1000;
+    const timer = setTimeout(() => setSpiralClock(Date.now()), Math.max(1, nextSecondAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [dialog, spiralReadyAt, spiralSeconds, spiralClock]);
   const [profileColor, setProfileColor] = useState('');
   const [profileStatus, setProfileStatus] = useState('');
   // Browser-join URL for the invite dialog (public trackers omitted from the
@@ -605,14 +633,42 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
     if (!profile) return;
     setProfileName(profile.name);
     setProfileSeed(profile.avatarSeed);
-    setAvatarPool(avatarCandidates(2, profile.avatarSeed));
+    setSpiralClock(Date.now());
+    setAvatarPool(avatarCandidates(2, profile.avatarSeed, profileDraw?.seeds));
     setProfileColor(profile.color || '');
     setProfileStatus(profile.status || '');
     setDialog('profile');
   };
 
+  const shuffleAvatars = async () => {
+    if (!profile || busy || spiralSeconds || spiralPending.current) return;
+    const current = profileSeed;
+    if (!SPIRAL_AUTHORITY.url || !SPIRAL_AUTHORITY.publicKey) {
+      setAvatarPool(avatarCandidates(2, current));
+      return;
+    }
+    spiralPending.current = true;
+    setSpiralRolling(true);
+    try {
+      const result = await window.api.rooms.rollSpiralAvatars().catch(() => ({ status: 'unavailable' as const }));
+      if (result.status === 'unavailable') {
+        setSpiralUnavailable(true);
+        setAvatarPool(avatarCandidates(2, current, profileDraw?.seeds));
+        return;
+      }
+      const now = Date.now();
+      setSpiralUnavailable(false);
+      setSpiralClock(now);
+      setSpiralDraw({ memberId: profile.memberId, seeds: result.seeds, readyAt: now + result.retryAfterMs });
+      setAvatarPool(avatarCandidates(2, current, result.seeds));
+    } finally {
+      spiralPending.current = false;
+      setSpiralRolling(false);
+    }
+  };
+
   const handleSaveProfile = async () => {
-    if (busy || dialogPending.current) return;
+    if (busy || dialogPending.current || spiralPending.current) return;
     dialogPending.current = true;
     setBusy(true);
     try {
@@ -654,6 +710,16 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
     else window.dispatchEvent(new CustomEvent('room-reveal-panel', { detail: { roomId: target.roomId, panel: taskRequest.action } }));
   }, [taskRequest, loading, busy, rooms, selectedId, room, loadError, onTaskHandled, handleAddFiles, t]);
 
+  useEffect(() => {
+    if (!publicationRequest || loading) return;
+    const { requestId, roomId } = publicationRequest;
+    if (!rooms.some(item => item.roomId === roomId) || (selectedId === roomId && loadError)
+      || (room?.roomId === roomId && (room.kicked || room.e2e))) {
+      onPublicationHandled?.(requestId);
+      toast.error(t('rooms.publications.openError.missing'));
+    }
+  }, [publicationRequest, loading, rooms, selectedId, loadError, room, onPublicationHandled, toast, t]);
+
   if (loading) {
     return <div className="rooms-page"><div className="page-loading">{t('common.loading')}</div></div>;
   }
@@ -661,25 +727,34 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
   return (
     <div className="rooms-page">
       {/* Header */}
-      <div className="rooms-header">
+      <div className="rooms-header room-glass-panel">
+        <PanelRefraction />
         <h1 className="page-title">
-          <Icon name="users" size={20} />
-          {t('rooms.title')}
+          {rooms.length ? (
+            <button type="button" className="rooms-lobby-open" aria-haspopup="dialog" title={t('rooms.lobby')}
+              aria-label={t('rooms.lobby')} onClick={() => setDialog('lobby')}>
+              <Icon name="users" size={20} /> {t('rooms.title')}
+              <span>{rooms.length}</span><Icon name="chevron-down" size={15} />
+            </button>
+          ) : <><Icon name="users" size={20} /> {t('rooms.title')}</>}
         </h1>
         <div className="rooms-header-actions">
-          <Button variant="secondary" size="sm" icon={<Icon name="server" size={14} />} onClick={() => setLocalServersOpen(true)}>
+          <Button variant="secondary" size="sm" className="rooms-local-servers-btn" title={t('rooms.server.local.title')}
+            aria-label={t('rooms.server.local.title')} icon={<Icon name="server" size={14} />} onClick={() => setLocalServersOpen(true)}>
             {t('rooms.server.local.title')}{localServers.length > 0 ? ` (${localServers.filter(instance => instance.status === 'running' || instance.status === 'starting').length}/${localServers.length})` : ''}
           </Button>
           {profile && (
-            <button className="rooms-profile-chip" onClick={openProfile} title={t('rooms.editProfile')}>
-              <Avatar seed={profile.avatarSeed} img={profile.avatarImg} size={28} ring />
-              <span style={profile.color ? { color: profile.color } : undefined}>{publicRoomName(profile.name, profile.memberId)}</span>
+            <button className="rooms-profile-chip" onClick={openProfile} title={t('rooms.editProfile')} aria-label={t('rooms.editProfile')}>
+              <Avatar seed={profile.avatarSeed} memberId={profile.memberId} img={profile.avatarImg} size={28} ring />
+              <span className="rooms-profile-name" style={profile.color ? { color: profile.color } : undefined}>{publicRoomName(profile.name, profile.memberId)}</span>
             </button>
           )}
-          <Button variant="secondary" size="sm" onClick={() => setDialog('join')} icon={<Icon name="link" size={14} />}>
+          <Button variant="secondary" size="sm" title={t('rooms.join')} aria-label={t('rooms.join')}
+            onClick={() => setDialog('join')} icon={<Icon name="link" size={14} />}>
             {t('rooms.join')}
           </Button>
-          <Button variant="primary" size="sm" onClick={() => { setCreateName(''); setDialog('create'); }} icon={<Icon name="plus" size={14} />}>
+          <Button variant="primary" size="sm" title={t('rooms.create')} aria-label={t('rooms.create')}
+            onClick={() => { setCreateName(''); setDialog('create'); }} icon={<Icon name="plus" size={14} />}>
             {t('rooms.create')}
           </Button>
         </div>
@@ -728,6 +803,8 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
             ) : (
               <RoomDetail
                 room={room}
+                publicationRequest={publicationRequest?.roomId === room.roomId ? publicationRequest : undefined}
+                onPublicationHandled={onPublicationHandled}
                 onDiagnostics={() => setDiagnosticRoomId(room.roomId)}
                 suspended={rooms.find((r) => r.roomId === room.roomId)?.suspended === true}
                 notifyMode={roomNotifyMode(rooms.find((r) => r.roomId === room.roomId) ?? {})}
@@ -764,6 +841,12 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
 
       {diagnosticRoomId && <RoomDiagnostics roomId={diagnosticRoomId} onClose={() => setDiagnosticRoomId(null)} />}
       {/* ── Dialogs (shared Ember Modal shell) ──────────────────────────── */}
+      {dialog === 'lobby' && (
+        <RoomLobby rooms={rooms} selectedId={selectedId} onClose={() => setDialog(null)}
+          onSelect={id => { setSelectedId(id); setDialog(null); }}
+          onJoin={() => { setJoinCode(''); setJoinError(''); setDialog('join'); }}
+          onCreate={() => { setCreateName(''); setDialog('create'); }} />
+      )}
       {dialog === 'create' && (
         <Modal
           title={t('rooms.createTitle')} icon="plus" busy={busy} onClose={() => setDialog(null)}
@@ -824,7 +907,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
         </Modal>
       )}
 
-      {localServersOpen && <Modal title={t('rooms.server.local.title')} icon="server" size="lg" className="room-local-servers-modal" onClose={() => setLocalServersOpen(false)}>
+      {localServersOpen && <Modal title={t('rooms.server.local.title')} icon="server" size="xl" className="room-local-servers-modal" onClose={() => setLocalServersOpen(false)}>
         <p className="rooms-modal-desc">{t('rooms.server.local.summary').replace('{running}', String(localServers.filter(instance => instance.status === 'running' || instance.status === 'starting').length)).replace('{schedules}', String(localServers.filter(instance => instance.scheduleEnabled && !instance.lifecyclePaused && (instance.scheduleRules ?? 0) > 0).length))}</p>
         <RoomServerPanel roomId="" showTitle={false} />
       </Modal>}
@@ -854,11 +937,11 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
           title={t('rooms.profileTitle')} icon="user" busy={busy} onClose={() => setDialog(null)}
           footer={<>
             <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>{t('common.cancel')}</Button>
-            <Button variant="primary" onClick={handleSaveProfile} loading={busy}>{t('common.save')}</Button>
+            <Button variant="primary" onClick={handleSaveProfile} loading={busy} disabled={spiralRolling}>{t('common.save')}</Button>
           </>}
         >
           <div className="rooms-profile-edit">
-            <Identicon seed={profileSeed} size={64} ring />
+            <Identicon seed={profileSeed} memberId={profile.memberId} size={64} ring />
             <div className="rooms-profile-fields">
               <input
                 className="rooms-input" data-autofocus
@@ -915,24 +998,31 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
           </div>
           <div className="rooms-avatar-pick-head">
             <span className="rooms-avatar-pick-label">{t('rooms.avatarPick')}</span>
-            <button type="button" disabled={busy} className="rooms-avatar-shuffle" onClick={() => setAvatarPool(avatarCandidates(2, profileSeed))} title={t('rooms.avatarShuffle')}>
-              <Icon name="refresh" size={13} /> {t('rooms.avatarShuffle')}
+            <button type="button" disabled={busy || spiralRolling || spiralSeconds > 0} className="rooms-avatar-shuffle" onClick={shuffleAvatars} title={t('rooms.avatarShuffle')}>
+              <Icon name="refresh" size={13} /> {spiralRolling ? t('rooms.spiralRolling') : t('rooms.avatarShuffle')}
+              {spiralSeconds > 0 && ` (${t('rooms.spiralSeconds').replace('{n}', String(spiralSeconds))})`}
             </button>
           </div>
           <div className="rooms-avatar-grid">
-            {avatarPool.map((seed) => (
-              <button key={seed} type="button" disabled={busy} className={`rooms-avatar-option ${seed === profileSeed ? 'active' : ''}`} onClick={() => setProfileSeed(seed)} aria-pressed={seed === profileSeed}>
-                <Identicon seed={seed} size={44} />
-              </button>
-            ))}
+            {avatarPool.map((seed) => {
+              const label = parseSpiralReceipt(seed, profile.memberId) ? 'SPIRAL' : undefined;
+              return (
+                <button key={seed} type="button" disabled={busy || spiralRolling} className={`rooms-avatar-option ${seed === profileSeed ? 'active' : ''}`} onClick={() => setProfileSeed(seed)} aria-pressed={seed === profileSeed} title={label} aria-label={label}>
+                  <Identicon seed={seed} memberId={profile.memberId} size={44} />
+                </button>
+              );
+            })}
           </div>
+          {(spiralUnavailable || !SPIRAL_AUTHORITY.url || !SPIRAL_AUTHORITY.publicKey) && (
+            <p className="rooms-modal-desc" role="status">{t('rooms.spiralUnavailable')}</p>
+          )}
           <p className="rooms-modal-desc">{t('rooms.profileDesc')}</p>
         </Modal>
       )}
 
       {dialog === 'invite' && room && (
         <Modal
-          title={t('rooms.inviteTitle')} icon="share-2" onClose={() => setDialog(null)}
+          title={t('rooms.inviteTitle')} icon="share-2" bodyClassName="rooms-invite-body" onClose={() => setDialog(null)}
           footer={<Button variant="primary" onClick={() => setDialog(null)}>{t('common.done')}</Button>}
         >
           <p className="rooms-modal-desc">{t(PUBLIC_BROWSER_SHARING_ENABLED ? 'rooms.inviteDesc' : 'rooms.inviteAppDesc')}</p>
@@ -958,7 +1048,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
                 {room.topic && <p className="rooms-invite-preview-topic">{room.topic}</p>}
                 <div className="rooms-invite-preview-avatars">
                   {shown.map((m) => (
-                    <Identicon key={m.memberId} seed={m.avatarSeed} size={28} title={m.name} />
+                    <Identicon key={m.memberId} seed={m.avatarSeed} memberId={m.memberId} size={28} title={m.name} />
                   ))}
                   {room.members.length > shown.length && (
                     <span className="rooms-invite-preview-more">+{room.members.length - shown.length}</span>
@@ -1004,9 +1094,19 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
           >
             <Icon name="link" size={14} /> {t('rooms.copyLink')}
           </button>
-          <div className="rooms-invite-code" onClick={() => copy(room.code, t('rooms.codeCopied'))} title={t('rooms.copyCode')}>
-            <span>{room.code}</span>
-            <Icon name="copy" size={16} />
+          <div className="rooms-invite-short">
+            <button type="button" className="rooms-invite-code" onClick={() => copy(room.code, t('rooms.codeCopied'))}
+              aria-label={revealedRoom === room.roomId ? `${t('rooms.invite.copyCode')} · ${room.code}` : t('rooms.invite.copyCode')}
+              title={t('rooms.invite.copyCode')}>
+              <span>{revealedRoom === room.roomId ? room.code : '•••• ••••'}</span>
+              <Icon name="copy" size={16} />
+            </button>
+            <button type="button" className="rooms-invite-reveal"
+              onClick={() => setRevealedRoom(revealedRoom === room.roomId ? null : room.roomId)}
+              aria-label={t(revealedRoom === room.roomId ? 'rooms.invite.hideCode' : 'rooms.invite.showCode')}
+              title={t(revealedRoom === room.roomId ? 'rooms.invite.hideCode' : 'rooms.invite.showCode')}>
+              <Icon name={revealedRoom === room.roomId ? 'eye-off' : 'eye'} size={16} />
+            </button>
           </div>
           <p className="rooms-invite-browser-hint">{t('rooms.inviteCodeTrust')}</p>
           <p className="rooms-invite-browser-hint">{t('rooms.inviteAccess')}</p>
@@ -1095,6 +1195,8 @@ const joinErrorKey = (e: unknown):
 // RoomDetail's container; only the section-internal file→folder reassign is here.
 interface FilesPanelProps {
   room: RoomState;
+  publicationRequest?: RoomPublicationOpenRequest;
+  onPublicationHandled?: (requestId: number) => void;
   onAddFiles: (folderId?: string) => void;
   /** OS files dropped onto a specific section/subfolder (paths resolved). */
   onDropFiles: (paths: string[], folderId?: string) => void;
@@ -1107,8 +1209,6 @@ interface FilesPanelProps {
   onWatchJoin: (file: RoomFile) => void;
   /** Live watch-session member counts per fileId (row badges). */
   watchCounts: Record<string, number>;
-  /** Open the invite dialog (the empty-room onboarding CTA). */
-  onInvite: () => void;
   onShared: (state: RoomState) => void;
   onToggleAutoFetch: (autoFetch: boolean) => void;
   busy: boolean;
@@ -1124,7 +1224,7 @@ interface FilesPanelProps {
   soloHandle?: React.ReactNode;
 }
 
-export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, onDropFiles, onCreateFolder, onUpdateFolder, onDeleteFolder, onAssignFile, onWatch, onWatchJoin, watchCounts, onInvite, onShared, onToggleAutoFetch, busy, showTitle = true, soloHandle }) => {
+export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, publicationRequest, onPublicationHandled, onAddFiles, onDropFiles, onCreateFolder, onUpdateFolder, onDeleteFolder, onAssignFile, onWatch, onWatchJoin, watchCounts, onShared, onToggleAutoFetch, busy, showTitle = true, soloHandle }) => {
   const { t } = useTranslation();
   const { confirm } = useConfirm();
   // Realm-routed toasts: this panel can be torn onto another monitor, and the
@@ -1138,6 +1238,8 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   const [fileQuery, setFileQuery] = useState('');
   const [syncRootCount, setSyncRootCount] = useState(0);
   const syncEnabled = room.members.some(member => member.isSelf && member.capabilities?.includes('file-sync-v1'));
+  const syncCheck = syncEnabled ? checkRoomAction(room, 'file-sync') : undefined;
+  const budget = room.resources && <RoomFileBudgetInfo key={room.roomId} resources={room.resources} />;
   const [sortKey, setSortKeyRaw] = useState<'added' | 'name' | 'size' | 'status' | 'author'>(() => loadRoomSort(room.roomId));
   const [sortDir, setSortDirRaw] = useState<RoomFilesSortDir>(() => loadRoomSortDir(room.roomId, loadRoomSort(room.roomId)));
   // Switching the sort key resets the direction to that key's natural one.
@@ -1152,6 +1254,15 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   const [typeFilter, setTypeFilter] = useState<'all' | 'video' | 'audio' | 'image' | 'other'>('all');
   const [onlyMine, setOnlyMine] = useState(false);
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const filtering = !!fileQuery.trim() || typeFilter !== 'all' || onlyMine || onlyMissing;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const resetFilters = () => {
+    setFileQuery('');
+    setTypeFilter('all');
+    setOnlyMine(false);
+    setOnlyMissing(false);
+    searchInput.current?.focus();
+  };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selecting = selected.size > 0;
   const selectionAnchor = useRef<string | null>(null);
@@ -1160,9 +1271,13 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   const bulkBusyRef = useRef(false);
   const bulkRun = useRef(0);
   const latestRoom = useRef(room);
+  const filesScrollRef = useRef<HTMLDivElement>(null);
+  const bulkBarRef = useRef<HTMLDivElement>(null);
   latestRoom.current = room;
   useEffect(() => () => { bulkRun.current++; bulkBusyRef.current = false; }, []);
   const clearSelection = useCallback(() => {
+    const toolbar = bulkBarRef.current;
+    if (toolbar?.contains(toolbar.ownerDocument.activeElement)) filesScrollRef.current?.focus({ preventScroll: true });
     selectionAnchor.current = null;
     setSelected(new Set());
   }, []);
@@ -1188,12 +1303,19 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
     doc.addEventListener('keydown', onKey);
     return () => { doc.removeEventListener('mousedown', onDown); doc.removeEventListener('keydown', onKey); };
   }, [viewOpen, host]);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => loadCollapsedFolders(room.roomId));
+  const [savedCollapsed, setCollapsed] = useState<Set<string>>(() => loadCollapsedFolders(room.roomId));
+  // Reveal matches without overwriting the user's normal folder layout.
+  const [filteredCollapsed, setFilteredCollapsed] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    setFilteredCollapsed(previous => previous.size ? new Set() : previous);
+  }, [room.roomId, fileQuery, typeFilter, onlyMine, onlyMissing]);
+  const collapsed = filtering ? filteredCollapsed : savedCollapsed;
   const toggleCollapsed = (key: string) => {
-    setCollapsed((prev) => {
+    const update = filtering ? setFilteredCollapsed : setCollapsed;
+    update((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key); else next.add(key);
-      saveCollapsedFolders(room.roomId, next);
+      if (!filtering) saveCollapsedFolders(room.roomId, next);
       return next;
     });
   };
@@ -1275,25 +1397,24 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   const hasFolders = folders.length > 0;
   const grouped = useMemo(() => {
     const g = groupFilesByHierarchy(visibleFiles, room.folders ?? []);
-    if (!fileQuery.trim()) return g;
+    if (!filtering) return g;
     // During an active search, hide empty folders/sections so matches aren't buried.
     return g
       .map((s) => ({ ...s, children: s.children.filter((c) => c.files.length > 0) }))
       .filter((s) => s.files.length > 0 || s.children.length > 0);
-  }, [visibleFiles, room.folders, fileQuery]);
+  }, [visibleFiles, room.folders, filtering]);
   // Follow the actual row order: child folders precede a section's own files.
   // Virtualized rows count even when offscreen; collapsed folders do not.
   const selectionOrder = useMemo(() => {
     if (!hasFolders) return visibleFiles.map(file => file.fileId);
-    const searching = !!fileQuery.trim();
     return grouped.flatMap(section => {
-      if (!searching && collapsed.has(section.section?.id ?? 'uncategorized')) return [];
+      if (collapsed.has(section.section?.id ?? 'uncategorized')) return [];
       return [
-        ...section.children.flatMap(child => !searching && collapsed.has(child.folder!.id) ? [] : child.files.map(file => file.fileId)),
+        ...section.children.flatMap(child => collapsed.has(child.folder!.id) ? [] : child.files.map(file => file.fileId)),
         ...section.files.map(file => file.fileId),
       ];
     });
-  }, [hasFolders, visibleFiles, grouped, collapsed, fileQuery]);
+  }, [hasFolders, visibleFiles, grouped, collapsed]);
   const toggleSelect = useCallback((fileId: string, gesture: FileSelectionGesture = {}) => {
     if (bulkBusyRef.current || !selectionOrder.includes(fileId)) return;
     const anchor = selectionAnchor.current;
@@ -1306,7 +1427,8 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
     setSelected(new Set(selectionOrder));
   };
   const handleSelectionKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || bulkBusyRef.current || (event.target as Element).closest('input:not([type="checkbox"]),textarea,select,[contenteditable="true"]')) return;
+    if (event.defaultPrevented || bulkBusyRef.current || !event.currentTarget.contains(event.target as Node)
+      || (event.target as Element).closest('input:not([type="checkbox"]),textarea,select,[contenteditable="true"]')) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && selectionOrder.length) {
       event.preventDefault(); event.stopPropagation(); selectAllShown();
     } else if (event.key === 'Escape' && selecting && !isModalOpen()) {
@@ -1317,6 +1439,10 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   const pendingApproval = room.files.filter(file => room.transfers[file.fileId]?.phase === 'awaiting-approval');
   const shownIds = new Set(selectionOrder);
   const hiddenSelected = [...selected].filter(id => !shownIds.has(id)).length;
+  const selectionDetail = [
+    bulkProgress && t('rooms.selection.progress').replace('{done}', String(bulkProgress.done)).replace('{total}', String(bulkProgress.total)),
+    hiddenSelected > 0 && t('rooms.selection.hidden').replace('{n}', String(hiddenSelected)),
+  ].filter(Boolean).join(' · ');
   const beginBulk = (action: NonNullable<typeof bulkBusy>) => {
     if (bulkBusyRef.current || busy || room.kicked) return null;
     bulkBusyRef.current = true; setBulkBusy(action);
@@ -1414,7 +1540,6 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
   // downloading adds a progress bar, the action cluster can wrap).
   const filesPanelRef = useRef<HTMLDivElement>(null);
   const filesControlsRef = useRef<HTMLDivElement>(null);
-  const filesScrollRef = useRef<HTMLDivElement>(null);
   const [panelScrollMargin, setPanelScrollMargin] = useState<number | null>(null);
   const flatList = !hasFolders && visibleFiles.length > 0;
   useEffect(() => { setSyncRootCount(0); }, [room.roomId]);
@@ -1476,7 +1601,9 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
       if (types.includes('Files') && !room.kicked) {
         e.preventDefault(); e.stopPropagation();
         setDragOverKey(null);
-        const paths = Array.from(e.dataTransfer.files)
+        const files = Array.from(e.dataTransfer.files).filter(file => !isRoomPublicationPath(file.name));
+        if (!files.length) return;
+        const paths = files
           .map((f) => { try { return window.api.getPathForFile(f); } catch { return ''; } })
           .filter(Boolean);
         // Virtual files (mail attachments, images dragged from a browser)
@@ -1662,108 +1789,75 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
         </div>
       </div>
 
-      {syncEnabled && <RoomActionHint check={checkRoomAction(room, 'file-sync')} />}
-      {syncEnabled && <RoomWorkspaceTools key={room.roomId} roomId={room.roomId} disabled={!!busy || !!room.kicked} onRootsChange={setSyncRootCount} />}
+      {syncCheck && syncCheck.status !== 'unknown' && <RoomActionHint check={syncCheck} />}
+      {syncCheck ? <RoomWorkspaceTools key={room.roomId} roomId={room.roomId} disabled={!!busy || !!room.kicked}
+        onRootsChange={setSyncRootCount} toolbarEnd={budget}
+        hint={syncCheck.status === 'unknown' ? `${t(`rooms.preflight.reason.${syncCheck.reason}`)} ${t(`rooms.preflight.next.${syncCheck.next}`)}` : undefined} />
+        : budget && <div className="room-files-tools">{budget}</div>}
 
       {room.files.length > 0 && (
-        <div className="room-file-search">
+        <div className="room-file-search room-glass-panel">
+          <PanelRefraction />
           <Icon name="search" size={13} />
           <input
+            ref={searchInput}
+            aria-label={t('rooms.fileSearch')}
             type="text"
             placeholder={t('rooms.fileSearch')}
             value={fileQuery}
             onChange={(e) => setFileQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') setFileQuery(''); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && fileQuery) { e.stopPropagation(); setFileQuery(''); }
+            }}
           />
+          {filtering && <span className="room-filter-count" role="status">{visibleFiles.length} / {room.files.length}</span>}
+          {(filtering || fileQuery) && <button className="room-filter-clear" type="button" onClick={resetFilters}
+            title={t('views.clearFilters')} aria-label={t('views.clearFilters')}><Icon name="x" size={14} /></button>}
         </div>
       )}
 
-      {(room.files.length > 1 || room.resources) && (
+      {room.files.length > 1 && (
         <div className="room-file-toolbar">
-          {room.files.length > 1 && (
-            <>
-              <Select
-                className="room-file-select"
-                value={sortKey}
-                onChange={(v) => setSortKey(v as typeof sortKey)}
-                options={[
-                  { value: 'added', label: t('rooms.sort.added') },
-                  { value: 'name', label: t('rooms.sort.name') },
-                  { value: 'size', label: t('rooms.sort.size') },
-                  { value: 'status', label: t('rooms.sort.status') },
-                  { value: 'author', label: t('rooms.sort.author') },
-                ]}
-              />
-              <button
-                type="button"
-                className="room-newfolder-btn icon-only"
-                title={sortDir === 'asc' ? t('rooms.sortAsc') : t('rooms.sortDesc')}
-                aria-label={sortDir === 'asc' ? t('rooms.sortAsc') : t('rooms.sortDesc')}
-                onClick={toggleSortDir}
-              >
-                <Icon name={sortDir === 'asc' ? 'arrow-up' : 'arrow-down'} size={13} />
-              </button>
-            </>
-          )}
-          {room.resources && <RoomFileBudgetInfo key={room.roomId} resources={room.resources} />}
-          {room.files.length > 1 && <span className="room-file-chips">
+          <Select
+            className="room-file-select"
+            ariaLabel={t('downloads.sortBy')}
+            value={sortKey}
+            onChange={(v) => setSortKey(v as typeof sortKey)}
+            options={[
+              { value: 'added', label: t('rooms.sort.added') },
+              { value: 'name', label: t('rooms.sort.name') },
+              { value: 'size', label: t('rooms.sort.size') },
+              { value: 'status', label: t('rooms.sort.status') },
+              { value: 'author', label: t('rooms.sort.author') },
+            ]}
+          />
+          <button type="button" className="room-newfolder-btn icon-only" onClick={toggleSortDir}
+            title={sortDir === 'asc' ? t('rooms.sortAsc') : t('rooms.sortDesc')}
+            aria-label={sortDir === 'asc' ? t('rooms.sortAsc') : t('rooms.sortDesc')}>
+            <Icon name={sortDir === 'asc' ? 'arrow-up' : 'arrow-down'} size={13} />
+          </button>
+          <span className="room-file-chips">
             {([['all', t('rooms.filter.all')], ['video', t('rooms.filter.video')], ['audio', t('rooms.filter.audio')], ['image', t('rooms.filter.image')], ['other', t('rooms.filter.other')]] as const).map(([k, label]) => (
               <button
                 key={k}
                 type="button"
                 className={`room-file-chip${typeFilter === k ? ' active' : ''}`}
+                aria-pressed={typeFilter === k}
                 onClick={() => setTypeFilter(k)}
               >
                 {label}
               </button>
             ))}
-            <button type="button" className={`room-file-chip${onlyMine ? ' active' : ''}`} onClick={() => setOnlyMine((v) => !v)}>
+            <button type="button" aria-pressed={onlyMine} className={`room-file-chip${onlyMine ? ' active' : ''}`} onClick={() => setOnlyMine((v) => !v)}>
               {t('rooms.filter.mine')}
             </button>
-            <button type="button" className={`room-file-chip${onlyMissing ? ' active' : ''}`} onClick={() => setOnlyMissing((v) => !v)}>
+            <button type="button" aria-pressed={onlyMissing} className={`room-file-chip${onlyMissing ? ' active' : ''}`} onClick={() => setOnlyMissing((v) => !v)}>
               {t('rooms.filter.missing')}
             </button>
-          </span>}
-          {!selecting && room.files.length > 1 && <button type="button" className="room-file-select-btn" disabled={!!bulkBusy} title={t('rooms.selection.hint')} onClick={selectAllShown}>
+          </span>
+          <button type="button" className="room-file-select-btn" disabled={!!bulkBusy || !selectionOrder.length} title={t('rooms.selection.hint')} onClick={selectAllShown}>
             <Icon name="check-circle" size={13} /> {t('rooms.selectAll')}
-          </button>}
-        </div>
-      )}
-
-      {selecting && (
-        <div className="room-file-bulkbar" aria-busy={!!bulkBusy}>
-          <div className="room-file-bulk-summary">
-            <span className="room-file-bulk-count" role="status">
-              {t('rooms.selectedCount').replace('{n}', String(selected.size))}
-              {hiddenSelected > 0 && <span className="room-file-bulk-hidden">{t('rooms.selection.hidden').replace('{n}', String(hiddenSelected))}</span>}
-            </span>
-            <button type="button" className="room-file-select-btn" disabled={!!bulkBusy || !selectionOrder.length} onClick={selectAllShown} title={t('rooms.selectAll')} aria-label={t('rooms.selectAll')}>
-              <Icon name="check" size={13} /> {t('rooms.selection.all')}
-            </button>
-            <button type="button" className="room-file-select-btn icon-only" disabled={!!bulkBusy} onClick={clearSelection} title={t('rooms.clearSelection')} aria-label={t('rooms.clearSelection')}>
-              <Icon name="x" size={14} />
-            </button>
-          </div>
-          <div className="room-file-bulk-actions">
-            <button type="button" className="room-file-select-btn room-file-bulk-fetch" disabled={!!bulkBusy || busy || room.kicked || !receiveActions.fetch.length} onClick={() => void receiveSelected('fetch')}>
-              <Icon name={bulkBusy === 'fetch' ? 'loader' : 'download'} size={13} /> {t('rooms.fetch')}{receiveActions.fetch.length > 0 && <span>{receiveActions.fetch.length}</span>}
-            </button>
-            <button type="button" className="room-file-select-btn" disabled={!!bulkBusy || busy || room.kicked || !receiveActions.pause.length} onClick={() => void receiveSelected('pause')}>
-              <Icon name={bulkBusy === 'pause' ? 'loader' : 'pause'} size={13} /> {t('rooms.selection.pause')}{receiveActions.pause.length > 0 && <span>{receiveActions.pause.length}</span>}
-            </button>
-            <DropdownMenu portal renderTrigger={({ toggle }) => (
-              <button type="button" className="room-file-select-btn icon-only" disabled={!!bulkBusy || busy || room.kicked || !selected.size} onClick={toggle} title={t('rooms.selection.actions')} aria-label={t('rooms.selection.actions')}>
-                <Icon name="more-horizontal" size={14} />
-              </button>
-            )} items={[
-              ...(hasFolders ? [
-                ...folders.map(folder => ({ key: 'move-' + folder.id, label: t('rooms.moveToFolder') + ': ' + folderLabel(folder), icon: <Icon name="folder" size={14} />, onSelect: () => void moveSelected(folder.id) })),
-                { key: 'move-root', label: t('rooms.moveToFolder') + ': ' + t('rooms.folder.uncategorized'), icon: <Icon name="folder" size={14} />, onSelect: () => void moveSelected(null) },
-              ] : []),
-              { key: 'delete', label: t('rooms.deleteSelected'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: () => void removeSelected() },
-            ]} />
-          </div>
-          {bulkProgress && <span className="room-file-bulk-progress" role="status">{t('rooms.selection.progress').replace('{done}', String(bulkProgress.done)).replace('{total}', String(bulkProgress.total))}</span>}
+          </button>
         </div>
       )}
 
@@ -1799,33 +1893,9 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
       </div>
       <div className="room-files-scroll" ref={filesScrollRef} tabIndex={0} aria-label={t('rooms.sharedFiles')}>
       {!hasFolders ? (
-        room.files.length === 0 && syncRootCount === 0 ? (
-          // Empty-room onboarding: the three steps that bring a room to life.
-          <div className="room-onboard">
-            <p className="room-onboard-desc">{t('rooms.onboard.desc')}</p>
-            <div className="room-onboard-steps">
-              <button type="button" className="room-onboard-step" onClick={onInvite}>
-                <Icon name="share-2" size={16} /> {t('rooms.onboard.invite')}
-              </button>
-              <button type="button" className="room-onboard-step" onClick={() => onAddFiles()}>
-                <Icon name="file-plus" size={16} /> {t('rooms.onboard.add')}
-              </button>
-              {!room.voice.inVoice && (
-                <button
-                  type="button"
-                  className="room-onboard-step"
-                  onClick={() => {
-                    window.api.rooms.voice.join(room.roomId)
-                      .then((r) => { if (r?.warning) toast(r.warning, { icon: '⚠️' }); })
-                      .catch((e) => toast.error(String(e instanceof Error ? e.message : e)));
-                  }}
-                >
-                  <Icon name="mic" size={16} /> {t('rooms.onboard.voice')}
-                </button>
-              )}
-            </div>
-          </div>
-        ) : room.files.length === 0 ? <div className="room-files-empty">{t('rooms.workspace.filesInFolders')}</div> : visibleFiles.length === 0 ? (
+        room.files.length === 0 ? (
+          <div className="room-files-empty room-files-empty-compact">{t(syncRootCount ? 'rooms.workspace.filesInFolders' : 'rooms.files.none')}</div>
+        ) : visibleFiles.length === 0 ? (
           <div className="room-files-empty">{t('rooms.fileSearchEmpty')}</div>
         ) : (
           <div className="room-files room-files-virtual" style={{ height: fileVirtualizer.getTotalSize(), position: 'relative', flexShrink: 0 }}>
@@ -1849,8 +1919,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
           {grouped.map((sec) => {
             const key = sec.section?.id ?? 'uncategorized';
             const total = sec.files.length + sec.children.reduce((s, c) => s + c.files.length, 0);
-            // A live search force-expands so matches are never hidden.
-            const isCollapsed = !fileQuery.trim() && collapsed.has(key);
+            const isCollapsed = collapsed.has(key);
             const childCount = sec.section ? folders.filter((f) => f.parentId === sec.section!.id).length : 0;
             return (
               <div key={key} className={`room-folder-section${dragOverKey === key ? ' dragover' : ''}`} {...sectionDropProps(sec.section?.id ?? null, key)}>
@@ -1867,7 +1936,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
                     )}
                     {sec.children.map((c) => {
                       const cKey = c.folder!.id;
-                      const cCollapsed = !fileQuery.trim() && collapsed.has(cKey);
+                      const cCollapsed = collapsed.has(cKey);
                       return (
                         <div key={cKey} className={`room-subfolder${dragOverKey === cKey ? ' dragover' : ''}`} {...sectionDropProps(cKey, cKey)}>
                           {renderFolderHeader(c.folder, c.files.length, cCollapsed, cKey, { canNest: false, childCount: 0 })}
@@ -1893,28 +1962,68 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, onAddFiles, on
       )}
       </div>
 
-      <div className="room-files-actions">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="room-add-files"
-          disabled={busy}
-          onClick={() => setPickTransfer(true)}
-          icon={<Icon name="download" size={14} />}
-        >
-          {t('rooms.fromTransfers')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="room-add-files"
-          onClick={() => onAddFiles()}
-          loading={busy}
-          icon={<Icon name="file-plus" size={14} />}
-        >
-          {t('rooms.addFiles')}
-        </Button>
-
+      <div className="room-files-actions" data-selecting={selecting || undefined}>
+        {selecting ? (
+          <div className="room-file-bulkbar" ref={bulkBarRef} aria-busy={!!bulkBusy}>
+            <div className="room-file-bulk-status" role="status">
+              <span className="room-file-bulk-count">{t('rooms.selectedCount').replace('{n}', String(selected.size))}</span>
+              {selectionDetail && <span className="room-file-bulk-detail" title={selectionDetail}>{selectionDetail}</span>}
+            </div>
+            <div className="room-file-bulk-actions">
+              <button type="button" className="room-file-select-btn room-file-bulk-fetch"
+                disabled={!!bulkBusy || busy || room.kicked || !receiveActions.fetch.length}
+                onClick={() => void receiveSelected('fetch')} title={t('rooms.fetch')}
+                aria-label={`${t('rooms.fetch')} (${receiveActions.fetch.length})`}>
+                <Icon name={bulkBusy === 'fetch' ? 'loader' : 'download'} size={14} />
+                <span className="room-file-bulk-label">{t('rooms.fetch')}</span>
+                {receiveActions.fetch.length > 0 && <span className="room-file-bulk-number">{receiveActions.fetch.length}</span>}
+              </button>
+              <button type="button" className="room-file-select-btn room-file-bulk-pause"
+                disabled={!!bulkBusy || busy || room.kicked || !receiveActions.pause.length}
+                onClick={() => void receiveSelected('pause')} title={t('rooms.selection.pause')}
+                aria-label={`${t('rooms.selection.pause')} (${receiveActions.pause.length})`}>
+                <Icon name={bulkBusy === 'pause' ? 'loader' : 'pause'} size={14} />
+                <span className="room-file-bulk-label">{t('rooms.selection.pause')}</span>
+                {receiveActions.pause.length > 0 && <span className="room-file-bulk-number">{receiveActions.pause.length}</span>}
+              </button>
+              <DropdownMenu portal menuClassName="dropdown-menu room-file-bulk-menu" renderTrigger={({ open, toggle }) => (
+                <button type="button" className="room-file-select-btn icon-only" disabled={!!bulkBusy} onClick={toggle}
+                  aria-haspopup="menu" aria-expanded={open} title={t('rooms.selection.actions')} aria-label={t('rooms.selection.actions')}>
+                  <Icon name="more-horizontal" size={14} />
+                </button>
+              )} items={[
+                { key: 'all', label: t('rooms.selectAll'), icon: <Icon name="check-circle" size={14} />, disabled: !selectionOrder.length, onSelect: selectAllShown },
+                ...(receiveActions.pause.length > 0 ? [{ key: 'pause', label: t('rooms.selection.pause'), icon: <Icon name="pause" size={14} />, disabled: busy || room.kicked, onSelect: () => void receiveSelected('pause') }] : []),
+                ...(hasFolders ? [
+                  ...folders.map(folder => ({ key: 'move-' + folder.id, label: t('rooms.moveToFolder') + ': ' + folderLabel(folder), icon: <Icon name="folder" size={14} />, disabled: busy || room.kicked, onSelect: () => void moveSelected(folder.id) })),
+                  { key: 'move-root', label: t('rooms.moveToFolder') + ': ' + t('rooms.folder.uncategorized'), icon: <Icon name="folder" size={14} />, disabled: busy || room.kicked, onSelect: () => void moveSelected(null) },
+                ] : []),
+                { key: 'delete', label: t('rooms.deleteSelected'), icon: <Icon name="trash" size={14} />, disabled: busy || room.kicked, danger: true, onSelect: () => void removeSelected() },
+              ]} />
+              <button type="button" className="room-file-select-btn icon-only" disabled={!!bulkBusy} onClick={clearSelection}
+                title={t('rooms.clearSelection')} aria-label={t('rooms.clearSelection')}>
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="room-file-add-group">
+            <Button type="button" variant="ghost" size="sm" className="room-add-files"
+              onClick={() => onAddFiles()} loading={busy} icon={<Icon name="file-plus" size={14} />}>
+              {t('rooms.addFiles')}
+            </Button>
+            <DropdownMenu portal renderTrigger={({ open, toggle }) => (
+              <Button type="button" variant="ghost" size="sm" className="room-add-files room-file-sources-trigger" iconOnly
+                disabled={busy} icon={<Icon name="chevron-down" size={14} />} aria-haspopup="menu" aria-expanded={open}
+                title={t('rooms.fileSources')} aria-label={t('rooms.fileSources')} onClick={toggle} />
+            )} items={[
+              { key: 'local', label: t('rooms.fromComputer'), icon: <Icon name="hard-drive" size={14} />, onSelect: () => onAddFiles() },
+              { key: 'transfers', label: t('rooms.fromTransfers'), icon: <Icon name="download" size={14} />, onSelect: () => setPickTransfer(true) },
+            ]} />
+          </div>
+        )}
+        {!room.e2e && !room.kicked && <RoomPublications key={`publications-${room.roomId}`} roomId={room.roomId}
+          openRequest={publicationRequest} onOpenHandled={onPublicationHandled} />}
       </div>
 
       {/* PORTALLED, and it has to be: this panel is a dock panel now, so it sits
@@ -2096,6 +2205,8 @@ let sessionDock: DockLayout | null = null;
 // ── Room detail panel ─────────────────────────────────────────────────────
 interface DetailProps {
   room: RoomState;
+  publicationRequest?: RoomPublicationOpenRequest;
+  onPublicationHandled?: (requestId: number) => void;
   onDiagnostics: () => void;
   /** The VPN kill-switch has this room's networking paused (from the summary). */
   suspended?: boolean;
@@ -2118,12 +2229,12 @@ interface DetailProps {
   onShared: (state: RoomState) => void;
   /** Flip the room's auto-download preference. */
   onToggleAutoFetch: (autoFetch: boolean) => void;
-  /** Set the room's speed ceilings (KB/s, 0 = unlimited). */
+  /** Set the room's speed ceilings (KB/s, 0 inherits the shared budget). */
   onSetLimits: (upKbps: number, downKbps: number) => void;
   busy: boolean;
 }
 
-const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, notifyMode, onSetNotifyMode, onAddFiles, onDropFiles, onCreateFolder, onUpdateFolder, onDeleteFolder, onAssignFile, onOpenFolder, onInvite, onLeave, onCopyCode, onShared, onToggleAutoFetch, onSetLimits, busy }) => {
+const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, publicationRequest, onPublicationHandled, suspended, notifyMode, onSetNotifyMode, onAddFiles, onDropFiles, onCreateFolder, onUpdateFolder, onDeleteFolder, onAssignFile, onOpenFolder, onInvite, onLeave, onCopyCode, onShared, onToggleAutoFetch, onSetLimits, busy }) => {
   const { t } = useTranslation();
   // Fallback host window (see utils/hostWindow); an element ref outranks it.
   const host = useHostWindow();
@@ -2160,7 +2271,9 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     e.preventDefault();
     dragDepth.current = 0;
     setDropping(false);
-    const paths = Array.from(e.dataTransfer.files)
+    const files = Array.from(e.dataTransfer.files).filter(file => !isRoomPublicationPath(file.name));
+    if (!files.length) return;
+    const paths = files
       .map((f) => { try { return window.api.getPathForFile(f); } catch { return ''; } })
       .filter(Boolean);
     if (paths.length === 0) { toast.error(t('create.dropReadError')); return; }
@@ -2288,36 +2401,13 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     return m;
   }, [watchersByFile]);
 
-  // Room-settings popover (auto-download, speed limits, code/rename/leave) —
-  // the room's ONE settings point; closes like every floating surface.
+  // The dialog stays outside the dock's clipping and scrolling containers.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const [keyRotationOpen, setKeyRotationOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
-  const settingsWrapRef = useRef<HTMLDivElement>(null);
-  // Closing by outside-click/Escape unmounts a focused limit input WITHOUT a
-  // blur event — commit through a ref first, or the typed value is silently
-  // lost while the draft keeps showing it on reopen.
-  const commitLimitsRef = useRef<() => void>(() => {});
-  // Bound to the popover's OWN document: in another window these listeners would
-  // never fire, and the popover would then close by unmount — dropping the typed
-  // limit exactly as the note above warns. Commit-first ordering is unchanged.
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const doc = settingsWrapRef.current?.ownerDocument ?? host.document;
-    const onDown = (e: MouseEvent) => {
-      if (settingsWrapRef.current && !settingsWrapRef.current.contains(e.target as Node)) {
-        commitLimitsRef.current();
-        setSettingsOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { commitLimitsRef.current(); setSettingsOpen(false); } };
-    doc.addEventListener('mousedown', onDown);
-    doc.addEventListener('keydown', onKey);
-    return () => { doc.removeEventListener('mousedown', onDown); doc.removeEventListener('keydown', onKey); };
-  }, [settingsOpen, host]);
   // Speed-limit drafts: commit on blur/Enter; re-seed only on room switch so
-  // live state pushes don't stomp typing. 0/empty = unlimited.
+  // live state pushes don't stomp typing. Blank or zero inherits the shared budget.
   const [upDraft, setUpDraft] = useState(String(room.upKbps || ''));
   const [downDraft, setDownDraft] = useState(String(room.downKbps || ''));
   useEffect(() => {
@@ -2331,7 +2421,12 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     const down = Math.max(0, Math.floor(Number(downDraft) || 0));
     if (up !== room.upKbps || down !== room.downKbps) onSetLimits(up, down);
   };
-  commitLimitsRef.current = commitLimits;
+  const closeSettings = () => {
+    // Escape can unmount the field before blur commits its draft.
+    if (host.document.activeElement?.matches('.room-settings-limits input')) commitLimits();
+    setSettingsOpen(false);
+  };
+  const formatLimit = (limit: number) => limit ? `${limit} ${t('rooms.kbps')}` : t('rooms.settings.inherit');
 
   // Dock model: which panels live in which zone and which one each zone shows.
   // Its own localStorage key, versioned + self-repaired on load, so a corrupt dock
@@ -2547,6 +2642,12 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     window.addEventListener('room-reveal-panel', reveal);
     return () => window.removeEventListener('room-reveal-panel', reveal);
   }, [room.roomId, dock, expandSide]);
+  useEffect(() => {
+    if (!publicationRequest) return;
+    window.dispatchEvent(new CustomEvent('room-reveal-panel', { detail: { roomId: publicationRequest.roomId, panel: 'files' } }));
+    const zone = zoneOfPanel(dock, 'files');
+    if (zone && isWindowZone(zone)) realms[zone]?.focus();
+  }, [publicationRequest]);
   /**
    * A dock window is gone, for ANY reason: the user's ✕, close-to-tray (main.ts
    * closes every child on the owner's `hide`), owner close, quit — or it never
@@ -2602,7 +2703,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // "Reset layout" (room-settings popover — deliberately OUTSIDE the dock, so it
+  // "Reset layout" (room settings dialog — deliberately OUTSIDE the dock, so it
   // survives any dock state, including one the user cannot click their way out of).
   // Dropping the stored arrangement also folds every torn-off group home, which
   // unmounts its DockWindowHost and closes the OS window with it.
@@ -2714,9 +2815,10 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
         return (
           <RoomFilesPanel
             room={room}
+            publicationRequest={publicationRequest} onPublicationHandled={onPublicationHandled}
             onWatch={(file) => { setStageView({ kind: 'watch', file }); setStageBg(false); }}
             onWatchJoin={(file) => { setStageView({ kind: 'watch', file, together: true }); setStageBg(false); }}
-            watchCounts={watchCounts} onInvite={onInvite}
+            watchCounts={watchCounts}
             onAddFiles={onAddFiles} onDropFiles={onDropFiles} onCreateFolder={onCreateFolder}
             onUpdateFolder={onUpdateFolder} onDeleteFolder={onDeleteFolder} onAssignFile={onAssignFile}
             onShared={onShared} onToggleAutoFetch={onToggleAutoFetch} busy={busy}
@@ -2725,7 +2827,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
           />
         );
       case 'chat':
-        return <RoomChat room={room} showTitle={showTitle} onAttachRequest={() => onAddFiles()} onWatchFile={file => { setStageView({ kind: 'watch', file }); setStageBg(false); }} soloHandle={soloHandleFor('chat')} />;
+        return <RoomChat room={room} onAttachRequest={() => onAddFiles()} onWatchFile={file => { setStageView({ kind: 'watch', file }); setStageBg(false); }} soloHandle={soloHandleFor('chat')} />;
       default:
         return null;
     }
@@ -2764,7 +2866,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
   };
 
   /**
-   * Show a hidden panel again, from the room-settings popover.
+   * Show a hidden panel again from the room settings dialog.
    *
    * The announcement NAMES THE COLUMN, and that is not decoration: the panel comes
    * back into a docked zone that may be off to one side, collapsed, or (in the
@@ -3037,7 +3139,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
             />
           ) : (
             <h2 className={room.canManage ? 'renamable' : ''} onDoubleClick={room.canManage ? () => setRenaming(true) : undefined} title={room.canManage ? t('rooms.rename') : undefined}>
-              {room.name}
+              <span className="room-detail-name" title={room.name}>{room.name}</span>
               {room.canManage && (
                 <button type="button" className="room-rename-btn" onClick={() => setRenaming(true)} title={t('rooms.rename')} aria-label={t('rooms.rename')}>
                   <Icon name="edit-2" size={13} />
@@ -3112,19 +3214,31 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
             >
               <Icon name="users" size={12} /> {onlineCount}/{room.members.length}
             </button>
+            <button type="button" className="room-voice-shortcut" data-joined={room.voice.inVoice || undefined}
+              title={t('rooms.voice.title')} onClick={() => {
+                const zone = zoneOfPanel(dock, 'voice') ?? restoreTargets(dock).find(item => item.panel === 'voice')?.zone;
+                if (zone === 'left' || zone === 'right') setTheaterOn(false);
+                if (zone === 'centre' && stageView.kind !== 'files') setStageBg(true);
+                revealDockPanel('voice');
+              }}>
+              <Icon name="headphones" size={13} /> {t('rooms.voice.title')} · {room.voice.participants.length}
+              {room.voice.inVoice && room.voice.muted && <Icon name="mic-off" size={12} />}
+              {room.voice.participants.some(person => person.sharing) && <Icon name="screen-share" size={13} />}
+            </button>
           </div>
         </div>
         <div className="room-detail-actions">
-          <RoomWorkspaceMenu roomId={room.roomId} dock={dock} widths={layout} onApply={applyWorkspace} />
-          <Button variant="ghost" size="sm" onClick={onDiagnostics} icon={<Icon name="activity" size={14} />}>{t('rooms.diag.title')}</Button>
-          <Button variant="ghost" size="sm" onClick={onInvite} icon={<Icon name="share-2" size={14} />}>{t('rooms.invite')}</Button>
-          <Button variant="ghost" size="sm" onClick={onOpenFolder} icon={<Icon name="folder-open" size={14} />}>{t('rooms.folder')}</Button>
+          <Button variant="ghost" size="sm" title={t('rooms.invite')} aria-label={t('rooms.invite')}
+            onClick={onInvite} icon={<Icon name="share-2" size={14} />}>{t('rooms.invite')}</Button>
+          <Button variant="ghost" size="sm" title={t('rooms.folder')} aria-label={t('rooms.folder')}
+            onClick={onOpenFolder} icon={<Icon name="folder-open" size={14} />}>{t('rooms.folder')}</Button>
+          <RoomWorkspaceMenu roomId={room.roomId} dock={dock} widths={layout} onApply={applyWorkspace} onDiagnostics={onDiagnostics} />
           {/* THE room-settings point: auto-download, speed limits, code,
               rename, leave — secondary + destructive actions live here, not as
               a permanent red button beside the everyday pair. */}
-          <div className="room-settings-wrap" ref={settingsWrapRef}>
+          <div className="room-settings-wrap">
             <Button
-              variant="ghost" size="sm" iconOnly onClick={() => setSettingsOpen((o) => !o)}
+              variant="ghost" size="sm" iconOnly aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}
               icon={<Icon name="settings" size={14} />}
               // The count rides the ACCESSIBLE NAME rather than a decorative dot
               // alone, so the one ambient signal that something is hidden is not
@@ -3144,16 +3258,16 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                 title={t('rooms.dock.hiddenCount').replace('{n}', String(hiddenCount))}
               />
             )}
-            {settingsOpen && (
-              <div className="room-settings-pop">
-                {/* Encryption state — read-only for everyone (E2E is fixed at
-                    creation). The header badge only shows the ON case; this is
-                    also where the OFF case becomes visible. */}
-                <div className="room-settings-status" title={room.e2e ? t('rooms.e2eHint') : t('rooms.e2eOffWarn')}>
-                  <Icon name={room.e2e ? 'lock' : 'globe'} size={13} />
-                  <span>{room.e2e ? t('rooms.encrypted') : t('rooms.notEncrypted')}</span>
+            {settingsOpen && createPortal(
+              <Modal title={t('rooms.roomSettings')} icon="settings" size="md" bodyClassName="room-settings-body"
+                onClose={closeSettings} footer={<Button variant="primary" onClick={closeSettings}>{t('common.done')}</Button>}>
+                <div className="room-settings-identity">
+                  <strong title={room.name}>{room.name}</strong>
+                  <div className="room-settings-status" title={room.e2e ? t('rooms.e2eHint') : t('rooms.e2eOffWarn')}>
+                    <Icon name={room.e2e ? 'lock' : 'globe'} size={13} />
+                    <span>{room.e2e ? t('rooms.encrypted') : t('rooms.notEncrypted')}</span>
+                  </div>
                 </div>
-                <div className="room-settings-sep" />
                 {/* Auto-download lives in the files panel toolbar (next to the
                     per-folder overrides it parents) — not duplicated here. */}
                 <div className="room-settings-row">
@@ -3167,7 +3281,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                     <label className="room-limit">
                       ↑
                       <NumberInput
-                        min={0} step={1} placeholder="∞" value={upDraft}
+                        min={0} step={1} placeholder={t('rooms.settings.inherit')} value={upDraft}
                         onValueChange={setUpDraft}
                         onBlur={commitLimits}
                         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
@@ -3177,7 +3291,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                     <label className="room-limit">
                       ↓
                       <NumberInput
-                        min={0} step={1} placeholder="∞" value={downDraft}
+                        min={0} step={1} placeholder={t('rooms.settings.inherit')} value={downDraft}
                         onValueChange={setDownDraft}
                         onBlur={commitLimits}
                         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
@@ -3187,25 +3301,30 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                     <span className="room-settings-kbps">{t('rooms.kbps')}</span>
                   </span>
                 </div>
-                <div className="room-settings-applied">{t('rooms.settingsAppliedLimits')} ↑ {room.upKbps || '∞'} · ↓ {room.downKbps || '∞'} {t('rooms.kbps')}</div>
+                <div className="room-settings-applied">
+                  <span>{t('rooms.limitsHint')}</span>
+                  <strong>{t('rooms.settingsAppliedLimits')} ↑ {formatLimit(room.upKbps)} · ↓ {formatLimit(room.downKbps)}</strong>
+                </div>
                 <div className="room-settings-sep" />
-                {room.members.some(member => member.isSelf && member.capabilities?.includes('file-sync-v1')) && <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setSyncOpen(true); }}><Icon name="refresh" size={13} />{t('rooms.sync.title')}</button>}
-                <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setDataOpen(true); }}>
-                  <Icon name="folder" size={13} /> {t('rooms.data.title')}
-                </button>
-                <button type="button" className="room-settings-item" onClick={onCopyCode}>
-                  <Icon name="copy" size={13} /> {t('rooms.copyCodeAction')}
-                </button>
-                {room.canManage && (
-                  <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setKeyRotationOpen(true); }}>
-                    <Icon name="lock" size={13} /> {t('rooms.keys.title')}
+                <div className="room-settings-actions">
+                  {room.members.some(member => member.isSelf && member.capabilities?.includes('file-sync-v1')) && <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setSyncOpen(true); }}><Icon name="refresh" size={13} />{t('rooms.sync.title')}</button>}
+                  <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setDataOpen(true); }}>
+                    <Icon name="folder" size={13} /> {t('rooms.data.title')}
                   </button>
-                )}
-                {room.canManage && (
-                  <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setRenaming(true); }}>
-                    <Icon name="edit-2" size={13} /> {t('rooms.rename')}
+                  <button type="button" className="room-settings-item" onClick={onCopyCode}>
+                    <Icon name="copy" size={13} /> {t('rooms.copyCodeAction')}
                   </button>
-                )}
+                  {room.canManage && (
+                    <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setKeyRotationOpen(true); }}>
+                      <Icon name="lock" size={13} /> {t('rooms.keys.title')}
+                    </button>
+                  )}
+                  {room.canManage && (
+                    <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); setRenaming(true); }}>
+                      <Icon name="edit-2" size={13} /> {t('rooms.rename')}
+                    </button>
+                  )}
+                </div>
                 {/* HIDDEN PANELS — the way back, for the same reason "Reset layout"
                     is here: the head bar is never detachable, so this survives every
                     dock state, including the one this list exists for. Anything
@@ -3227,7 +3346,7 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                   onShow={(id) => { setSettingsOpen(false); showDockPanel(id as DockPanelId); }}
                   showAllLabel={t('rooms.dock.showAll')}
                   onShowAll={() => { setSettingsOpen(false); runDockOp(restoreAllPanels); }}
-                  // The rows ARE popover rows — same class as Copy code / Rename /
+                  // These are settings rows — same class as Copy code / Rename /
                   // Reset layout, so they cannot drift from the menu they are in.
                   itemClassName="room-settings-item"
                 />
@@ -3239,10 +3358,11 @@ const RoomDetail: React.FC<DetailProps> = ({ onDiagnostics, room, suspended, not
                 <button type="button" className="room-settings-item" onClick={() => { setSettingsOpen(false); resetLayout(); }}>
                   <Icon name="rotate-ccw" size={13} /> {t('rooms.dock.resetLayout')}
                 </button>
+                <div className="room-settings-sep" />
                 <button type="button" className="room-settings-item danger" onClick={() => { setSettingsOpen(false); onLeave(); }}>
                   <Icon name="x" size={13} /> {t('rooms.leave')}
                 </button>
-              </div>
+              </Modal>, host.document.body
             )}
           </div>
         </div>
@@ -3397,7 +3517,8 @@ function playChime(rising: boolean): void {
 const isTypingTarget = (e: KeyboardEvent): boolean => {
   const el = e.target as HTMLElement | null;
   const tag = el?.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || !!el?.isContentEditable;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || !!el?.isContentEditable ||
+    ((e.code === 'Space' || e.code === 'Enter') && !!el?.closest?.('.room-voice button, .room-voice-pop button'));
 };
 
 // Serverless mesh voice channel: a live roster (glowing ring while talking), self
@@ -3429,14 +3550,22 @@ const RoomVoicePanel: React.FC<{
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Per-peer volume/mute popover (persisted — the engine doesn't echo gains back).
-  const [peerFor, setPeerFor] = useState<string | null>(null);
+  const [peerFor, setPeerFor] = useState<{ memberId: string; anchor: HTMLButtonElement } | null>(null);
+  const peerDialogId = useId();
   const [peerPrefs, setPeerPrefs] = useState<Record<string, PeerVoicePref>>(loadPeerVoicePrefs);
+  const peerPrefsRef = useRef(peerPrefs);
+  const queuedPeerPrefs = useRef(new Map<string, { roomId: string; preference: PeerVoicePref }>());
+  const peerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [prefs, setPrefs] = useState(loadVoicePrefs);
   const [pickerOpen, setPickerOpen] = useState(false);        // screenshare source picker
+  useEffect(() => {
+    setPeerFor(null);
+    setPickerOpen(false);
+    setSettingsOpen(false);
+  }, [roomId]);
   const memberOf = (id: string) => room.members.find((m) => m.memberId === id);
   const selfId = room.members.find((m) => m.isSelf)?.memberId;
-  const nameOf = (id: string) => (id === selfId ? t('rooms.you') : (memberOf(id)?.name || '?'));
-  const seedOf = (id: string) => memberOf(id)?.avatarSeed || id;
+  const nameOf = (id: string) => id === selfId ? t('rooms.you') : publicRoomName(memberOf(id)?.name ?? '', id);
   const fail = (e: unknown) => toast.error(String(e instanceof Error ? e.message : e));
   const wrap = (fn: () => Promise<unknown>) => async () => { setBusy(true); try { await fn(); } catch (e) { fail(e); } finally { setBusy(false); } };
 
@@ -3446,42 +3575,55 @@ const RoomVoicePanel: React.FC<{
     return () => window.removeEventListener(VOICE_PREFS_EVENT, h);
   }, []);
 
-  // Change a peer's local volume/mute: persist + apply to the live call.
-  const setPeerPref = (memberId: string, patch: Partial<PeerVoicePref>) => {
-    const cur = peerPrefs[memberId] || { volume: 100, muted: false };
+  const flushPeerPrefs = useCallback(() => {
+    if (peerTimer.current !== null) clearTimeout(peerTimer.current);
+    peerTimer.current = null;
+    for (const [memberId, { roomId: targetRoom, preference }] of queuedPeerPrefs.current) {
+      savePeerVoicePref(memberId, preference);
+      window.api.rooms.voice.volume(targetRoom, memberId, effectivePeerGain(preference)).catch(() => { /* not in voice */ });
+    }
+    queuedPeerPrefs.current.clear();
+  }, []);
+  useEffect(() => flushPeerPrefs, [flushPeerPrefs, roomId]);
+
+  const closePeerControls = () => {
+    flushPeerPrefs();
+    setPeerFor(null);
+  };
+  const setPeerPref = (memberId: string, patch: Partial<PeerVoicePref>, dragging = false) => {
+    const cur = peerPrefsRef.current[memberId] ?? { volume: 100, muted: false };
     const next = { ...cur, ...patch };
-    savePeerVoicePref(memberId, next);
-    window.api.rooms.voice.volume(roomId, memberId, effectivePeerGain(next)).catch(() => { /* not in voice */ });
-    setPeerPrefs((prev) => ({ ...prev, [memberId]: next }));
+    if (next.volume === cur.volume && next.muted === cur.muted) return;
+    peerPrefsRef.current = { ...peerPrefsRef.current, [memberId]: next };
+    setPeerPrefs(peerPrefsRef.current);
+    queuedPeerPrefs.current.set(memberId, { roomId, preference: next });
+    // Keep sound responsive during a drag while folding consecutive slider updates together.
+    // A mute or the end of a drag applies the last value immediately.
+    if (!dragging) flushPeerPrefs();
+    else if (peerTimer.current === null) peerTimer.current = setTimeout(flushPeerPrefs, 80);
   };
 
   // Re-assert the remembered per-peer gains whenever the roster changes (a peer
   // (re)joining starts at the engine's default full volume).
   const rosterKey = v.participants.map((p) => p.memberId).sort().join(',');
+  const activePeer = peerFor && peerFor.memberId !== selfId && v.participants.some(p => p.memberId === peerFor.memberId) ? peerFor : null;
+  useEffect(() => {
+    if (peerFor && !activePeer) {
+      flushPeerPrefs();
+      setPeerFor(null);
+    }
+  }, [activePeer, flushPeerPrefs, peerFor]);
   useEffect(() => {
     if (!v.inVoice) return;
     for (const p of v.participants) {
       if (p.memberId === selfId) continue;
-      const pref = peerPrefs[p.memberId];
+      const pref = peerPrefsRef.current[p.memberId];
       if (pref && (pref.muted || pref.volume !== 100)) {
         window.api.rooms.voice.volume(roomId, p.memberId, effectivePeerGain(pref)).catch(() => { /* ignore */ });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v.inVoice, rosterKey, roomId]);
-
-  // The peer popover closes like every floating surface: outside click — on the
-  // panel's OWN document, so a detached rail can dismiss it from its own window.
-  useEffect(() => {
-    if (!peerFor) return;
-    const doc = host.document;
-    const onDown = (e: MouseEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && !el.closest('.room-voice-pop') && !el.closest('.room-voice-ring')) setPeerFor(null);
-    };
-    doc.addEventListener('mousedown', onDown);
-    return () => doc.removeEventListener('mousedown', onDown);
-  }, [peerFor, host]);
 
   // Surface transient voice warnings from the engine (e.g. a mid-call mic fell back
   // to the system default) as a toast.
@@ -3591,12 +3733,13 @@ const RoomVoicePanel: React.FC<{
   });
 
   const toggleShare = () => {
+    closePeerControls();
     if (v.sharing) window.api.rooms.screen.shareStop(roomId).catch(fail);
     else setPickerOpen(true);
   };
-  const pickSource = (sourceId: string, withAudio: boolean, settings: import('../../shared/screen-share').ScreenShareSettings) => {
-    setPickerOpen(false);
-    window.api.rooms.screen.shareStart(roomId, sourceId, withAudio, settings).catch(fail);
+  const pickSource = async (sourceId: string, withAudio: boolean, settings: import('../../shared/screen-share').ScreenShareSettings) => {
+    const result = await window.api.rooms.screen.shareStart(roomId, sourceId, withAudio, settings);
+    if (!result?.ok) throw new Error(t('rooms.screen.startFailed'));
   };
 
   return (
@@ -3604,18 +3747,19 @@ const RoomVoicePanel: React.FC<{
       {/* Header: title left, ghost settings gear right. Actions live on their own
           full-width row below — a 200-360px rail can't fit title + buttons inline. */}
       <div className="room-voice-head">
-        {showTitle && (
-          <span className="room-voice-title">
-            <Icon name="headphones" size={13} /> {t('rooms.voice.title')}
-            {v.inVoice && v.transmitting && !v.muted && <span className="room-voice-live" title={t('rooms.voice.live')} />}
-          </span>
-        )}
-        <Button size="sm" className={`room-voice-gear${settingsOpen ? ' active' : ''}`} onClick={() => setSettingsOpen((o) => !o)} title={t('rooms.voice.settings')} aria-label={t('rooms.voice.settings')}>
+        <span className="room-voice-title" title={t('rooms.voice.title')}>
+          <Icon name="headphones" size={13} /> {showTitle && t('rooms.voice.title')}
+          <span>{v.participants.length} / {VOICE_MESH_LIMIT}</span>
+          {v.inVoice && v.transmitting && !v.muted && <span className="room-voice-live" title={t('rooms.voice.live')} />}
+        </span>
+        <Button size="sm" className={`room-voice-gear${settingsOpen ? ' active' : ''}`} aria-haspopup="dialog" aria-expanded={settingsOpen}
+          onClick={() => { closePeerControls(); setSettingsOpen((o) => !o); }} title={t('rooms.voice.settings')} aria-label={t('rooms.voice.settings')}>
           <Icon name="settings" size={14} />
         </Button>
       </div>
       {v.inVoice ? (
-        <div className="room-voice-ctl">
+        <div className="room-voice-ctl room-glass-panel" role="group" aria-label={t('rooms.voice.title')}>
+          <PanelRefraction />
           <Button size="sm" className={`room-voice-btn${v.muted ? ' active' : ''}`} onClick={() => window.api.rooms.voice.mute(roomId, !v.muted).catch(fail)} title={v.muted ? t('rooms.voice.unmute') : t('rooms.voice.mute')} aria-label={v.muted ? t('rooms.voice.unmute') : t('rooms.voice.mute')} aria-pressed={v.muted}>
             <Icon name={v.muted ? 'mic-off' : 'mic'} size={15} />
           </Button>
@@ -3659,88 +3803,89 @@ const RoomVoicePanel: React.FC<{
           {v.participants.map((p) => {
             const self = p.memberId === selfId;
             const live = self && v.transmitting && !v.muted;
-            const pref = peerPrefs[p.memberId] || { volume: 100, muted: false };
-            return (
-              <div key={p.memberId} className={`room-voice-person${p.speaking ? ' speaking' : ''}${p.muted ? ' muted' : ''}${live ? ' live' : ''}`} title={nameOf(p.memberId)}>
-                <Button size="sm"
-                  className="room-voice-ring"
-                  onClick={() => { if (!self) setPeerFor((cur) => (cur === p.memberId ? null : p.memberId)); }}
-                  title={self ? nameOf(p.memberId) : t('rooms.voice.volume')}
-                >
-                  <Avatar seed={seedOf(p.memberId)} img={memberOf(p.memberId)?.avatarImg} size={30} />
-                  {/* OUR link quality to this peer (never for self): a colored dot
-                      on the avatar, pulsing red while the link is re-establishing. */}
+            const speaking = (p.speaking || live) && !p.muted;
+            const mutedLocally = !self && peerPrefs[p.memberId]?.muted;
+            const member = memberOf(p.memberId);
+            const name = nameOf(p.memberId);
+            const open = activePeer?.memberId === p.memberId;
+            const connecting = p.connection === 'connecting' || p.connection === 'reconnecting' || p.reconnecting;
+            const status = p.waitingForSlot ? 'rooms.voice.waiting'
+              : p.connection === 'failed' ? 'rooms.voice.linkFailed'
+              : connecting ? 'rooms.connecting'
+              : mutedLocally ? 'rooms.voice.peerMuted'
+              : p.deafened ? 'rooms.voice.outputMuted'
+              : p.muted ? 'rooms.voice.micMuted'
+              : speaking ? 'rooms.voice.speaking' : 'rooms.voice.inCall';
+            const identity = (
+              <>
+                <span className="room-voice-ring">
+                  <Avatar seed={member?.avatarSeed || p.memberId} memberId={p.memberId} img={member?.avatarImg} size={30} />
                   {!self && !p.waitingForSlot && (p.quality || p.connection && p.connection !== 'connected') && (
                     <span
-                      className={`room-voice-quality q-${p.connection === 'failed' ? 'poor' : p.quality || 'fair'}${(p.connection ? p.connection === 'reconnecting' : p.reconnecting) ? ' reconnecting' : ''}`}
+                      className={`room-voice-quality q-${p.connection === 'failed' ? 'poor' : p.quality || 'fair'}${connecting ? ' reconnecting' : ''}`}
                       title={p.connection === 'failed' ? t('rooms.voice.linkFailed')
                         : p.connection === 'connecting' ? t('rooms.connecting')
-                        : p.connection === 'reconnecting' ? p.reconnectAttempts ? t('rooms.voice.retryAttempt').replace('{n}', String(p.reconnectAttempts)) : t('rooms.voice.reconnecting')
-                        : !p.connection && p.reconnecting ? t('rooms.voice.reconnecting')
+                        : connecting ? p.reconnectAttempts ? t('rooms.voice.retryAttempt').replace('{n}', String(p.reconnectAttempts)) : t('rooms.voice.reconnecting')
                         : p.quality === 'poor' ? t('rooms.voice.qualityPoor')
                         : p.quality === 'fair' ? t('rooms.voice.qualityFair')
                         : t('rooms.voice.qualityGood')}
                     />
                   )}
-                </Button>
-                {p.waitingForSlot && <span title={t('rooms.voice.waitingForSlot')} aria-label={t('rooms.voice.waitingForSlot')}><Icon name="clock" size={12} /></span>}
-                <span className="room-voice-pname" style={memberOf(p.memberId)?.color ? { color: memberOf(p.memberId)?.color } : undefined}>{nameOf(p.memberId)}</span>
-                {/* One inline glyph row (a bare list would stack vertically in
-                    the 52px column tile). Deafen implies mute — show only the
-                    deafen glyph then; slash = MY local mute of them. */}
-                {(p.muted || p.deafened || (!self && pref.muted)) && (
-                  <span className="room-voice-picons">
-                    {p.muted && !p.deafened && <Icon name="mic-off" size={12} className="room-voice-pmic" />}
-                    {p.deafened && <Icon name="volume-x" size={12} className="room-voice-pmic" />}
-                    {!self && pref.muted && <Icon name="slash" size={12} className="room-voice-pmic" />}
+                </span>
+                <span className="room-voice-identity">
+                  <span className="room-voice-pname" style={member?.color ? { color: member.color } : undefined} title={name}>{name}</span>
+                  <span className="room-voice-status" title={t(p.waitingForSlot ? 'rooms.voice.waitingForSlot' : status)}>
+                    {p.waitingForSlot && <Icon name="clock" size={11} />}
+                    {p.muted && !p.deafened && <Icon name="mic-off" size={11} />}
+                    {p.deafened && <Icon name="volume-x" size={11} />}
+                    {speaking && <span className="room-voice-speaking" aria-hidden="true"><i /><i /><i /></span>}
+                    <span>{t(status)}</span>
                   </span>
+                </span>
+              </>
+            );
+            return (
+              <div key={p.memberId} className={`room-voice-person${speaking ? ' speaking' : ''}${live ? ' live' : ''}`} data-open={open}>
+                {self ? <div className="room-voice-row">{identity}</div> : (
+                  <button type="button" className="room-voice-row room-voice-peer"
+                    aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? peerDialogId : undefined}
+                    aria-label={`${t('rooms.voice.volume')} · ${name} · ${t(status)}`}
+                    onClick={event => {
+                      flushPeerPrefs();
+                      setPeerFor(open ? null : { memberId: p.memberId, anchor: event.currentTarget });
+                    }}>
+                    {identity}
+                    <Icon name={mutedLocally ? 'volume-x' : 'volume-2'} size={15} className="room-voice-peer-icon" />
+                  </button>
                 )}
                 {p.sharing && (
                   <Button size="sm"
                     className="room-voice-share-badge"
-                    onClick={() => onWatchShare(p.memberId)}
-                    title={self ? t('rooms.screen.preview') : t('rooms.screen.watch')}
+                    icon={<Icon name="screen-share" size={14} />}
+                    onClick={() => { closePeerControls(); onWatchShare(p.memberId); }}
+                    title={t(self ? 'rooms.screen.preview' : 'rooms.screen.watch')}
+                    aria-label={`${t(self ? 'rooms.screen.preview' : 'rooms.screen.watch')} · ${name}`}
                   >
-                    <Icon name="screen-share" size={9} /> {t('rooms.screen.live')}
+                    {t('rooms.screen.live')}
                   </Button>
                 )}
               </div>
             );
           })}
-          {/* One shared popover UNDER the tile row (full rail width) — an
-              in-tile popover would be clipped by the rail's overflow:hidden. */}
-          {(() => {
-            if (!peerFor) return null;
-            const p = v.participants.find((x) => x.memberId === peerFor);
-            if (!p || p.memberId === selfId) return null;
-            const pref = peerPrefs[p.memberId] || { volume: 100, muted: false };
-            return (
-              <div className="room-voice-pop">
-                <span className="room-voice-pop-name">{nameOf(p.memberId)}</span>
-                <Button size="sm"
-                  type="button"
-                  className={`room-voice-pop-mute${pref.muted ? ' on' : ''}`}
-                  onClick={() => setPeerPref(p.memberId, { muted: !pref.muted })}
-                >
-                  <Icon name={pref.muted ? 'volume-x' : 'headphones'} size={13} />
-                  {pref.muted ? t('rooms.voice.peerUnmute') : t('rooms.voice.peerMute')}
-                </Button>
-                <input
-                  type="range" min={0} max={100} value={pref.muted ? 0 : pref.volume} className="room-voice-vol"
-                  onChange={(e) => setPeerPref(p.memberId, { volume: Number(e.target.value), muted: false })}
-                  title={t('rooms.voice.volume')}
-                />
-              </div>
-            );
-          })()}
         </div>
+      )}
+      {activePeer && (
+        <RoomVoicePeerControls id={peerDialogId} anchor={activePeer.anchor} name={nameOf(activePeer.memberId)}
+          preference={peerPrefs[activePeer.memberId] ?? { volume: 100, muted: false }}
+          onVolume={volume => setPeerPref(activePeer.memberId, { volume, muted: false }, true)}
+          onCommit={flushPeerPrefs}
+          onToggleMute={() => setPeerPref(activePeer.memberId, { muted: !peerPrefsRef.current[activePeer.memberId]?.muted })}
+          onClose={closePeerControls} />
       )}
     </div>
   );
 };
 
-// Extracted from the old side-column card; now rendered inside the chat
-// card's collapsible panel. Markup and handlers are unchanged.
 const RoomMembersList: React.FC<{ room: RoomState }> = ({ room }) => {
   const { t } = useTranslation();
   // Realm-bound, and it SHADOWS the module import on purpose: this list is inside
@@ -3803,51 +3948,41 @@ const RoomMembersList: React.FC<{ room: RoomState }> = ({ room }) => {
           onTransfer={cardMember.guest || cardMember.capabilities && !cardMember.capabilities.includes('owner-manage') ? undefined : transferOwner(cardMember)}
         />
       )}
-      {room.members.map((m) => (
-        <div key={m.memberId} className={`room-member ${m.online ? '' : 'offline'} ${m.muted ? 'muted' : ''}${m.guest ? ' guest' : ''}`} title={m.guest ? t('rooms.guestHint') : `${t(m.role === 'owner' ? 'rooms.guestAccess.admin' : 'rooms.guestAccess.member')} · ${m.status || (m.isSelf ? t('rooms.you') : m.relayed ? t('rooms.relayed') : m.online ? t('rooms.direct') : t('rooms.offline'))}`}>
-          <Button size="sm"
+      {room.members.map((m) => {
+        const name = publicRoomName(m.name, m.memberId);
+        const role = m.role === 'owner' ? t('rooms.owner') : m.guest ? t('rooms.guest') : '';
+        const presence = t(m.muted ? 'rooms.muted' : m.online ? 'rooms.online' : 'rooms.offline');
+        const files = t('rooms.memberHaveHint').replace('{n}', String(m.have.length)).replace('{total}', String(room.files.length));
+        return (
+          <button key={m.memberId}
             type="button"
-            className="room-member-open"
-            title={t('rooms.profileCardHint')}
+            className="room-member room-member-open"
+            aria-label={[name, m.isSelf && t('rooms.you'), role, presence, files, t('rooms.profileCardHint')].filter(Boolean).join(' · ')}
             aria-haspopup="dialog"
-            aria-expanded={cardFor?.memberId === m.memberId}
+            aria-expanded={cardMember?.memberId === m.memberId}
             onClick={(e) => {
-              // React clears currentTarget after dispatch; state updaters may run later.
               const anchor = e.currentTarget;
               setCardFor((cur) => (cur?.memberId === m.memberId ? null : { memberId: m.memberId, anchor }));
             }}
           >
-            <Avatar seed={m.avatarSeed} img={m.avatarImg} size={30} online={m.online} ring={m.isSelf} />
-          </Button>
-          <span className="room-member-name" style={m.color ? { color: m.color } : undefined}>
-            {m.role === 'owner' && <Icon name="star" size={11} className="room-member-owner" />}
-            {publicRoomName(m.name, m.memberId)}
-            {m.guest && <span className="room-member-guest" title={t('rooms.guestHint')}>{t('rooms.guest')}</span>}
-            {m.relayed && <Icon name="network" size={11} className="room-member-relay" />}
-          </span>
-          <span className="room-member-have" title={m.muted ? undefined : t('rooms.memberHaveHint').replace('{n}', String(m.have.length)).replace('{total}', String(room.files.length))}>
-            {m.muted ? t('rooms.muted') : `${m.have.length}/${room.files.length}`}
-          </span>
-          {!m.isSelf && (
-            <Button size="sm"
-              className="room-member-mute" disabled={pending}
-              title={m.muted ? t('rooms.unmute') : t('rooms.mute')} aria-label={m.muted ? t('rooms.unmute') : t('rooms.mute')}
-              onClick={muteToggle(m)}
-            >
-              <Icon name={m.muted ? 'eye' : 'eye-off'} size={13} />
-            </Button>
-          )}
-          {room.canManage && !m.isSelf && m.role !== 'owner' && (
-            <Button size="sm"
-              className="room-member-kick" disabled={pending}
-              title={t('rooms.kick')} aria-label={t('rooms.kick')}
-              onClick={kick(m)}
-            >
-              <Icon name="x-circle" size={13} />
-            </Button>
-          )}
-        </div>
-      ))}
+            <Avatar seed={m.avatarSeed} memberId={m.memberId} img={m.avatarImg} size={32} online={m.online} ring={m.isSelf} />
+            <span className="room-member-info">
+              <span className="room-member-identity">
+                {m.role === 'owner' && <Icon name="star" size={12} className="room-member-owner" />}
+                <span className="room-member-name" title={name} style={m.color ? { color: m.color } : undefined}>{name}</span>
+                {m.isSelf && <span className="room-member-self">{t('rooms.youParen')}</span>}
+              </span>
+              <span className="room-member-status" title={m.status || (m.online ? t(m.relayed ? 'rooms.relayed' : 'rooms.direct') : presence)}>
+                {m.muted && <Icon name="eye-off" size={12} />}
+                {m.online && m.relayed && !m.muted && <Icon name="network" size={12} />}
+                <span>{role ? `${role} · ${presence}` : presence}</span>
+              </span>
+            </span>
+            <span className="room-member-have" title={files}>{m.have.length}/{room.files.length}</span>
+            <span className="room-member-more" aria-hidden="true"><Icon name="more-horizontal" size={16} /></span>
+          </button>
+        );
+      })}
     </div>
   );
 };
@@ -3900,7 +4035,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
   // Same realm rule as the row's context menu below: fetch/reveal/release/reseed
   // failures belong in the window the row is in. Shadows the module import.
   const toast = useHostToast();
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<ContextMenuAnchor | null>(null);
   // The row itself is the authority on which window this file lives in: the menu
   // coordinates are measured in the row's viewport, so the menu must be planted in
   // the row's own document (utils/hostWindow — the context is only the fallback).
@@ -3912,6 +4047,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
     ? t('rooms.fileUpdate.bytes').replace('{local}', formatBytes(tr.updateBytes.reused)).replace('{download}', formatBytes(tr.updateBytes.download))
     : undefined;
   const owner = room.members.find((m) => m.memberId === file.addedBy);
+  const ownerLabel = `${t('rooms.addedBy')}: ${owner?.name || file.addedByName}`;
   const haveCount = membersWithFile(room, file.fileId);
   const sourceCount = room.members.filter(member => (member.online || member.isSelf) && !member.guest
     && member.have.includes(file.fileId) && (member.isSelf ? tr?.status === 'seeding' : !member.seedingStopped?.includes(file.fileId))).length;
@@ -4005,14 +4141,17 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
       }}
       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}
     >
-      <button
-        type="button" role="checkbox" className={'room-file-pick' + (selecting ? '' : ' room-file-pick-hidden')}
-        aria-checked={selected} disabled={selectionDisabled} tabIndex={selecting ? 0 : -1} aria-hidden={!selecting}
-        aria-label={t('rooms.selection.file').replace('{name}', file.name)} title={t('rooms.selection.hint')}
-        onClick={event => { event.stopPropagation(); onToggleSelect?.(file.fileId, { range: event.shiftKey, additive: true }); }}
-      ><span className="room-file-pick-dot" aria-hidden="true" /></button>
-      <div className="room-file-owner" title={`${t('rooms.addedBy')}: ${owner?.name || file.addedByName}`}>
-        <Identicon seed={owner?.avatarSeed || file.addedBy} size={30} />
+      <div className="room-file-leading">
+        <button
+          type="button" role="checkbox" className="room-file-pick" aria-checked={selected} disabled={selectionDisabled}
+          aria-label={t('rooms.selection.file').replace('{name}', file.name)} title={`${ownerLabel}\n${t('rooms.selection.hint')}`}
+          onClick={event => { event.stopPropagation(); onToggleSelect?.(file.fileId, { range: event.shiftKey, additive: true }); }}
+        >
+          <span className="room-file-pick-dot" aria-hidden="true" />
+        </button>
+        <div className="room-file-owner" title={ownerLabel}>
+          <Identicon seed={owner?.avatarSeed || file.addedBy} memberId={file.addedBy} size={30} />
+        </div>
       </div>
       <div className="room-file-main">
         <div className="room-file-name" title={file.name}>
@@ -4071,7 +4210,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
                 <span className="room-file-peers-group" title={`${t('rooms.haveBy')} ${holderNames}`}>
                   {holdersShown.map((m) => (
                     <span key={m.memberId} className="room-file-peer">
-                      <Identicon seed={m.avatarSeed} size={16} />
+                      <Identicon seed={m.avatarSeed} memberId={m.memberId} size={16} />
                     </span>
                   ))}
                   {holdersExtra > 0 && <span className="room-file-peer room-file-peer-more">+{holdersExtra}</span>}
@@ -4084,7 +4223,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
                   style={{ background: `conic-gradient(var(--color-accent-primary) ${pct}%, var(--color-border-default) 0)` }}
                   title={`${m.name || '?'} · ${pct}%`}
                 >
-                  <Identicon seed={m.avatarSeed} size={12} />
+                  <Identicon seed={m.avatarSeed} memberId={m.memberId} size={12} />
                 </span>
               ))}
             </span>
@@ -4159,7 +4298,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
               window.api.rooms.fetchFile(room.roomId, file.fileId)
                 .catch((err) => toast.error(String(err instanceof Error ? err.message : err)));
             }}
-            title={fetchLabel}
+            title={approval || phase === 'paused' || phase === 'waiting-source' ? fetchLabel : t('rooms.fetchHint')}
             aria-label={fetchLabel}
           >
             <Icon name={phase === 'paused' ? 'play' : 'download'} size={14} />
@@ -4168,10 +4307,11 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
         <button
           className="room-file-act"
           title={t('rooms.fileMenu')}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(menu && 'trigger' in menu)}
           onClick={(e) => {
             e.stopPropagation();
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            setMenu({ x: r.left, y: r.bottom + 4 });
+            setMenu({ trigger: e.currentTarget });
           }}
         >
           <Icon name="more-horizontal" size={14} />
@@ -4182,8 +4322,7 @@ const RoomFileRow: React.FC<{ file: RoomFile; room: RoomState; onWatch: (file: R
         // React tree (portals propagate events by COMPONENT hierarchy, not DOM).
         <div onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
         <ContextMenu
-          x={menu.x}
-          y={menu.y}
+          anchor={menu}
           onClose={() => setMenu(null)}
           items={[
             ...(canWatch ? [{ label: t('rooms.watch'), icon: 'play' as IconName, onClick: () => onWatch(file) }] : []),
@@ -4335,6 +4474,8 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
   // URL from watchFile; a 404 lands in the img onError which clears it.
   const [cover, setCover] = useState<string | null>(null);
   const [watchers, setWatchers] = useState<Record<string, Watcher>>({});
+  const [showViewers, setShowViewers] = useState(true);
+  const viewerListId = React.useId();
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const reactSeq = useRef(0);
   togetherRef.current = together;
@@ -4346,6 +4487,9 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
   const roomRef = useRef(room);
   roomRef.current = room;
   const isAudio = classifyMediaKind(current.name) === 'audio';
+  const viewers = useMemo(() => Object.values(watchers).filter(w => w.fileId === current.fileId)
+    .sort((a, b) => a.name.localeCompare(b.name)), [watchers, current.fileId]);
+  const viewerLabel = t(isAudio ? 'rooms.listening' : 'rooms.watching');
 
   // ── The stage, detached ───────────────────────────────────────────────────
   // ONE frame for both kinds, unlike the downloads player: the room stage is the
@@ -4961,32 +5105,39 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
     <div className="room-player-inline">
       <div className="room-player">
         <div className="room-player-top">
+          <Icon name={isAudio ? 'music' : 'film'} size={16} className="room-player-kind" />
           <span className="room-player-name" title={current.name}>{current.name}</span>
           {!isAudio && subTracks.length > 0 && (
+            <PlayerMenu kind="room-subtitles" label={t('rooms.subtitles')} trigger="CC"
+              open={subOpen} onOpenChange={setSubOpen} active={!!subActiveKey}>
+              <button type="button" aria-pressed={!subActiveKey} className={`room-sub-item${!subActiveKey ? ' active' : ''}`} onClick={() => selectSubtitle(null)}>{t('rooms.subtitlesOff')}</button>
+              {subTracks.map(s => (
+                <button key={s.key} type="button" aria-pressed={subActiveKey === s.key} className={`room-sub-item${subActiveKey === s.key ? ' active' : ''}`} onClick={() => selectSubtitle(s.key)}>{s.label}</button>
+              ))}
+            </PlayerMenu>
+          )}
+          {isAudio && (
             <span className="room-sub-wrap">
-              <button className={`room-player-sync room-sub-btn${subActiveKey ? ' on' : ''}`} onClick={() => setSubOpen((o) => !o)} title={t('rooms.subtitles')}>
-                <Icon name="type" size={14} /> CC
+              <button
+                className={`room-player-sync room-sub-btn${audioSettingsOpen ? ' on' : ''}`}
+                onClick={() => { setAudioSettingsOpen((o) => !o); setSubOpen(false); }}
+                title={t('audio.title')}
+                aria-label={t('audio.title')}
+                aria-expanded={audioSettingsOpen}
+              >
+                <Icon name="sliders" size={14} />
               </button>
-              {subOpen && (
-                <span className="room-sub-pop">
-                  <button type="button" className={`room-sub-item${!subActiveKey ? ' active' : ''}`} onClick={() => selectSubtitle(null)}>{t('rooms.subtitlesOff')}</button>
-                  {subTracks.map((s) => (
-                    <button key={s.key} type="button" className={`room-sub-item${subActiveKey === s.key ? ' active' : ''}`} onClick={() => selectSubtitle(s.key)}>{s.label}</button>
-                  ))}
-                </span>
+              {audioSettingsOpen && (
+                <AudioSettings
+                  prefs={audioPrefs}
+                  onChange={patchAudioPrefs}
+                  devices={outputs}
+                  canEq={canEq}
+                />
               )}
             </span>
           )}
-          {isAudio && <FieldPicker
-            className={`room-player-sync room-sub-btn${audioSettingsOpen ? ' on' : ''}`}
-            label={t('audio.title')}
-            trigger={<Icon name="sliders" size={14} />}
-            panelClassName="field-picker--audio"
-            onOpenChange={setAudioSettingsOpen}
-          >
-            {() => <AudioSettings prefs={audioPrefs} onChange={patchAudioPrefs} devices={outputs} canEq={canEq} />}
-          </FieldPicker>}
-          <button className={`room-player-sync ${together ? 'on' : ''}`} onClick={() => { void toggleTogether(); }} disabled={syncBusy || !together && !syncCheck.canAttempt} title={t('rooms.together.hint')}>
+          <button className={`room-player-sync ${together ? 'on' : ''}`} aria-pressed={together} aria-label={t(together ? 'rooms.together.on' : 'rooms.together.off')} onClick={() => { void toggleTogether(); }} disabled={syncBusy || !together && !syncCheck.canAttempt} title={t('rooms.together.hint')}>
             <Icon name="users" size={14} /> <span className="room-player-sync-label">{together ? t('rooms.together.on') : t('rooms.together.off')}</span>
           </button>
           {/* Theater collapses the rail and the chat so the stage takes the room's
@@ -5033,11 +5184,11 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
               onClose={onClose}
             />
           ) : (
-            <button className="room-player-close" onClick={onClose}><Icon name="x" size={18} /></button>
+            <button className="room-player-close" onClick={onClose} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
           )}
         </div>
         <div className="room-player-body">
-          <div className="room-player-main" ref={mainRef}>
+          <div className={isAudio ? 'room-player-main' : 'room-player-main room-player-cinema'} ref={mainRef}>
             <div className="room-player-stage">
               <video
                 ref={attachVideo}
@@ -5091,72 +5242,70 @@ const RoomPlayer: React.FC<{ room: RoomState; roomId: string; file: RoomFile; se
                 </>
               )}
             </PlayerControls>
-            <details className="room-watch-options" open={together}>
-              <summary>
-                <Icon name="users" size={14} />
-                {t('rooms.watchSettings')}
-                <Icon name="chevron-down" size={14} className="room-watch-options-chevron" />
-              </summary>
-              <div className="room-watch-host-panel">
-                <RoomActionHint check={syncCheck} />
-                <div className="room-watch-host-choice">
-                  <label>{t('rooms.watchHost.mode')}</label>
-                  {room.canManage ? <Select disabled={hostBusy} value={hostId} options={[
-                    { value: '', label: t('rooms.watchHost.shared') },
-                    ...(hostId && !room.members.some(m => m.memberId === hostId && m.online) ? [{ value: hostId, label: t('rooms.watchHost.absent') }] : []),
-                    ...room.members.filter(m => m.online && m.capabilities?.includes('watch-host-v1')).map(m => ({ value: m.memberId, label: publicRoomName(m.name, m.memberId) })),
-                  ]} onChange={async id => {
-                    setHostBusy(true);
-                    try { await window.api.rooms.setWatchHost(roomId, id); }
-                    catch (e) { toast.error(cleanError(e)); }
-                    finally { setHostBusy(false); }
-                  }} /> : <span>{hostId ? room.members.find(m => m.memberId === hostId)?.name || t('rooms.watchHost.absent') : t('rooms.watchHost.shared')}</span>}
-                </div>
-                {hostId && <p className="room-watch-host-hint" role="status">{!watchers[hostId] || watchers[hostId].fileId !== current.fileId || !watchers[hostId].together ? t('rooms.watchHost.absent') : hostId === self.memberId ? t('rooms.watchHost.youLead') : t('rooms.watchHost.followHint')}</p>}
-                {hostId && room.members.some(m => m.online && !m.isSelf && !m.capabilities?.includes('watch-host-v1')) && <p className="room-watch-host-hint" role="status">{t('rooms.watchHost.legacy')}</p>}
-                <div className="room-watch-readiness">
-                  {Object.values(watchers).filter(w => w.fileId === current.fileId).map(w => <span key={w.memberId} className={`room-watch-viewer ${w.readiness || 'unknown'}`}>
-                    <strong>{w.name}{w.memberId === hostId ? ` · ${t('rooms.watchHost.host')}` : ''}</strong>
-                    <span>{t(`rooms.watchHost.${!w.together ? 'local' : w.readiness || 'unknown'}`)}</span>
-                    {hostId && w.together && w.memberId !== hostId && <span>{t('rooms.watchHost.following')}</span>}
-                  </span>)}
-                </div>
-                <WatchReadyGate fileId={current.fileId} enabled={together && (!hostId || hostId === self.memberId) && !watchers[self.memberId]?.playing}
-                  participants={Object.values(watchers).filter(w => w.fileId === current.fileId && w.together && Date.now() - w.lastSeen < 24000).map(w => ({ memberId: w.memberId, ready: w.readiness === 'ready' }))}
-                  onStart={async () => { const video = videoRef.current; if (video) await video.play(); }} />
-                {hostId === self.memberId && requests.length > 0 && <div className="room-watch-requests">
-                  {requests.map(r => <div key={r.memberId} className="room-watch-request">
-                    <span>{r.name}: {t(`rooms.watchHost.request.${r.requested || 'state'}`)}{r.requested === 'track' ? ` — ${room.files.find(f => f.fileId === r.fileId)?.name || '?'}` : r.requested === 'seek' ? ` — ${Math.floor(r.position)}s` : r.requested === 'rate' ? ` — ${r.rate}×` : ''}</span>
-                    <Button size="sm" variant="secondary" disabled={!together} onClick={() => {
-                      if (Date.now() - r.receivedAt < 20_000 && r.policyBy === room.watchPolicy?.by && r.policyAt === room.watchPolicy?.at && r.policyOwnerAt === room.watchPolicy?.ownerAt && r.requested) {
-                        if (r.requested === 'track') { const f = room.files.find(x => x.fileId === r.fileId); if (f) playTrack(f, true); }
-                        else if (r.fileId === current.fileId) playback.execute({ ...r, action: r.requested });
-                      }
-                      setRequests(items => items.filter(x => x !== r));
-                    }}>{t('rooms.watchHost.accept')}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setRequests(items => items.filter(x => x !== r))}>{t('rooms.watchHost.dismiss')}</Button>
-                  </div>)}
-                </div>}
-              </div>
-            </details>
-            <div className="room-player-social">
+            <div className="room-player-social room-glass-panel">
+              <PanelRefraction />
               <div className="room-player-watchers">
-                <span className="room-player-watchers-label"><Icon name="users" size={13} /> {isAudio ? t('rooms.listening') : t('rooms.watching')}</span>
+                <button type="button" className="room-viewers-toggle" aria-controls={viewerListId} aria-expanded={showViewers}
+                  aria-label={viewerLabel + ' · ' + viewers.length} title={viewerLabel} onClick={() => setShowViewers(open => !open)}>
+                  <Icon name="users" size={14} /><span className="room-player-watchers-label">{viewerLabel}</span>
+                  {viewers.length}<Icon name="chevron-down" size={12} />
+                </button>
                 <div className="room-player-avatars">
-                  {Object.values(watchers).filter(w => w.fileId === current.fileId).sort((a, b) => a.name.localeCompare(b.name)).map((w) => (
+                  {viewers.map(w => (
                     <span key={w.memberId} className={`room-watcher ${w.playing ? 'playing' : 'paused'}`} title={`${w.name}${w.memberId === self.memberId ? ` ${t('rooms.youParen')}` : ''} — ${w.playing ? '▶' : '❚❚'}`}>
-                      <Identicon seed={w.avatarSeed} size={26} />
+                      <Identicon seed={w.avatarSeed} memberId={w.memberId} size={26} />
                       <span className="room-watcher-dot" />
                     </span>
                   ))}
                 </div>
-                {Object.values(watchers).filter(w => w.fileId === current.fileId).length <= 1 && <span className="room-player-alone">{t('rooms.watchAlone')}</span>}
+                {viewers.length <= 1 && <span className="room-player-alone">{t('rooms.watchAlone')}</span>}
               </div>
               <div className="room-player-reactbar">
                 {['😂', '❤️', '🔥', '😮', '👏', '🎉', '😢', '💀'].map((e) => (
-                  <button key={e} className="room-react-btn" onClick={() => react(e)} title={t('rooms.react')}>{e}</button>
+                  <button key={e} type="button" className="room-react-btn" onClick={() => react(e)} title={t('rooms.react')} aria-label={t('rooms.react') + ' ' + e}>{e}</button>
                 ))}
               </div>
+            </div>
+            <div className="room-watch-host-panel">
+              <RoomActionHint check={syncCheck} />
+              <div className="room-watch-host-choice">
+                <label>{t('rooms.watchHost.mode')}</label>
+                {room.canManage ? <Select disabled={hostBusy} value={hostId} options={[
+                  { value: '', label: t('rooms.watchHost.shared') },
+                  ...(hostId && !room.members.some(m => m.memberId === hostId && m.online) ? [{ value: hostId, label: t('rooms.watchHost.absent') }] : []),
+                  ...room.members.filter(m => m.online && m.capabilities?.includes('watch-host-v1')).map(m => ({ value: m.memberId, label: publicRoomName(m.name, m.memberId) })),
+                ]} onChange={async id => {
+                  setHostBusy(true);
+                  try { await window.api.rooms.setWatchHost(roomId, id); }
+                  catch (e) { toast.error(cleanError(e)); }
+                  finally { setHostBusy(false); }
+                }} /> : <span>{hostId ? room.members.find(m => m.memberId === hostId)?.name || t('rooms.watchHost.absent') : t('rooms.watchHost.shared')}</span>}
+              </div>
+              {hostId && <p className="room-watch-host-hint" role="status">{!watchers[hostId] || watchers[hostId].fileId !== current.fileId || !watchers[hostId].together ? t('rooms.watchHost.absent') : hostId === self.memberId ? t('rooms.watchHost.youLead') : t('rooms.watchHost.followHint')}</p>}
+              {hostId && room.members.some(m => m.online && !m.isSelf && !m.capabilities?.includes('watch-host-v1')) && <p className="room-watch-host-hint" role="status">{t('rooms.watchHost.legacy')}</p>}
+              <div className="room-watch-readiness" id={viewerListId} hidden={!showViewers} role="group" aria-label={viewerLabel}>
+                {viewers.map(w => <span key={w.memberId} className={`room-watch-viewer ${w.together ? w.readiness || 'unknown' : 'local'}`}>
+                  <strong>{w.name}{w.memberId === hostId ? ` · ${t('rooms.watchHost.host')}` : ''}</strong>
+                  <span>{t(`rooms.watchHost.${!w.together ? 'local' : w.readiness || 'unknown'}`)}</span>
+                  {hostId && w.together && w.memberId !== hostId && <span>{t('rooms.watchHost.following')}</span>}
+                </span>)}
+              </div>
+              <WatchReadyGate fileId={current.fileId} enabled={together && (!hostId || hostId === self.memberId) && !watchers[self.memberId]?.playing}
+                participants={viewers.filter(w => w.together && Date.now() - w.lastSeen < 24000).map(w => ({ memberId: w.memberId, ready: w.readiness === 'ready' }))}
+                onStart={async () => { const video = videoRef.current; if (video) await video.play(); }} />
+              {hostId === self.memberId && requests.length > 0 && <div className="room-watch-requests">
+                {requests.map(r => <div key={r.memberId} className="room-watch-request">
+                  <span>{r.name}: {t(`rooms.watchHost.request.${r.requested || 'state'}`)}{r.requested === 'track' ? ` — ${room.files.find(f => f.fileId === r.fileId)?.name || '?'}` : r.requested === 'seek' ? ` — ${Math.floor(r.position)}s` : r.requested === 'rate' ? ` — ${r.rate}×` : ''}</span>
+                  <Button size="sm" variant="secondary" disabled={!together} onClick={() => {
+                    if (Date.now() - r.receivedAt < 20_000 && r.policyBy === room.watchPolicy?.by && r.policyAt === room.watchPolicy?.at && r.policyOwnerAt === room.watchPolicy?.ownerAt && r.requested) {
+                      if (r.requested === 'track') { const f = room.files.find(x => x.fileId === r.fileId); if (f) playTrack(f, true); }
+                      else if (r.fileId === current.fileId) playback.execute({ ...r, action: r.requested });
+                    }
+                    setRequests(items => items.filter(x => x !== r));
+                  }}>{t('rooms.watchHost.accept')}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRequests(items => items.filter(x => x !== r))}>{t('rooms.watchHost.dismiss')}</Button>
+                </div>)}
+              </div>}
             </div>
             {isAudio && playlist.length > 1 && (
               <div className="room-player-queue">

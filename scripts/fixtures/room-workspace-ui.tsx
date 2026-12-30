@@ -37,6 +37,13 @@ f.document.getText('text').insert(0, '# Room notes\nShared draft.');
 const encoded = () => btoa(String.fromCharCode(...Y.encodeStateAsUpdate(f.document)));
 const documentView = () => ({ documentId: 'note', title: 'Заметка комнаты', language: 'markdown', archived: false, writable: true, seq: f.documentVersion, pending: 0, updatedAt: 1,
   token: 'document-token', policyId: 'policy', state: encoded(), version: f.documentVersion, selfId: 'self', ownerId: 'self', ownerOnline: true, writers: ['self'], cursors: [], localDraft: false, blockedPending: false });
+const secondDocument = new Y.Doc();
+secondDocument.getText('text').insert(0, '# План совместного просмотра\nПодготовить файлы и обсудить расписание.');
+const secondDocumentView = () => ({
+  ...documentView(), documentId: 'second-note', token: 'second-document-token', writable: false,
+  title: 'План совместного просмотра и подготовки общих материалов на выходные',
+  state: btoa(String.fromCharCode(...Y.encodeStateAsUpdate(secondDocument))),
+});
 const roomView = { enabled: true, canCreate: true, roots: [{ rootId: 'root', name: 'Проект Havvn', path: 'D:/synthetic/project', paused: false, publisher: true, owner: true, multiWriter: false, autoApply: false, autoPublish: false, files: 2, pending: 0, conflicts: 0 }] };
 const filesView = { items: [{ entryId: 'project', path: 'src/Havvn.csproj', size: 120, revisionId: 'revision', status: 'published', editable: true }, { entryId: 'readme', path: 'README.md', size: 200, revisionId: 'revision', status: 'published', editable: true }], next: null };
 const draft = (entryId: string) => ({ token: 'editor-' + (++f.token), rootId: 'root', entryId, path: entryId === 'project' ? 'src/Havvn.csproj' : 'README.md', text: f.fileText, language: entryId === 'project' ? 'xml' : 'markdown', revisionId: 'revision', writable: true, newline: 'lf', bom: false, localChanges: false });
@@ -56,8 +63,9 @@ Object.defineProperty(window, 'api', { value: {
       saveEditor: async (_room: string, token: string, text: string) => { f.saved.push(text); f.fileText = text; return { draft: { ...draft('project'), token } }; },
     },
     documents: {
-      view: async () => ({ enabled: true, selfId: 'self', ownerId: 'self', canCreate: true, ownerOnline: true, members: [{ memberId: 'self', name: 'You', capable: true, online: true }], items: [documentView()] }),
-      open: async (_room: string, id: string) => { f.docOpened.push(id); return documentView(); }, poll: async () => documentView(),
+      view: async () => ({ enabled: true, selfId: 'self', ownerId: 'self', canCreate: true, ownerOnline: true, members: [{ memberId: 'self', name: 'You', capable: true, online: true }], items: [documentView(), secondDocumentView()] }),
+      open: async (_room: string, id: string) => { f.docOpened.push(id); return id === 'second-note' ? secondDocumentView() : documentView(); },
+      poll: async (_room: string, token: string) => token === 'second-document-token' ? secondDocumentView() : documentView(),
       close: async (_room: string, token: string) => { f.docClosed.push(token); },
       update: async (_room: string, _token: string, update: string) => { Y.applyUpdate(f.document, Uint8Array.from(atob(update), c => c.charCodeAt(0))); f.documentVersion++; return documentView(); },
       presence: async () => {}, history: async () => [], keepDraft: async () => {},

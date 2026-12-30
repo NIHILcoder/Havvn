@@ -25,7 +25,7 @@ if (!process.versions.electron) {
       function load(p){if(cache[p])return cache[p].exports;var m={exports:{}};cache[p]=m;
         var js=ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
         new Function('require','module','exports',js)(s=>{if(s.endsWith('.css'))return {};if(s.includes('i18nContext'))return {useTranslation:()=>({t:k=>dict[k]||k})};
-          if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
+          if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);if(s.endsWith('.json'))return require(q);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
           return require(s.startsWith('node:')?s:path.join(root,'node_modules',s));},m,m.exports);return m.exports;}
       var Profile=load(path.join(root,'renderer/components/ProfileCard.tsx')).ProfileCard, Menu=load(path.join(root,'renderer/components/DropdownMenu.tsx')).DropdownMenu;
       var Button=load(path.join(root,'renderer/components/Button.tsx')).Button, Avatar=load(path.join(root,'renderer/components/Avatar.tsx')).Avatar;

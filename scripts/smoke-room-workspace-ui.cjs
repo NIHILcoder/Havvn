@@ -112,6 +112,42 @@ if (!process.versions.electron) {
     await click('[data-editor-files]'); await until('Project files entry uses the same workspace', () => document.querySelector('.room-workarea')?.getAttribute('data-active-kind') === 'files' && document.querySelectorAll('.um-backdrop').length === 1);
     await click('.room-workarea-modal > .um-head .um-x');
     await click('[data-editor-open]'); await click('[data-docs-open]'); await until('Notes entry opens the same workspace', () => document.querySelector('.room-workarea')?.getAttribute('data-active-kind') === 'documents');
+    await until('Both fixture documents are listed', () => document.querySelectorAll('[data-docs-document]').length === 2);
+    await click('[data-docs-document=note]');
+    await until('First document tab opens', () => !!document.querySelector('.hd-tabs [role=tab]'));
+    await click('[data-docs-document=second-note]');
+    await until('Long document title has its own tab', () => document.querySelectorAll('.hd-tabs [role=tab]').length === 2);
+    win.setContentSize(400, 720); await pause();
+    if (await run(() => !document.querySelector('.hd-layout').classList.contains('hd-hide-sidebar'))) await click('.hd-topbar .hd-icon');
+    const pressTabKey = (strip, key) => run(`(() => {
+      const current = document.querySelector(${JSON.stringify(strip)} + ' [aria-selected="true"]');
+      current.focus({ preventScroll: true });
+      current.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }));
+    })()`);
+    await pressTabKey('.room-workarea-tabs', 'Home');
+    await until('Workspace Home selects and focuses the folders tab', () => document.querySelector('.room-workarea').dataset.activeKind === 'folders' && document.activeElement.matches('.room-workarea-tab [aria-selected="true"]'));
+    await pressTabKey('.room-workarea-tabs', 'End');
+    await until('Workspace End reveals the notes tab', () => document.querySelector('.room-workarea').dataset.activeKind === 'documents' && document.querySelector('.room-workarea-tabs').scrollLeft > 0);
+    await pressTabKey('.hd-tabs', 'Home');
+    await until('Document Home returns to the first buffer', () => document.getElementById(document.activeElement.getAttribute('aria-controls'))?.dataset.docsBuffer === 'note');
+    await pressTabKey('.hd-tabs', 'ArrowRight');
+    await until('Document ArrowRight reveals the active title and close button', () => {
+      const strip = document.querySelector('.hd-tabs'), tab = document.activeElement;
+      const panel = document.getElementById(tab.getAttribute('aria-controls'));
+      const close = tab.nextElementSibling?.getBoundingClientRect(), viewport = strip.getBoundingClientRect();
+      return panel?.dataset.docsBuffer === 'second-note' && panel.style.display === 'flex'
+        && strip.scrollLeft > 0 && close?.right <= viewport.right
+        && tab.querySelector('.room-content-tab-label').scrollWidth > tab.querySelector('.room-content-tab-label').clientWidth;
+    });
+    await run(() => {
+      document.documentElement.dataset.material = 'lens';
+      document.documentElement.dataset.glassScopes = 'panels dialogs';
+      document.activeElement.blur();
+    });
+    win.setContentSize(400, 820); await pause();
+    await capture('workspace-document-tabs-narrow');
+    win.setContentSize(1050, 850); await pause();
+    await capture('workspace-document-tabs');
     win.setContentSize(1000, 850); await run(() => fixture.mount('voice')); await until('Voice settings expose separate speaker test', () => !!document.querySelector('[data-speaker-test]'));
     await clickText('Проверить динамики'); await until('Actual local tone completes', () => document.querySelector('[data-speaker-test]').textContent.includes('Вы слышали сигнал'));
     await check('Speaker test never starts microphone', () => fixture.speakerStarts === 1 && fixture.micStarts === 0);

@@ -123,7 +123,8 @@
   gap: var(--space-4);
   flex-wrap: wrap;
 }
-.room-detail-title { display: flex; flex-direction: column; gap: var(--space-2); }
+.room-detail-title { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.room-detail-name { min-width: 0; overflow-wrap: anywhere; }
 .room-detail-title h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0; color: var(--color-text-primary); }
 
 .room-conn { border: 0; background: transparent; padding: 4px 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; }
@@ -144,6 +145,29 @@
 @keyframes room-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
 
 .room-detail-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.room-workspace-dropdown .dropdown-item > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+
+@container room (max-width: 720px) {
+  .room-detail-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px 8px;
+  }
+  .room-detail-title { display: contents; }
+  .room-detail-title > :is(h2, .room-rename-input) { grid-area: 1 / 1; min-width: 0; }
+  .room-detail-title h2 { display: flex; font-size: 19px; }
+  .room-detail-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .room-rename-btn { flex: none; }
+  .room-detail-title > :is(.room-topic, .room-topic-input, .room-topic-add, .room-detail-badges) { grid-column: 1 / -1; }
+  .room-topic-add { justify-self: start; }
+  .room-detail-actions { grid-area: 1 / 2; flex-wrap: nowrap; gap: 4px; }
+}
+
+@container room (max-width: 500px) {
+  .room-detail-actions .btn { padding-inline: 8px; min-width: 34px; min-height: 34px; justify-content: center; }
+  .room-detail-actions .btn-label { display: none; }
+}
 
 /* Owner-set topic line under the room name. */
 .room-topic {
@@ -234,21 +258,6 @@
 
 /* ── Room-settings popover (auto-download / limits / code / rename / leave) ── */
 .room-settings-wrap { position: relative; }
-.room-settings-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 60;
-  min-width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.35));
-}
 .room-settings-row {
   display: flex;
   align-items: center;
@@ -312,35 +321,6 @@
   pointer-events: none;
 }
 .room-settings-item.danger:hover { background: color-mix(in srgb, var(--color-error) 12%, transparent); color: var(--color-error); }
-
-/* ── Empty-room onboarding (the files zone's first-run face) ─────────────── */
-.room-onboard {
-  margin: auto 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  border: 1px dashed var(--color-border-default);
-  border-radius: var(--radius-md);
-}
-.room-onboard-desc { margin: 0; font-size: 13px; color: var(--color-text-tertiary); text-align: center; }
-.room-onboard-steps { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: center; }
-.room-onboard-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-sm); /* squared HUD */
-  background: var(--color-bg-primary);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-.room-onboard-step:hover { color: var(--color-accent-primary); border-color: var(--color-accent-primary); }
 
 /* "N watching" live badge on a file row — click joins the session in sync. */
 .room-file-watching {
@@ -428,6 +408,7 @@
    from now on must do the same. */
 .room-col-stage {
   overflow: hidden;  /* files list / player scroll internally */
+  gap: 0;
 }
 
 /* Draggable region borders with a centered hairline. */
@@ -534,7 +515,6 @@
   min-height: 0;
   overflow-y: auto;
 }
-.room-rail-people-list .room-members { max-height: none; }
 
 /* Voice and LAN each own the whole rail panel now, so the padding and hairlines
    that separated them while they were STACKED are gone (the tab strip is the
@@ -542,12 +522,35 @@
    including RoomLanPanel.css's, regardless of stylesheet order. */
 .room-col-rail .room-voice { padding: 0; border-radius: 0; border-bottom: none; }
 .room-col-rail .room-lan { padding: 0; border-top: none; }
-/* The member "have" count reads cryptic — give it a helper cursor (title attr). */
-.room-member-have { cursor: help; }
 
-/* Stage tab switcher: compact (the shared Tabs sizing is for full-page tabs). */
-.room-col-stage .tabs-container { margin-bottom: var(--space-2); }
-.room-col-stage .tab-button { padding: 6px 12px; font-size: 12px; gap: 6px; }
+.room-col-stage > .tabs-container {
+  margin-bottom: var(--space-2);
+  padding: 4px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+}
+.room-col-stage > .tabs-container .tabs-list { justify-content: center; gap: 5px; overflow: visible; }
+.room-col-stage .tab-button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 11px;
+  gap: 6px;
+  font-size: .8125rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+}
+.room-col-stage .tab-button.active {
+  color: var(--color-text-primary);
+  border-color: color-mix(in srgb, var(--color-accent-primary) 40%, transparent);
+  background: var(--color-accent-bg);
+}
+.room-col-stage .tab-button:first-child { flex-shrink: 0; max-width: 55%; }
+.room-col-stage .tab-icon { flex: none; }
+.room-col-stage .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Chat card fills its column: zone tabs → log → composer.
    It is also the chat PANEL SHELL — the element that gets torn off into the
@@ -572,27 +575,53 @@
 .room-chat-section .room-chat { flex: 1; min-width: 0; min-height: 0; }
 .room-chat-section .room-chat-log { flex: 1; min-height: 56px; max-height: none; }
 
-/* Chat-zone tabs (Chat / History) — compact, matching the room's 11px chrome. */
 .room-chat-zone-tabs {
+  container: room-chat-header / inline-size;
   display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   align-items: center;
-  min-height: var(--room-panel-head-h);
-  gap: 2px;
+  gap: 4px 6px;
+  padding-bottom: 5px;
   margin-bottom: var(--space-2);
   border-bottom: 1px solid var(--color-border-subtle);
 }
-/* The panel name, shown ONLY when no dock strip above is already saying it (a solo
-   chat column hides its strip). Same HUD eyebrow the retired .room-zone-tab wore,
-   minus the tab affordances — it is a label now, not a control. */
-.room-zone-name {
-  display: inline-flex;
+.room-chat-zone-actions {
+  display: flex;
   align-items: center;
-  padding: 4px 2px 6px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--color-text-primary);
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+/* A solo chat already has its own switcher. Give it the same row as the
+   dock strips so the log starts level with the other panels. */
+.room-detail-grid .dock-panel-chat:not([role="tabpanel"]):has(.room-chat-zone-tabs) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  &::before,
+  &::after { content: none; }
+  & .room-chat-section { gap: 0; }
+}
+.room-detail-grid .dock-panel-chat:not([role="tabpanel"]) .room-chat-zone-tabs {
+  flex-wrap: nowrap;
+  min-height: 48px;
+  padding: 4px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+}
+.room-detail-grid .dock-panel-chat:not([role="tabpanel"]) .room-content-tabs {
+  flex-wrap: nowrap;
+}
+.room-detail-grid .dock-panel-chat:not([role="tabpanel"]) .room-content-tab {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+@container room-chat-header (max-width: 290px) {
+  .room-chat-zone-tabs .room-content-tab-select { padding-inline: 8px; }
+  .room-chat-zone-tabs .room-content-tab-select:has(.room-content-tab-label) > svg { display: none; }
 }
 /* The history list shares the .room-chat class (border/bg), whose overflow:hidden
    would otherwise beat this at equal specificity — scope it up so it scrolls. */
@@ -600,56 +629,23 @@
 .room-zone-history > .room-files-empty { display: grid; place-items: center; min-height: 96px; flex: none; margin: 0; padding: 24px 16px; border: 0; background: transparent; }
 .room-history-zone { display: flex; flex-direction: column; }
 
-/* Icon button at the right edge of the zone tabs. It was `.room-zone-popout` — the
-   chat's own detach toggle, retired in P3 because detaching is `Move to ▸ New
-   window` on the panel's tab like every other panel. The class kept the shape but
-   the NAME said the opposite of what the button does (it is the search toggle), so
-   it is `.room-zone-action` now: whatever icon action the zone tabs carry. */
 .room-zone-action {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px; height: 24px;
-  border: none; border-radius: var(--radius-sm); /* squared HUD */
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 999px;
   background: transparent;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 .room-zone-action:hover { background: var(--color-bg-tertiary); color: var(--color-text-primary); }
-/* The solo-zone move handle rides in the same row when the strip is hidden, at the
-   same 24px rhythm, immediately after the search toggle. */
-
-/* The chat/activity view switch. A LABEL, not a glyph, and at the start of the row:
-   as a bare icon beside search it was two identical buttons doing unrelated things.
-   `margin-right: auto` is what keeps the actions at the far end without needing a
-   spacer element between them. */
-.room-zone-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: auto;
-  height: 22px;
-  padding: 0 8px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
-}
-.room-zone-switch:hover { color: var(--color-text-primary); background: var(--color-bg-tertiary); }
-/* Pressed = you are LOOKING at the activity log, so it reads as a state, not a hover. */
-.room-zone-switch.active {
+.room-zone-search.active {
   color: var(--color-accent-primary);
   background: var(--color-accent-bg);
-  border-color: color-mix(in srgb, var(--color-accent-primary) 35%, transparent);
 }
-/* With the switch holding the slack, the actions no longer need their own. */
-.room-chat-zone-tabs .room-zone-action { margin-left: 0; }
-.room-chat-zone-tabs .dock-solo-handle { margin-left: 2px; }
 /* A panel rendered INSIDE a pop-out window fills it edge to edge. The height comes
    from `.popout-root` (height:100% + flex column, injected by utils/popout.ts, so
    it exists even before this stylesheet is cloned in); only the card cosmetics are
@@ -1012,7 +1008,8 @@
 .room-lightbox-close:hover { background: rgba(255, 255, 255, 0.22); }
 .room-file-mark { background: color-mix(in srgb, var(--color-accent-primary) 30%, transparent); color: inherit; border-radius: 2px; }
 .room-file-acts { display: inline-flex; gap: 2px; flex-shrink: 0; opacity: 0; transition: opacity var(--transition-fast); }
-.room-file:hover .room-file-acts, .room-file:focus-within .room-file-acts { opacity: 1; }
+.room-file:hover .room-file-acts, .room-file:focus-within .room-file-acts,
+.room-file-acts:has(> button[aria-expanded="true"]) { opacity: 1; }
 .room-file-act {
   display: grid; place-items: center; width: 28px; height: 28px;
   border: none; border-radius: var(--radius-sm);
@@ -1024,7 +1021,7 @@
 @media (hover: none) { .room-file-acts { opacity: 1; } }
 /* Compact density: tighter rows, no peer avatars cluster. */
 .room-files-compact .room-file { padding: 6px 12px; gap: var(--space-2); }
-.room-files-compact .room-file-owner { display: none; }
+.room-files-compact .room-file:not(.selecting) .room-file-leading { display: none; }
 .room-files-compact .room-file-peers { display: none; }
 .room-files-compact .room-file-sub { min-height: 16px; }
 /* Collapsible folder header: the label is a button now. */
@@ -1081,64 +1078,59 @@
 .room-members {
   display: flex;
   flex-direction: column;
+  gap: 5px;
 }
 
-.room-member {
-  display: flex;
+.room-members .room-member {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--space-3);
-  padding: 7px var(--space-2); /* avatar + have-count shouldn't hug the rail edges */
-  border-bottom: 1px solid var(--color-border-subtle);
-  transition: opacity var(--transition-fast);
-}
-.room-member:last-child { border-bottom: 0; }
-.room-member.offline { opacity: 0.55; }
-.room-member.muted { opacity: 0.4; }
-
-.room-member-name {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-primary);
+  min-height: 48px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.room-members .room-member:hover {
+  background: var(--color-bg-tertiary);
+  filter: none;
+}
+.room-members .room-member[aria-expanded="true"] {
+  background: var(--color-accent-bg);
+  border-color: color-mix(in srgb, var(--color-accent-primary) 40%, transparent);
+}
+.room-member:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+.room-member-info { display: grid; min-width: 0; gap: 2px; }
+.room-member-identity, .room-member-status { display: flex; align-items: center; gap: 4px; min-width: 0; }
+
+.room-member-name,
+.room-member-status > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.room-member-name { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+.room-member-status, .room-member-self { font-size: 11px; color: var(--color-text-secondary); }
+.room-member-status svg, .room-member-self { flex-shrink: 0; }
 .room-member-owner { color: var(--color-accent-primary); flex-shrink: 0; }
-.room-member-relay { color: var(--color-text-tertiary); flex-shrink: 0; opacity: 0.8; }
-.room-member-have { font-size: 11px; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-
-.room-member-mute,
-.room-member-kick {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-tertiary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  opacity: 0;
-  flex-shrink: 0;
-  transition: opacity var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+.room-member-have { font-size: 11px; font-variant-numeric: tabular-nums; }
+.room-member-more { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; }
+.room-member:hover .room-member-more, .room-member[aria-expanded="true"] .room-member-more {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
 }
-.room-member:hover .room-member-mute,
-.room-member:hover .room-member-kick,
-.room-member:focus-within .room-member-mute,
-.room-member:focus-within .room-member-kick,
-.room-member.muted .room-member-mute { opacity: 1; }
-
-@media (hover: none) {
-  .room-member-mute,
-  .room-member-kick { opacity: 1; }
+@container dock (max-width: 190px) {
+  .room-members .room-member { gap: 5px; padding-inline: 5px; }
+  .room-member-more { width: 20px; }
 }
-.room-member-mute:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
-.room-member-kick:hover { color: var(--color-error); background: var(--color-bg-hover); }
 
 /* ── E2E create toggle ─────────────────────────────────────────────────── */
 .rooms-e2e-toggle {
@@ -1321,8 +1313,9 @@
 
 /* Search stays compact until filters are requested. The grids follow the panel
    width, including a detached chat, instead of the main window's viewport. */
-.room-chat-search-panel { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 10px; border-bottom: 1px solid var(--color-border-subtle); }
-.room-chat-search-panel > :not(.room-chat-search-filters) { flex: none; }
+.room-chat-search-panel { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; min-width: 0; padding: 10px; border-bottom: 1px solid var(--color-border-subtle); }
+.room-chat-search-panel:has(.room-chat-search-filters) { flex-shrink: 1; min-height: 0; }
+.room-chat-search-panel > :not(.room-chat-search-filters) { flex-shrink: 0; }
 .room-chat-search {
   display: flex;
   align-items: center;
@@ -1344,7 +1337,7 @@
 .room-chat-filter-toggle.active { color: var(--color-accent-primary); background: var(--color-bg-hover); }
 .room-chat-search-clear:hover, .room-chat-filter-toggle:hover, .room-chat-search-reset:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
 .room-chat-filter-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--radius-sm); color: var(--color-accent-primary); background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent); font-size: 11px; }
-.room-chat-search-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
+.room-chat-search-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; min-width: 0; min-height: 0; max-height: min(280px, 35dvh); overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
 .room-chat-search-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .room-chat-search-field label, .room-chat-search-period legend { color: var(--color-text-secondary); font-size: 12px; line-height: 16px; }
 .room-chat-search-field .custom-select-container { min-width: 0; width: 100%; }
@@ -1415,8 +1408,6 @@
 /* The search toggle takes the tab row's right side. (The `+ .room-zone-popout`
    sibling rule that used to follow it is gone with the chat's bespoke pop-out —
    the search button IS the only such button now, so the pair could never match.) */
-.room-zone-search { margin-left: auto; }
-.room-zone-search.active { color: var(--color-accent-primary); }
 
 /* Chat-message reactions: pills under the bubble + a hover "+" palette. */
 .room-chat-reacts {
@@ -1722,9 +1713,8 @@
 /* Same as .room-chat-search: the wrapper rings, the input must not. */
 .room-file-search input:focus-visible { outline: none; box-shadow: none; }
 
-/* Sort/filter + bulk-select toolbar */
-.room-file-toolbar,
-.room-file-bulkbar {
+/* Sort and filter toolbar */
+.room-file-toolbar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1748,7 +1738,6 @@
 /* Specifics on top of the shared 26px pill (rule near .room-newfolder-btn). */
 .room-file-select-btn:hover { color: var(--color-accent-primary); border-color: var(--color-accent-primary); }
 .room-file-select-btn:disabled { opacity: 0.5; cursor: default; }
-.room-file-bulk-count { font-size: 12px; color: var(--color-text-tertiary); margin-right: auto; }
 .room-file-bulk-del {
   border-color: transparent;
   background: var(--color-danger, #ef4444);
@@ -1756,31 +1745,59 @@
   font-weight: 600;
 }
 .room-file-bulk-del:disabled { opacity: 0.5; cursor: default; }
-.room-file-pick { display: grid; place-items: center; margin: 0; padding: 0; width: 24px; height: 24px; flex: none; align-self: center; color: var(--color-text-tertiary); border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
-.room-file-pick-hidden { visibility: hidden; pointer-events: none; }
-.room-file-pick-dot { display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--color-border-hover); border-radius: 50%; }
-.room-file-pick-dot::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; }
+.room-file-leading { display: grid; place-items: center; flex: 0 0 30px; }
+.room-file-leading > * { grid-area: 1 / 1; }
+.room-file-pick { display: grid; place-items: center; margin: 0; padding: 0; width: 30px; height: 30px; color: var(--color-text-tertiary); border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; visibility: hidden; }
+/* Swap the avatar and checkbox in place so pointing at or selecting a row
+   leaves the file name and its actions where they were. */
+.room-file:is(.selecting, :hover, :focus-within) .room-file-pick { visibility: visible; }
+.room-file:is(.selecting, :hover, :focus-within) .room-file-owner { visibility: hidden; }
+.room-file-pick-dot { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--color-border-hover); border-radius: 50%; }
 .room-file-pick[aria-checked="true"] { color: var(--color-accent-primary); }
-.room-file-pick[aria-checked="true"] .room-file-pick-dot { border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
-.room-file-pick[aria-checked="true"] .room-file-pick-dot::after { opacity: 1; }
+.room-file-pick[aria-checked="true"] .room-file-pick-dot {
+  border-color: var(--color-accent-primary);
+  background: var(--color-accent-primary);
+  color: var(--color-text-on-accent);
+}
+.room-file-pick[aria-checked="true"] .room-file-pick-dot::after {
+  content: '';
+  width: 5px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
 .room-file-pick:hover:not(:disabled) { background: var(--color-bg-hover); color: var(--color-accent-primary); }
 .room-file-pick:focus-visible { outline: 1px solid var(--color-border-focus); outline-offset: 1px; }
 .room-file-pick:disabled { cursor: default; opacity: .5; }
 .room-files-scroll:focus-visible { outline: 1px solid var(--color-border-focus); outline-offset: -1px; }
-.room-file-bulkbar { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-sm); background: var(--color-bg-secondary); }
-.room-file-bulk-summary, .room-file-bulk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.room-file-bulkbar .room-file-select-btn { min-height: 32px; height: auto; padding: 5px 10px; white-space: normal; }
-.room-file-bulkbar .icon-only { flex: none; width: 32px; padding: 0; justify-content: center; }
-.room-file-bulk-count { min-width: 0; color: var(--color-text-primary); }
-.room-file-bulk-hidden { display: block; color: var(--color-text-tertiary); font-size: 11px; margin-top: 3px; }
+.room-file-bulkbar {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--room-files-action-height);
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-secondary);
+}
+.room-file-bulk-status { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.15; }
+.room-file-bulk-status > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.room-file-bulk-count { color: var(--color-text-primary); font-weight: 600; }
+.room-file-bulk-detail { color: var(--color-text-secondary); font-size: 10px; }
+.room-file-bulk-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.room-file-bulkbar .room-file-select-btn { min-width: 30px; height: 28px; padding: 0 6px; justify-content: center; white-space: nowrap; }
+.room-file-bulkbar .icon-only { padding: 0; }
+.room-file-bulkbar .room-file-select-btn > svg { flex: none; }
 .room-file-bulk-fetch { color: var(--color-accent-primary); border-color: var(--color-border-focus); }
-.room-file-bulk-actions > button:not(.icon-only) { flex: 1 1 auto; justify-content: center; }
-.room-file-bulk-actions > button > span { font-variant-numeric: tabular-nums; font-size: 11px; opacity: .8; }
-.room-file-bulk-progress { font-size: 11px; color: var(--color-text-secondary); }
+.room-file-bulk-number { font-variant-numeric: tabular-nums; font-size: 10px; opacity: .8; }
+.room-file-bulk-menu .dropdown-item > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .room-file { cursor: pointer; }
 .room-file:focus-visible { outline: 1px solid var(--color-border-focus); outline-offset: -1px; }
 .room-file.selected {
-  background: color-mix(in srgb, var(--color-accent-primary) 7%, var(--color-bg-secondary));
+  background: color-mix(in srgb, var(--color-accent-primary) 10%, var(--color-bg-secondary));
   border-bottom-color: transparent;
   border-radius: min(8px, var(--radius-md));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent-primary) 24%, var(--color-border-default));
@@ -1849,6 +1866,7 @@
   border: 1px dashed var(--color-border-default);
   border-radius: var(--radius-md);
 }
+.room-files-empty.room-files-empty-compact { border: 0; }
 
 .room-file {
   display: flex;
@@ -1863,14 +1881,12 @@
      Let the action cluster drop to its own line instead. */
   flex-wrap: wrap;
 }
-/* Narrow panels reserve columns for the checkbox and transfer state. Actions
-   sit below the name; the owner avatar yields its space. The dock query applies
-   to both room columns and detached windows. */
+/* Keep the avatar or checkbox beside the name. Actions sit on a second row
+   when the dock column or detached window is narrow. */
 @container dock (max-width: 372px) {
-  .room-files-panel .room-file { display: grid; grid-template-columns: 24px minmax(0, 1fr) 22px; gap: 6px 8px; }
-  .room-files-panel .room-file-pick { grid-column: 1; grid-row: 1; align-self: start; margin-top: -2px; }
+  .room-files-panel .room-file { display: grid; grid-template-columns: auto minmax(0, 1fr) 22px; gap: 6px 8px; }
+  .room-files-panel .room-file-leading { grid-column: 1; grid-row: 1; align-self: start; }
   .room-files-panel .room-file-main { grid-column: 2; grid-row: 1; order: 0; }
-  .room-files-panel .room-file-owner { display: none; }
   .room-files-panel .room-file-status { grid-column: 3; grid-row: 1; min-width: 0; align-self: start; }
   .room-files-panel .room-file-acts { grid-column: 2 / -1; grid-row: 2; justify-self: start; max-width: 100%; flex-wrap: wrap; opacity: 1; }
   .room-files-panel .room-autofetch .toggle-label { display: none; }
@@ -2000,16 +2016,28 @@
 .room-file-acts:has(.room-file-act-retry) { opacity: 1; }
 .room-file-act-retry { display: inline-flex; align-items: center; width: auto; gap: 6px; padding: 4px 8px; white-space: nowrap; color: var(--color-accent-primary); }
 
-/* "＋ Bring a file" — ghost affordances under the shared list */
+.room-files-tools { display: flex; align-items: center; min-width: 0; }
+.room-files-tools .room-file-budget { margin-inline-start: auto; }
+
 .room-files-actions {
+  --room-files-action-height: 36px;
   flex-shrink: 0;                 /* pinned footer — never scrolls away */
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  min-width: 0;
+  /* Both modes reserve one row so switching cannot resize the list. */
+  min-height: calc(var(--room-files-action-height) + var(--space-3) + 1px);
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border-subtle);
 }
+.room-file-add-group { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.room-file-add-group > .dropdown-wrapper { flex: none; }
+.room-file-add-group .room-file-sources-trigger { min-height: 30px; }
+.room-files-actions .room-publications-entry { margin-inline-start: auto; }
+.room-files-actions[data-selecting] > .room-publications-entry { display: none; }
+.room-files-actions :is(.room-add-files, .room-publications-trigger) { min-width: 0; max-width: 100%; }
+.room-files-actions :is(.room-add-files, .room-publications-trigger) > .btn-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .room-add-files {
   align-self: flex-start;
@@ -2244,6 +2272,38 @@
 .rooms-invite-code:hover { border-color: var(--color-border-hover); }
 .rooms-invite-code span { word-break: break-all; }
 .rooms-invite-code svg { flex-shrink: 0; color: var(--color-text-tertiary); }
+.rooms-invite-short { display: flex; gap: 8px; min-width: 0; }
+.rooms-invite-short .rooms-invite-code { flex: 1; min-width: 0; }
+.rooms-invite-reveal {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.rooms-invite-reveal:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
+.rooms-invite-body > * { flex-shrink: 0; }
+.rooms-invite-body button:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="dialogs"] .rooms-invite-body {
+    & .rooms-invite-preview {
+      border-radius: 18px;
+      background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-primary) 16%, transparent), transparent);
+      box-shadow: inset 0 1px var(--ap-rim);
+      padding: 16px;
+    }
+    & .rooms-invite-preview-name { font-size: 18px; }
+    & .rooms-invite-preview-stats { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+    & :is(.rooms-invite-code, .rooms-invite-reveal, .rooms-invite-browser) { border-radius: 16px; }
+    & :is(.rooms-invite-copy, .rooms-invite-link) { border-radius: 99px; min-height: 36px; }
+    & .rooms-invite-copy { color: var(--color-bg-primary); }
+    & .rooms-invite-link { margin-top: 0; }
+    & .rooms-invite-browser-hint { color: var(--color-text-secondary); font-family: var(--font-family); font-size: 12px; line-height: 1.45; }
+  }
+}
 
 /* Room preview inside the invite dialog (replaces the QR — desktop-only app). */
 .rooms-invite-preview {
@@ -2280,7 +2340,7 @@
   border: none;
   border-radius: var(--radius-md);
   background: var(--color-accent-primary);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -2320,19 +2380,6 @@
   font-family: var(--font-family-mono, inherit);
 }
 
-.room-member-guest {
-  flex-shrink: 0;
-  margin-left: 4px;
-  padding: 1px 5px;
-  border: 1px solid var(--color-accent-primary);
-  border-radius: var(--radius-sm);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--color-accent-primary);
-  line-height: 1.3;
-}
 
 /* (.page-loading comes from base.css — no local override, so the three
    definitions can't fight over injection order.) */
@@ -2883,14 +2930,13 @@
 .room-voice-join:hover:not(:disabled) { filter: brightness(1.08); }
 .room-voice-join:disabled { opacity: 0.6; cursor: default; }
 /* In-voice control strip: equal-width buttons filling the card row. */
-.room-voice-ctl { display: flex; align-items: center; gap: 4px; }
+.room-voice-ctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: 4px; }
 .room-voice-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 1 1 0;
   min-width: 0;
-  height: 28px;
+  min-height: 36px;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   background: var(--color-bg-tertiary);
@@ -2905,46 +2951,74 @@
 .room-voice-btn:disabled { opacity: 0.6; cursor: default; }
 
 .room-voice-people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  padding-top: 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 6px;
 }
 .room-voice-person {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  width: 52px;
-  text-align: center;
+  min-width: 0;
+  gap: 2px;
+  padding-inline-end: 4px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
 }
-.room-voice-ring {
-  display: inline-flex;
-  border-radius: var(--radius-md); /* squared HUD (speaking glow follows the square) */
-  padding: 2px;
-  box-shadow: 0 0 0 2px transparent;
-  transition: box-shadow 120ms ease-out;
+.room-voice-person.speaking {
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
 }
-.room-voice-person.speaking .room-voice-ring {
-  box-shadow: 0 0 0 2px var(--color-accent-primary), 0 0 10px color-mix(in srgb, var(--color-accent-primary) 60%, transparent);
-  animation: room-voice-pulse 1.4s ease-in-out infinite;
+.room-voice-person[data-open="true"], .room-voice-person:has(.room-voice-peer:hover) {
+  background: var(--color-accent-bg);
 }
-@keyframes room-voice-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px var(--color-accent-primary), 0 0 6px color-mix(in srgb, var(--color-accent-primary) 45%, transparent); }
-  50% { box-shadow: 0 0 0 2px var(--color-accent-primary), 0 0 14px color-mix(in srgb, var(--color-accent-primary) 70%, transparent); }
-}
-.room-voice-person.muted .room-voice-ring { opacity: 0.55; }
-.room-voice-pname {
-  max-width: 100%;
-  font-size: 11px;
+.room-voice-person[data-open="true"] { border-color: color-mix(in srgb, var(--color-accent-primary) 44%, transparent); }
+.room-voice-row {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 7px;
   color: var(--color-text-secondary);
-  white-space: nowrap;
+}
+.room-voice-peer {
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.room-voice-peer-icon { flex: 0 0 auto; }
+.room-voice-ring {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+.room-voice-ring > .identicon { border-radius: inherit; }
+.room-voice-person.speaking .room-voice-ring {
+  box-shadow: 0 0 0 2px var(--color-success);
+}
+.room-voice-person.live .room-voice-ring { box-shadow: 0 0 0 2px var(--color-error); }
+.room-voice-identity { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.room-voice-status { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; }
+.room-voice-status > svg, .room-voice-speaking { flex-shrink: 0; }
+.room-voice-speaking { display: inline-flex; gap: 2px; align-items: center; color: var(--color-success); }
+.room-voice-speaking i { border-radius: 2px; width: 2px; height: 5px; background: currentColor; }
+.room-voice-speaking i:nth-child(2) { height: 9px; }
+.room-voice-pname, .room-voice-status > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.room-voice-pmic { color: var(--color-text-tertiary); margin-top: -2px; }
+.room-voice-pname {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
 
-/* Voice — Phase 2 (mic-live, settings popover, modes, PTT key, volume) */
 .room-voice-live {
   display: inline-block;
   width: 8px;
@@ -2952,26 +3026,8 @@
   margin-left: 4px;
   border-radius: var(--radius-full);
   background: var(--color-error);
-  box-shadow: 0 0 6px var(--color-error);
-  animation: room-voice-live-pulse 1.2s ease-in-out infinite;
   vertical-align: middle;
 }
-@keyframes room-voice-live-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
-
-/* The old inline settings popover moved into VoiceSettingsModal (vsm-*). */
-
-.room-voice-person.live .room-voice-ring {
-  box-shadow: 0 0 0 2px var(--color-error), 0 0 10px color-mix(in srgb, var(--color-error) 55%, transparent);
-}
-.room-voice-ring {
-  border: none;
-  background: none;
-  cursor: pointer;
-  padding: 2px;
-  position: relative; /* anchors the quality dot to the avatar */
-}
-/* Voice-link quality dot (M19): OUR connection to this peer — green good, amber
-   fair, red poor; a ring in the panel bg lifts it off the avatar. */
 .room-voice-quality {
   position: absolute;
   right: 0;
@@ -2981,68 +3037,73 @@
   border-radius: var(--radius-full);
   border: 2px solid var(--color-bg-secondary);
   background: var(--color-success);
-  pointer-events: none; /* clicks fall through to the ring button (volume popover) */
 }
-.room-voice-quality.q-fair { background: var(--color-warning); }
+.room-voice-quality:is(.q-fair, .reconnecting) { background: var(--color-warning); }
 .room-voice-quality.q-poor { background: var(--color-error); }
-.room-voice-quality.reconnecting {
-  background: var(--color-error);
-  animation: room-voice-live-pulse 1s ease-in-out infinite;
-}
-.room-voice-vol {
-  width: 100%;
-  margin-top: 2px;
-  accent-color: var(--color-accent-primary);
-  cursor: pointer;
-}
 
-/* Status glyphs on a voice tile sit in ONE inline row (the tile is a narrow
-   flex column — bare siblings would stack vertically). */
-.room-voice-picons { display: inline-flex; align-items: center; gap: 2px; }
-
-/* Per-peer popover for a voice tile: local mute + persistent volume. Rendered
-   ONCE under the whole tile row at full rail width — the rail clips overflow,
-   so an in-tile 150px popover would be cut at the rail's right edge. */
-.room-voice-people { position: relative; }
 .room-voice-pop {
-  position: absolute;
-  top: calc(100% + 2px);
-  left: 0;
-  right: 0;
-  z-index: 30;
+  position: fixed;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 8px;
+  width: min(260px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  border-radius: 16px;
   background: var(--color-bg-secondary);
   box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.35));
 }
-.room-voice-pop-name {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.room-voice-pop-mute {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
+.room-voice-pop-head, .room-voice-pop-level { display: flex; align-items: center; gap: 8px; }
+.room-voice-pop-name { display: grid; flex: 1 1 auto; min-width: 0; gap: 2px; }
+.room-voice-pop-name strong { color: var(--color-text-primary); font-size: 14px; overflow-wrap: anywhere; }
+.room-voice-pop-name span { color: var(--color-text-secondary); font-size: 11px; }
+.room-voice-pop-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-bg-hover);
   color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  text-align: left;
   cursor: pointer;
 }
-.room-voice-pop-mute:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
-.room-voice-pop-mute.on { color: var(--color-warning); }
+.room-voice-pop-level > span {
+  min-width: 4ch;
+  text-align: end;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.room-voice-pop .room-voice-vol {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--color-accent-primary);
+}
+.room-voice-pop .room-voice-pop-mute {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: 8px;
+  border-radius: 10px;
+  color: var(--color-text-secondary);
+}
+.room-voice-pop .room-voice-pop-mute:hover, .room-voice-pop-close:hover { color: var(--color-text-primary); }
+.room-voice-pop .room-voice-pop-mute.on { color: var(--color-warning); }
+:is(.room-voice-peer, .room-voice-pop button):focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion], [data-glass-motion="off"], [data-resource-mode="economy"]) .room-voice-pop[data-side] {
+    animation: room-voice-pop-enter 100ms ease-out;
+  }
+}
+@keyframes room-voice-pop-enter { from { opacity: 0; } }
 
 /* Subtitle picker in the room player's top bar. */
 .room-sub-wrap { position: relative; display: inline-flex; }
@@ -3079,23 +3140,27 @@
 }
 .room-sub-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .room-sub-item.active { color: var(--color-accent-primary); font-weight: 600; }
-/* "LIVE" chip on a participant tile while they share their screen (click = watch). */
 .room-voice-share-badge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-top: 2px;
-  padding: 1px 6px;
-  font-size: 9px;
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 7px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   border: 1px solid var(--color-error);
-  border-radius: var(--radius-sm); /* squared HUD */
+  border-radius: 999px;
   background: color-mix(in srgb, var(--color-error) 16%, transparent);
   color: var(--color-error);
   cursor: pointer;
 }
 .room-voice-share-badge:hover { background: var(--color-error); color: #fff; }
+@container dock (max-width: 236px) {
+  .room-voice-row { gap: 5px; padding-inline: 6px; }
+  .room-voice-share-badge > span { display: none; }
+}
 
 /* ── The stage, torn off ──────────────────────────────────────────────────
    In its own window the WINDOW is the frame: the border and the rounded
@@ -3235,8 +3300,14 @@
    `dock` is the zone container, so this fires for a narrow column AND for a panel
    torn into a small window, which is the same problem twice. */
 @container dock (max-width: 420px) {
+  .room-files-actions { column-gap: 6px; }
+  .room-files-actions :is(.room-add-files, .room-publications-trigger):not(.btn-icon-only) {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .room-publications-trigger > svg { display: none; }
+  .room-file-bulk-label { display: none; }
   .room-file-toolbar,
-  .room-files-actions,
   .room-file-chips {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -3244,12 +3315,16 @@
     scrollbar-width: thin;
     scrollbar-color: var(--color-border-strong) var(--color-bg-secondary);
   }
+  .room-file-toolbar::-webkit-scrollbar,
+  .room-file-chips::-webkit-scrollbar { display: none; }
   .room-file-toolbar > *,
-  .room-files-actions > *,
   .room-file-chips > * { flex-shrink: 0; }
   .room-files-panel { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-border-strong) var(--color-bg-secondary); scrollbar-gutter: stable; }
   .room-files-scroll { flex: none; max-height: none; overflow: visible; padding-inline-end: 0; }
   .room-files-scroll .room-onboard { padding: var(--space-3); }
+}
+@container dock (max-width: 240px) {
+  .room-file-bulk-actions .room-file-bulk-pause { display: none; }
 }
 
 /* ── The player header AS a title bar ─────────────────────────────────────
@@ -3341,11 +3416,18 @@
 .rooms-header-actions { flex-wrap: wrap; max-width: 100%; justify-content: flex-end; }
 .rooms-header-actions > .btn,.rooms-profile-chip { min-height: 34px; box-sizing: border-box; }
 .rooms-profile-chip { padding: 2px 10px 2px 3px; }
-.rooms-profile-chip > span { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rooms-profile-name { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container rooms-header (max-width: 620px) {
-  .rooms-header-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; align-items: stretch; }
-  .rooms-header-actions > .btn, .rooms-header-actions > .rooms-profile-chip { min-width: 0; max-width: 100%; }
-  .rooms-header-actions > .rooms-profile-chip > span { max-width: none; }
+  .rooms-header-actions { flex-wrap: nowrap; gap: 4px; }
+  .rooms-header-actions > .btn { min-width: 34px; justify-content: center; }
+  .rooms-header-actions > .rooms-profile-chip { width: 34px; padding: 2px; justify-content: center; }
+  .rooms-local-servers-btn .btn-label,
+  .rooms-profile-name { display: none; }
+}
+@container rooms-header (max-width: 440px) {
+  .rooms-header-actions > .btn { padding-inline: 8px; }
+  .rooms-header-actions .btn-label { display: none; }
+  .rooms-lobby-open > svg:last-child:not(:first-child) { display: none; }
 }
 .rooms-public-name-field { display: flex; flex-direction: column; gap: 10px; margin: 18px 0 22px; min-width: 0; }
 .rooms-public-name-field > label { color: var(--color-text-primary); font-size: 13px; font-weight: 600; }

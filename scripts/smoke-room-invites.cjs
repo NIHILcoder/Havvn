@@ -202,6 +202,17 @@ if (process.versions.electron) {
       await wait(()=>b.run("!document.querySelector('.rooms-input-code')"),'join completed');
       await b.run("document.querySelector('.rooms-profile-chip').click()");
       await wait(()=>b.run("!!document.querySelector('.rooms-profile-edit')"),'edit profile');
+      const verifySpiral = process.env.HAVVN_TEST_SPIRAL === '1';
+      const spiralOptions = '.rooms-avatar-option[aria-label="SPIRAL"]';
+      const options = await b.run(`document.querySelectorAll(${JSON.stringify(spiralOptions)}).length`);
+      assert.equal(options,0,'opening the picker must not issue unverified or automatic rolls');
+      if (verifySpiral) {
+        await b.run("document.querySelector('.rooms-avatar-shuffle').click()");
+        await wait(()=>b.run(`document.querySelectorAll(${JSON.stringify(spiralOptions + ' svg[viewBox="0 0 100 100"]')}).length===2`),'verified SPIRAL candidates');
+        assert.equal(await b.run("document.querySelector('.rooms-avatar-shuffle').disabled"),true,'authority cooldown disables shuffle');
+        await b.run(`document.querySelector(${JSON.stringify(spiralOptions)}).click()`);
+        assert.equal(await b.run(`document.querySelector(${JSON.stringify(spiralOptions)}).getAttribute('aria-pressed')`),'true');
+      }
       const beforeSave=requestCount('rooms:setProfile');
       await b.run("document.querySelector('.rooms-profile-edit input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}))");await pause(100);
       assert.equal(requestCount('rooms:setProfile'),beforeSave,'IME confirmation must not save a profile');
@@ -213,8 +224,19 @@ if (process.versions.electron) {
         assert.equal(await b.run("[...document.querySelectorAll('.um-body input,.um-body button')].every(el=>el.disabled)"),true,'profile settings stay locked during save');
       } finally {fs.rmSync(path.join(profileBase,'hold-setProfile'),{force:true});}
       await wait(()=>b.run("!document.querySelector('.rooms-profile-edit')"),'profile save completed');
+      if (verifySpiral) {
+        const profile=await b.run('window.api.rooms.getProfile()');
+        assert.match(profile.avatarSeed,/^spiral-roll:.+/);
+        await wait(()=>b.run("document.querySelector('.rooms-profile-chip svg')?.getAttribute('viewBox') === '0 0 100 100'"),'saved verified SPIRAL appears in the header');
+        await wait(async()=>{
+          const state=await a.run('window.api.rooms.get('+JSON.stringify(room.roomId)+')');
+          return state.members.some(member=>member.memberId===profile.memberId&&member.avatarSeed===profile.avatarSeed);
+        },'SPIRAL receipt reaches the other peer');
+        await assert.rejects(b.run("window.api.rooms.setProfile({avatarSeed:'spiral:qfz7k'})"), /requires a verified roll/);
+        await assert.rejects(a.run('window.api.rooms.setProfile({avatarSeed:'+JSON.stringify(profile.avatarSeed)+'})'), /requires a verified roll/);
+      }
       const report={ok:true,generatedFormat:true,deepLinkPrefill:true,deepLinkRequiresConfirmation:true,
-        invalidOwnerPinRejected:true,manualPasteAccepted:true,encryptedPeerConnected:true,clipboardPrefill:true,memberProfileToggles:true,profileSwitching:true,chatProfileToggles:true,compactPeopleList:true,singleCreateRequest:true,singleJoinRequest:true,singleProfileSave:true,imeConfirmationSafe:true};
+        invalidOwnerPinRejected:true,manualPasteAccepted:true,encryptedPeerConnected:true,clipboardPrefill:true,memberProfileToggles:true,profileSwitching:true,chatProfileToggles:true,compactPeopleList:true,singleCreateRequest:true,singleJoinRequest:true,singleProfileSave:true,spiralProfileSync:verifySpiral,imeConfirmationSafe:true};
       fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
       console.log('PASS: room invitation UI and two real peers',JSON.stringify({...report,output:out}));
     } finally {

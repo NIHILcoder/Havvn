@@ -124,28 +124,41 @@
 }
 
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="panels"][data-app-background]:not([data-app-background="none"])
+    :is(.main-content:has(> .rooms-page), .popout-root:has(> .dock-window)) {
+    /* The dock paints each panel. Use a thinner base so the wallpaper reaches it. */
+    background-color: color-mix(in srgb, var(--color-bg-primary) calc(var(--ap-workspace-opacity) / 2), transparent);
+  }
+
   html[data-material="lens"][data-glass-scopes~="panels"] {
-    & .room-detail-head, & .room-detail-grid .dock-tabstrip {
-      background: color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+    & :is(.room-detail-head, .dock-tabstrip, .room-col-stage > .tabs-container,
+      :where(.room-detail-grid .dock-panel-chat:not([role="tabpanel"])) .room-chat-zone-tabs) {
+      background: var(--ap-workspace-fill);
       box-shadow: inset 0 1px var(--ap-rim);
-      border-radius: 18px;
+      border-radius: var(--ap-radius-panels, 16px);
     }
     & .room-detail-head { padding: 9px 14px; }
-    & .room-detail-grid .dock-tab { border-radius: 14px; }
-    & .room-detail-grid .dock-tab.selected {
-      background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
-      border-bottom-color: transparent;
+    & :is(.dock-tab, .room-col-stage .tab-button) { border-radius: var(--ap-radius-buttons, 12px); }
+    & .dock-tab.selected {
+      background: color-mix(in srgb, var(--color-accent-primary) 17%, transparent);
+      box-shadow: inset 0 1px var(--ap-rim);
     }
     & :is(.dock-panel-files, .dock-panel-server, .dock-panel-people) {
       border-radius: var(--ap-radius-panels, 22px);
-      background: color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+      background: var(--ap-workspace-fill);
       box-shadow: inset 0 1px var(--ap-rim);
     }
     & :is(.dock-panel-files, .dock-panel-server, .dock-panel-people)::before,
     & :is(.dock-panel-files, .dock-panel-server, .dock-panel-people)::after { content: none; }
+    & .room-member[aria-expanded="true"] { box-shadow: inset 0 1px var(--ap-rim); }
     & .room-files-panel { gap: 10px; }
     & .room-file-search { padding: 5px 10px 5px 14px; border-radius: 24px; }
     & .room-file-search input::placeholder { color: var(--color-text-secondary); }
+    & .room-file-search[data-lens-tone] > .glass-refraction {
+      --pane-lip: color-mix(in srgb, var(--ap-control-glint) 20%, transparent);
+      --ap-panel-glint: .32;
+      box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-control-glint) 26%, transparent);
+    }
     & .room-file-toolbar { margin-bottom: 0; gap: 6px; }
     & .room-files-panel .room-file-add-group { gap: 0; }
     & .room-files-panel .room-file-add-group > .room-add-files {
@@ -166,11 +179,26 @@
       min-height: 28px;
       clip-path: none;
     }
+    & .room-files-panel :is(.room-newfolder-btn, .room-add-files, .room-file-bulk-actions .room-file-select-btn) {
+      background-color: color-mix(in srgb, var(--ap-control-tone) 10%, transparent);
+      border-color: color-mix(in srgb, var(--ap-control-glint) 29%, transparent);
+      &:enabled:is(:hover, [aria-expanded="true"]) {
+        background-color: color-mix(in srgb, var(--ap-control-tone) 23%, transparent);
+        border-color: color-mix(in srgb, var(--ap-control-glint) 47%, transparent);
+      }
+    }
     & .room-file-chip:not(.active) { background: color-mix(in srgb, var(--color-text-primary) 5%, transparent); border-color: transparent; }
     & .room-file-chip:hover { background: color-mix(in srgb, var(--color-text-primary) 11%, transparent); }
-    & .room-file-chip.active { color: var(--color-bg-primary); background: var(--color-accent-primary); box-shadow: inset 0 1px 1px #fff5; }
+    & .room-file-chip.active {
+      color: var(--color-text-on-accent);
+      background: var(--color-accent-primary);
+      box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-control-glint) 35%, transparent);
+    }
     & :is(.room-file-bulkbar, .room-folder-section, .room-view-pop, .room-files-empty, .room-folder-editor) { border-radius: 16px; }
-    & .room-file-bulkbar { background: color-mix(in srgb, var(--color-accent-primary) 7%, transparent); }
+    & .room-file-bulkbar {
+      border-color: color-mix(in srgb, var(--color-accent-primary) 28%, transparent);
+      background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
+    }
     & .room-files-panel .room-file {
       border-radius: 15px;
       border-bottom-color: transparent;
@@ -178,11 +206,11 @@
     }
     & .room-files-panel .room-file:is(:hover, :focus-within) { background: color-mix(in srgb, var(--color-text-primary) 9%, transparent); }
     & .room-files-panel .room-file.selected {
-      background: color-mix(in srgb, var(--color-accent-primary) 13%, transparent);
+      background: color-mix(in srgb, var(--color-accent-primary) 18%, transparent);
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent-primary) 65%, transparent);
     }
     & .room-files-panel .room-file-progress-bar {
-      background: linear-gradient(90deg, var(--color-accent-primary), color-mix(in srgb, var(--color-accent-primary) 70%, white));
+      background: linear-gradient(90deg, var(--color-accent-primary), var(--ap-control-glint));
     }
   }
   html[data-material="lens"][data-glass-scopes~="dialogs"] {

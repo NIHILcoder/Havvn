@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
@@ -14,6 +14,7 @@ import { VisibleWorkProvider } from '../../utils/visible-work';
 import type { SyncEditorDraft } from '../../../shared/room-file-sync-editor';
 import type { SyncToolTarget } from './RoomSyncFolders';
 import type { ToolCloseGuard } from './RoomToolSurface';
+import { RoomContentTabs, roomContentTabId } from './RoomContentTabs';
 import './RoomWorkspace.css';
 import type { RoomWorkspaceObject } from '../../../shared/room-object-links';
 
@@ -26,6 +27,9 @@ type ToolTab = { id: string; kind: 'file'; draft: SyncEditorDraft } | { id: stri
 
 export function RoomWorkArea({ roomId, initial, requestRevision = 0, requestedObject, disabled, onRootsChange, onClose }: { roomId: string; initial: Entry; requestRevision?: number; requestedObject?: RoomWorkspaceObject | null; disabled?: boolean; onRootsChange(n: number): void; onClose(): void }) {
   const { t } = useTranslation(), host = useHostWindow();
+  const tabsId = useId();
+  const libraryId = `${tabsId}-library`;
+  const panelId = (id: string) => `${roomContentTabId(tabsId, id)}-panel`;
   const [active, setActive] = useState<string>(initial), [base, setBase] = useState<'folders' | 'files'>(initial === 'files' ? 'files' : 'folders');
   const [documents, setDocuments] = useState(initial === 'documents'), [tabs, setTabs] = useState<ToolTab[]>([]), [error, setError] = useState('');
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
@@ -40,20 +44,7 @@ export function RoomWorkArea({ roomId, initial, requestRevision = 0, requestedOb
   // React always targets this same node. Reparenting it does not remount buffers.
   const [container] = useState(() => { const el = host.document.createElement('div'); el.className = 'room-workarea-root'; return el; });
   const slot = useRef<HTMLDivElement>(null);
-  const tabList = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { (root ?? slot.current)?.appendChild(container); }, [root, container]);
-  useLayoutEffect(() => {
-    const strip = tabList.current;
-    if (!strip) return;
-    const reveal = () => strip.querySelector('[aria-selected="true"]')?.closest('.room-workarea-tab')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    reveal();
-    const Observer = strip.ownerDocument.defaultView?.ResizeObserver;
-    if (!Observer) return;
-    const observer = new Observer(reveal);
-    observer.observe(strip);
-    return () => observer.disconnect();
-  }, [active, root]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const registration = (id: string) => {
     if (!registrations.current.has(id)) registrations.current.set(id, guard => { if (guard) guards.current.set(id, guard); else guards.current.delete(id); });
@@ -121,21 +112,27 @@ export function RoomWorkArea({ roomId, initial, requestRevision = 0, requestedOb
         <PopoutWindowControls frameName={ROOM_WORKSPACE_FRAME} onClose={() => { void close(); }} />
       </> : <Button variant="ghost" size="sm" icon={<Icon name="external-link" size={14} />} onClick={() => openPopout()}>{t('rooms.voice.popOut')}</Button>}
     </div>
-    <div ref={tabList} className="room-workarea-tabs" role="tablist" aria-label={t('rooms.workArea.tabs')} onKeyDown={e => {
-      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key) || (e.target as HTMLElement).getAttribute('role') !== 'tab') return;
-      const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')), at = items.indexOf(e.target as HTMLButtonElement);
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
-      e.preventDefault(); items[next]?.click(); items[next]?.focus();
-    }}>
-      {(['folders', 'files', 'documents'] as const).map(id => <div className="room-workarea-tab" key={id}><button type="button" role="tab" aria-selected={active === id} tabIndex={active === id ? 0 : -1} onClick={() => select(id)}>{t(id === 'folders' ? 'rooms.workspace.folders' : id === 'files' ? 'rooms.workspace.projectFiles' : 'rooms.workspace.notes')}</button>{id === 'documents' && documents && <button type="button" aria-label={t('common.close') + ' ' + t('rooms.workspace.notes')} onClick={() => { void close('documents'); }}><Icon name="x" size={13} /></button>}</div>)}
-      {tabs.map(tab => <div className="room-workarea-tab" key={tab.id}><button type="button" role="tab" aria-selected={active === tab.id} tabIndex={active === tab.id ? 0 : -1} title={title(tab)} onClick={() => setActive(tab.id)}>{title(tab)}</button><button type="button" aria-label={t('common.close') + ' ' + title(tab)} onClick={() => { void close(tab.id); }}><Icon name="x" size={13} /></button></div>)}
-    </div>
+    <RoomContentTabs id={tabsId} className="room-workarea-tabs" itemClassName="room-workarea-tab"
+      label={t('rooms.workArea.tabs')} active={active} onSelect={select} tabs={[
+        { id: 'folders', label: t('rooms.workspace.folders'), icon: 'folder-open', panelId: libraryId },
+        { id: 'files', label: t('rooms.workspace.projectFiles'), icon: 'file-text', panelId: libraryId },
+        {
+          id: 'documents', label: t('rooms.workspace.notes'), icon: 'book-open',
+          panelId: documents ? panelId('documents') : undefined,
+          onClose: documents ? () => { void close('documents'); } : undefined,
+        },
+        ...tabs.map(tab => ({
+          id: tab.id, label: title(tab), panelId: panelId(tab.id),
+          icon: tab.kind === 'file' ? 'file' as const : tab.kind === 'copy' ? 'file-text' as const : 'settings' as const,
+          onClose: () => { void close(tab.id); },
+        })),
+      ]} />
     <nav className="room-workarea-breadcrumb" aria-label={t('rooms.workArea.location')}><button type="button" onClick={() => select('folders')}>{t('rooms.workspace.folders')}</button><Icon name="chevron-right" size={12} /><span title={current ? title(current) : undefined}>{current ? title(current) : t(active === 'documents' ? 'rooms.workspace.notes' : active === 'files' ? 'rooms.workspace.projectFiles' : 'rooms.sync.library')}</span></nav>
     {error && <p className="room-workspace-error" role="alert"><ErrorMessage error={error} /></p>}
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      <div className="room-workarea-pane room-workarea-library" role="tabpanel" aria-label={t(base === 'files' ? 'rooms.workspace.projectFiles' : 'rooms.workspace.folders')} hidden={!['folders', 'files'].includes(active)}><VisibleWorkProvider active={['folders', 'files'].includes(active)}><Folders roomId={roomId} disabled={disabled} editorOnly={base === 'files'} onRootsChange={onRootsChange} onOpenEditor={openEditor} onOpenSettings={openSettings} /></VisibleWorkProvider></div>
-      {documents && <div className="room-workarea-pane" role="tabpanel" aria-label={t('rooms.workspace.notes')} hidden={active !== 'documents'}><Documents embedded visible={active === 'documents'} roomId={roomId} initialDocumentId={requestedObject?.kind === 'document' ? requestedObject.id : undefined} openRequestRevision={requestRevision} registerClose={registration('documents')} onClose={() => { void close('documents'); }} /></div>}
-      {tabs.map(tab => <div key={tab.id} className="room-workarea-pane" role="tabpanel" aria-label={title(tab)} hidden={active !== tab.id} data-workarea-pane={tab.kind}><VisibleWorkProvider active={active === tab.id}>{tab.kind === 'file'
+      <div className="room-workarea-pane room-workarea-library" role="tabpanel" id={libraryId} aria-labelledby={roomContentTabId(tabsId, base)} hidden={!['folders', 'files'].includes(active)}><VisibleWorkProvider active={['folders', 'files'].includes(active)}><Folders roomId={roomId} disabled={disabled} editorOnly={base === 'files'} onRootsChange={onRootsChange} onOpenEditor={openEditor} onOpenSettings={openSettings} /></VisibleWorkProvider></div>
+      {documents && <div className="room-workarea-pane" role="tabpanel" id={panelId('documents')} aria-labelledby={roomContentTabId(tabsId, 'documents')} hidden={active !== 'documents'}><Documents embedded visible={active === 'documents'} roomId={roomId} initialDocumentId={requestedObject?.kind === 'document' ? requestedObject.id : undefined} openRequestRevision={requestRevision} registerClose={registration('documents')} onClose={() => { void close('documents'); }} /></div>}
+      {tabs.map(tab => <div key={tab.id} className="room-workarea-pane" role="tabpanel" id={panelId(tab.id)} aria-labelledby={roomContentTabId(tabsId, tab.id)} hidden={active !== tab.id} data-workarea-pane={tab.kind}><VisibleWorkProvider active={active === tab.id}>{tab.kind === 'file'
         ? <FileEditor embedded roomId={roomId} initial={tab.draft} registerClose={registration(tab.id)} onClose={() => { void close(tab.id); }} onDocumentCopy={openCopy} />
         : tab.kind === 'copy' ? <Documents embedded visible={active === tab.id} roomId={roomId} seed={tab.seed} registerClose={registration(tab.id)} onClose={() => { void close(tab.id); }} />
           : <Settings embedded roomId={roomId} initialRootId={tab.target.rootId} initialEntryId={tab.target.entryId} initialRevisionId={tab.target.revisionId} initialDeleteEntryId={tab.target.deleteEntryId} initialPathEntryId={tab.target.pathEntryId} initialMissing={tab.target.missing} initialTrashStorage={tab.target.trashStorage} registerClose={registration(tab.id)} onOpenEditor={openEditor} onClose={() => { void close(tab.id); }} />}</VisibleWorkProvider></div>)}

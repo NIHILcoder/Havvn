@@ -17,7 +17,7 @@
     win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, width: 420, height: 840, webPreferences: { offscreen: false, backgroundThrottling: false } } }));
     const errors = [];
     win.webContents.on('console-message', details => { if (details.level === 'error') { errors.push(details.message); console.error(details.message); } });
-    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Select.css', 'renderer/components/FieldPicker.css', 'renderer/pages/RoomsPage.css']
+    const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/components/Select.css', 'renderer/pages/RoomsPage.css', 'renderer/pages/rooms/RoomWatch.css', 'renderer/pages/rooms/RoomContentTabs.css']
       .map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(out, 'ui.html');
     fs.writeFileSync(html, `<html data-theme="dark"><meta charset="utf-8"><style>${css}\n#root{container:dock / inline-size;height:100vh;padding:12px;box-sizing:border-box;display:flex;flex-direction:column}body{overflow:hidden}*{animation:none!important;transition:none!important}</style><div id="root"></div></html>`);
@@ -79,6 +79,26 @@
     await capture('unread-chat');
     await run('focused=false;readCalls=[];document.querySelector("#root").style.display="none";room={...room,chat:[...room.chat,message(121)]};mountRoom();');
     await wait(350); assert.equal(await run('return readCalls.length'), 0);
+    await run(`
+      document.querySelector('#root').style.display='flex';
+      const now=Date.now();
+      room={...room,history:[
+        {id:'created',at:now-120000,type:'created',actorId:'self',actorName:'Владелец'},
+        {id:'joined',at:now-60000,type:'joined',actorId:'peer',actorName:'Анна'},
+        {id:'shared',at:now,type:'file-added',actorId:'peer',actorName:'Анна',fileName:'Карта.zip'},
+      ]};
+      mountRoom();
+      document.documentElement.dataset.material='lens';
+      document.documentElement.dataset.glassScopes='panels';
+      window.selectedChatTab=()=>document.querySelector('.room-chat-zone-tabs [aria-selected="true"]');
+      window.chatTabKey=key=>{selectedChatTab().focus();selectedChatTab().dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));};
+      chatTabKey('ArrowRight');
+    `);
+    await until(`document.activeElement===selectedChatTab() && selectedChatTab().textContent===t('rooms.history') &&
+      document.getElementById(selectedChatTab().getAttribute('aria-controls')).querySelectorAll('.room-history-item').length===3`, 'keyboard opens the room activity tab');
+    await capture('chat-activity-tabs');
+    await run("chatTabKey('Home');delete document.documentElement.dataset.material;delete document.documentElement.dataset.glassScopes;");
+    await until('document.activeElement===selectedChatTab() && selectedChatTab().textContent===t("rooms.chat") && !!document.querySelector("[data-chat-id=m021]")', 'Home returns to chat');
     await run('document.querySelector("#root").style.display="flex";document.querySelector("[data-chat-id=m021] [title=\\""+t("rooms.chatPin")+"\\"]").click();');
     await until('pinCalls.length===1', 'shared pin action');
     await run('document.querySelector("[aria-label=\\""+t("rooms.chatPins")+"\\"]").click();');
@@ -88,6 +108,7 @@
     await run('window.basePins=room.chatPins;window.baseMembers=room.members;var fence=String.fromCharCode(96).repeat(3);room={...room,members:room.members.map(m=>m.memberId==="peer"?{...m,name:"Анна — длинное имя участника комнаты"}:m),chatPins:[...room.chatPins,{topic:"code",message:{...message(2),id:"pinned-code",text:["Первая строка закреплённого сообщения.","Вторая строка и длинная ссылка:","https://example.org/"+"long-path-".repeat(15),fence,"const example = "+"value".repeat(30),fence].join(String.fromCharCode(10))}},{topic:"request",message:{...message(3),id:"pinned-request",text:tools.fileRequestText({title:"Нужна карта для нашей новой сборки сервера",status:"fulfilled",fileIds:["file-A"]})}}]};mountRoom();');
     for(const width of [260,340,600]) {
       win.setSize(width,840);await wait(120);
+      assert.equal(await run('return [...document.querySelectorAll(".room-content-tab")].every(tab=>{const r=tab.getBoundingClientRect();return r.height>=38 && r.left>=0 && r.right<=innerWidth})'),true,'chat tabs fit at '+width);
       const pinsFit=await run('return document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll(".room-chat-pin-card")].every(card=>{const body=card.querySelector(".room-chat-pin-body").getBoundingClientRect(),head=card.querySelector(".room-chat-pin-author").getBoundingClientRect(),actions=card.querySelector(".room-chat-pin-buttons").getBoundingClientRect(),bounds=card.getBoundingClientRect();return body.top>=head.bottom+4 && actions.top>=body.bottom+4 && bounds.left>=0 && bounds.right<=innerWidth && card.scrollWidth<=card.clientWidth+1 && [...card.querySelectorAll(".room-chat-bubble")].every(el=>el.getClientRects().length===1);});');
       assert.equal(pinsFit,true,'pin text, code and actions must stay in separate boxes at '+width);
       await capture('pins-layout-'+width);
@@ -137,7 +158,18 @@
       await capture('search-filters-'+width);
     }
     win.setSize(260,520);await wait(150);
-    assert.equal(await run('return document.querySelector(".room-chat-compose").getBoundingClientRect().bottom<=innerHeight'),true,'expanded filters leave the composer accessible in a short window');
+    const composerControls = await run(`return [...document.querySelectorAll('.room-chat-compose-row > :is(textarea,button)')].map(control=>{
+      const {top,bottom,height}=control.getBoundingClientRect(), chat=control.closest('.room-chat').getBoundingClientRect();
+      return {tag:control.tagName, top, bottom, height, chatTop:chat.top, limit:Math.min(chat.bottom,innerHeight)};
+    })`);
+    if (composerControls.some(control=>control.bottom>control.limit)) {
+      console.error(await run(`return [...document.querySelectorAll('.room-chat > *, .room-chat-compose > *, .room-chat-search-filters')].map(el=>{
+        const {height,top}=el.getBoundingClientRect(), style=getComputedStyle(el);
+        return {className:el.className,height,top,flex:style.flex,minHeight:style.minHeight,maxHeight:style.maxHeight};
+      })`));
+    }
+    assert.equal(composerControls.length===2 && composerControls.every(control=>control.height>=32 && control.top>=control.chatTop && control.bottom<=control.limit),true,
+      'expanded filters leave the actual input and send button visible in a short window: '+JSON.stringify(composerControls));
     assert.equal(await run('return document.querySelector(".room-chat-search-filters").scrollHeight>document.querySelector(".room-chat-search-filters").clientHeight'),true,'short windows scroll the filter group');
     await capture('search-filters-short');
     await run('const trigger=document.querySelector(".date-field-trigger");trigger.scrollIntoView({block:"nearest"});trigger.click();');
