@@ -350,7 +350,7 @@
 .day-button.active {
   background: var(--color-accent-primary);
   border-color: var(--color-accent-primary);
-  color: white;
+  color: var(--color-text-on-accent);
 }
 
 .schedule-time-compact {
