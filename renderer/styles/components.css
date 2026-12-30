@@ -431,7 +431,7 @@ input[type="range"]::-moz-range-thumb {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.15) 50%,
+    color-mix(in srgb, var(--color-text-on-accent) 20%, transparent) 50%,
     transparent 100%
   );
   background-size: 200% 100%;
@@ -767,7 +767,9 @@ input[type="range"]::-moz-range-thumb {
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  /* Portaled menus start hidden while measuring. The first enabled item
+     must become focusable the instant the trigger positions the menu. */
+  transition: background-color var(--transition-fast), color var(--transition-fast);
   text-align: left;
 }
 
@@ -1016,7 +1018,7 @@ input[type="range"]::-moz-range-thumb {
 
 .day-button.active {
   background: var(--gradient-primary);
-  color: #fff;
+  color: var(--color-text-on-accent);
   border-color: transparent;
 }
 

@@ -5,11 +5,26 @@ html[data-material] {
   --ap-surface: color-mix(in srgb, var(--color-bg-secondary) var(--ap-opacity, 85%), transparent);
   --ap-tinted: color-mix(in srgb, var(--color-accent-primary) var(--ap-tint, 5%), var(--ap-surface));
   --ap-rim: color-mix(in srgb, var(--color-text-primary) var(--ap-highlight, 15%), transparent);
-  --ap-glint: radial-gradient(ellipse at var(--ap-x, 35%) var(--ap-y, 0%), color-mix(in srgb, white calc(var(--ap-highlight, 15%) / 5), transparent), transparent 68%);
-  --ap-sheen: linear-gradient(145deg, color-mix(in srgb, white calc(var(--ap-highlight, 15%) / 7), transparent), transparent 42%, color-mix(in srgb, var(--color-accent-primary) 2%, transparent));
+  --ap-surface-glint: var(--color-text-primary);
+  --ap-glint: radial-gradient(ellipse at var(--ap-x, 35%) var(--ap-y, 0%), color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight, 15%) / 5), transparent), transparent 68%);
+  --ap-sheen: linear-gradient(145deg, color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight, 15%) / 7), transparent), transparent 42%, color-mix(in srgb, var(--color-accent-primary) 2%, transparent));
   --ap-panel-bg: var(--color-bg-primary);
   --ap-overlay: linear-gradient(color-mix(in srgb, var(--color-bg-primary) var(--ap-dim), transparent),color-mix(in srgb, var(--color-bg-primary) var(--ap-dim), transparent));
 }
+html[data-material="lens"] {
+  --ap-glass-tint: color-mix(in srgb, var(--color-accent-primary) calc(var(--ap-tint, 5%) * .52), var(--color-bg-secondary));
+  --ap-control-tone: color-mix(in oklab, var(--ap-glass-tint) 48%, var(--color-accent-primary));
+  --ap-control-glint: color-mix(in oklab, var(--ap-control-tone) 68%, var(--color-text-primary));
+  --ap-surface-glint: var(--ap-control-glint);
+  --ap-light-glass-color: color-mix(in oklab, #fff 76%, var(--ap-glass-tint));
+  --ap-dark-glass-color: color-mix(in srgb, black 82%, var(--ap-glass-tint));
+  --ap-edge-color: color-mix(in oklab, var(--ap-surface-glint) 78%, var(--ap-glass-tint));
+  --ap-edge-haze: color-mix(in srgb, var(--ap-edge-color) 25%, transparent);
+  --ap-workspace-opacity: max(64%, var(--ap-opacity, 64%));
+  --ap-workspace-fill: color-mix(in srgb, var(--color-bg-secondary) var(--ap-workspace-opacity), transparent);
+}
+html[data-material="lens"][data-theme="dark"] { --ap-dark-glass-color: var(--ap-glass-tint); }
+html[data-material="lens"][data-theme="light"] { --ap-light-glass-color: var(--ap-glass-tint); }
 html[data-acrylic="active"], html[data-acrylic="active"] body { background: transparent !important; }
 html[data-material]:not([data-material="solid"]) { --ap-panel-bg: color-mix(in srgb, var(--color-bg-primary) 85%, transparent); }
 html[data-app-background]:not([data-app-background="none"]) { --ap-panel-bg: color-mix(in srgb, var(--color-bg-primary) 85%, transparent); }
@@ -87,7 +102,7 @@ html[data-radius-overrides~="inputs"] :is(.search-box, .modern-search-box, .sear
   & > input { --ap-field-radius: 0px; }
 }
 html:not([data-material="solid"])[data-glass-scopes~="sidebar"] .sidebar,
-html:not([data-material="solid"])[data-glass-scopes~="header"] :is(.titlebar,.page-header,.status-bar),
+html:not([data-material="solid"])[data-glass-scopes~="header"] :is(.page-header,.status-bar),
 html:not([data-material="solid"])[data-glass-scopes~="menus"] :is(.custom-select-dropdown,.dropdown-menu,.query-history-menu,.context-menu,.pc-menu),
 html:not([data-material="solid"])[data-glass-scopes~="dialogs"] :is(.um-card,.ted),
 html:not([data-material="solid"])[data-glass-scopes~="panels"] .stg-card,
@@ -102,7 +117,7 @@ html:not([data-material="solid"]) .ap-preview-surface {
 /* Navigation sits directly on native glass; dialogs keep a denser reading surface. */
 html[data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="sidebar"] .sidebar,
 html[data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="header"]
-  :is(.titlebar,.status-bar,:where(html:not([data-material="lens"])) .page-header) {
+  :is(.status-bar,:where(html:not([data-material="lens"])) .page-header) {
   --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(36%, calc(var(--ap-opacity) - 34%)), transparent);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -114,7 +129,7 @@ html[data-acrylic="active"][data-app-background="none"]:not([data-material="soli
 }
 html[data-theme="light"][data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="sidebar"] .sidebar,
 html[data-theme="light"][data-acrylic="active"][data-app-background="none"]:not([data-material="solid"])[data-glass-scopes~="header"]
-  :is(.titlebar,.status-bar,:where(html:not([data-material="lens"])) .page-header) {
+  :is(.status-bar,:where(html:not([data-material="lens"])) .page-header) {
   --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(84%, var(--ap-opacity)), transparent);
 }
 html:not([data-material="solid"])[data-glass-scopes~="dialogs"] :is(.um-card,.ted) {
@@ -148,8 +163,9 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     pointer-events: none;
     user-select: none;
     opacity: 0;
-    background: linear-gradient(90deg, var(--ap-rim), transparent 34% 66%, var(--ap-rim)),
-      color-mix(in srgb, var(--color-bg-elevated) 80%, transparent);
+    --bridge-edge: color-mix(in srgb, var(--ap-edge-color) 45%, transparent);
+    background: linear-gradient(90deg, var(--bridge-edge), transparent 34% 66%, var(--bridge-edge)),
+      color-mix(in srgb, var(--ap-glass-tint) 80%, transparent);
     clip-path: shape(from 0 0, hline to 100%, curve to 100% 100% with 75% 14% / 75% 86%,
       hline to 0, curve to 0 0 with 25% 86% / 25% 14%, close);
   }
@@ -171,7 +187,7 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
   html[data-material="lens"][data-glass-scopes~="menus"] .glass-lens-menu,
   html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header {
     --ap-optical-blur: calc(var(--ap-blur) * .55);
-    --ap-lens-rim: color-mix(in srgb, white calc(10% + var(--ap-highlight) * .62), transparent);
+    --ap-lens-rim: color-mix(in srgb, var(--ap-edge-color) calc(7% + var(--ap-highlight) * .42), transparent);
     --ap-lens-edge: color-mix(in srgb, var(--color-text-primary) calc(9% + var(--ap-highlight) * .28), transparent);
     border: 1px solid var(--ap-lens-edge);
     box-shadow: inset 0 1px 1px var(--ap-lens-rim), inset 0 -3px 6px rgb(0 0 0 / 15%),
@@ -182,11 +198,11 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     --ap-menu-thickness: 1;
     --ap-optical-blur: calc(var(--ap-blur) * (.25 + .30 * var(--ap-menu-thickness)));
     --ap-menu-opacity: max(64%, calc(max(70%, var(--ap-opacity)) - (1 - var(--ap-menu-thickness)) * 12%));
-    --ap-lens-rim: color-mix(in srgb, white calc(10% + var(--ap-highlight) * (.78 - .16 * var(--ap-menu-thickness))), transparent);
+    --ap-lens-rim: color-mix(in srgb, var(--ap-edge-color) calc(7% + var(--ap-highlight) * (.52 - .12 * var(--ap-menu-thickness))), transparent);
     --ap-lens-shadow-depth: calc(var(--ap-depth) * (.65 + .35 * var(--ap-menu-thickness)));
     --ap-lens-fill: color-mix(in srgb, var(--color-accent-primary) var(--ap-tint), var(--color-bg-elevated));
     border-radius: 18px;
-    background: var(--ap-glint), linear-gradient(152deg, rgb(255 255 255 / 8%), transparent 48%),
+    background: var(--ap-glint), linear-gradient(152deg, color-mix(in srgb, var(--ap-surface-glint) 8%, transparent), transparent 48%),
       color-mix(in srgb, var(--ap-lens-fill) var(--ap-menu-opacity), transparent);
     backdrop-filter: blur(var(--ap-blur)) saturate(1.15);
   }
@@ -206,8 +222,7 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     border-radius: 10px;
   }
 
-  html[data-material="lens"][data-glass-scopes~="header"] .page-header,
-  html[data-material="lens"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .titlebar {
+  html[data-material="lens"][data-glass-scopes~="header"] .page-header {
     --ap-surface: color-mix(in srgb, var(--color-bg-secondary) max(75%, var(--ap-opacity)), transparent);
   }
 
@@ -220,12 +235,17 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     --ap-lens-fill: color-mix(in srgb, var(--color-accent-primary) var(--ap-tint), var(--color-bg-secondary));
     height: auto;
     min-height: var(--ap-search-toolbar-height);
-    margin: 10px 14px 0;
+    margin: 10px 16px 0;
     padding: 10px 16px;
     border-radius: 20px;
-    background: var(--ap-glint), linear-gradient(156deg, rgb(255 255 255 / 9%), transparent 65%),
+    background: var(--ap-glint), linear-gradient(156deg, color-mix(in srgb, var(--ap-surface-glint) 9%, transparent), transparent 65%),
       color-mix(in srgb, var(--ap-lens-fill) max(66%, var(--ap-opacity)), transparent);
     z-index: 1;
+    & .page-title {
+      text-transform: none;
+      font-size: clamp(18px, 2vw, 22px);
+      letter-spacing: -.02em;
+    }
   }
 
   html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header::before {
@@ -234,6 +254,11 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
 
   html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header .tab-btn {
     border-radius: var(--radius-full);
+    &[aria-pressed="true"] {
+      color: var(--color-text-primary);
+      background: color-mix(in srgb, var(--color-accent-primary) 20%, var(--color-bg-secondary));
+      border-color: color-mix(in srgb, var(--color-accent-primary) 48%, transparent);
+    }
   }
 
   html[data-material="lens"][data-glass-scopes~="header"] .search-page > .page-header + .page-content {
@@ -246,13 +271,14 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
   html[data-material="lens"] .ap-preview-surface,
   html[data-material="lens"][data-glass-scopes~="player"] .pc {
     position: relative;
-    border: 1px solid color-mix(in srgb, var(--ap-rim) 65%, transparent);
-    box-shadow: inset 0 1px 1px var(--ap-rim), 0 5px 16px rgba(0,0,0,var(--ap-depth));
+    border: 1px solid color-mix(in srgb, var(--ap-edge-color) calc(9% + var(--ap-highlight) * .28), transparent);
+    box-shadow: inset 0 1px 1px var(--ap-edge-haze), 0 5px 16px rgba(0,0,0,var(--ap-depth));
   }
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc {
-    --ap-player-tint: color-mix(in srgb, #10141c max(67%, var(--ap-opacity)), transparent);
-    --ap-player-accent: color-mix(in srgb, var(--color-accent-primary) 40%, white);
+    --ap-player-tint: color-mix(in srgb, var(--ap-dark-glass-color) max(67%, var(--ap-opacity)), transparent);
+    --ap-player-ink: color-mix(in oklab, #f3f5f7 85%, var(--ap-control-glint));
+    --ap-player-accent: color-mix(in oklab, var(--color-accent-primary) 55%, var(--ap-player-ink));
     border-radius: 16px;
     background: var(--ap-glint), var(--ap-sheen), var(--ap-player-tint);
     flex-shrink: 0;
@@ -260,11 +286,11 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     /* A broad shadow separates pale glass from a bright shot. On dark
        footage keep the contact shadow short and pick out the top edge. */
     &[data-lens-video-tone="light"] {
-      box-shadow: inset 0 1px 1px rgb(255 255 255 / calc(var(--ap-highlight) * .46)),
+      box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-edge-color) calc(var(--ap-highlight) * .28), transparent),
         0 1px 3px rgb(0 6 24 / var(--ap-depth)), 0 7px 18px rgb(0 6 24 / calc(var(--ap-depth) * 1.35));
     }
     &[data-lens-video-tone="dark"] {
-      box-shadow: inset 0 1px 1px rgb(255 255 255 / calc(var(--ap-highlight) * .87)),
+      box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-edge-color) calc(var(--ap-highlight) * .42), transparent),
         0 1px 3px rgb(0 6 24 / calc(var(--ap-depth) * .6)), 0 3px 9px rgb(0 6 24 / var(--ap-depth));
     }
   }
@@ -280,16 +306,16 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc > :is(.pc-btn, .pc-time),
   html[data-material="lens"][data-glass-scopes~="player"] .pc-rate-wrap > .pc-btn {
-    color: #f3f5f7;
+    color: var(--ap-player-ink);
   }
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc .pc-btn:is(:hover, .active) {
     color: var(--ap-player-accent);
-    background: rgb(255 255 255 / 13%);
+    background: color-mix(in srgb, var(--ap-surface-glint) 13%, transparent);
   }
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc:has(.pc-btn:active, .pc-bar:not(.pc-bar-static):active, .pc-vol:active) {
-    box-shadow: inset 0 1px 2px rgb(255 255 255 / 54%), inset 0 0 18px rgb(255 255 255 / 15%),
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ap-surface-glint) 30%, transparent), inset 0 0 18px color-mix(in srgb, var(--ap-surface-glint) 15%, transparent),
       0 5px 16px rgba(0,0,0,var(--ap-depth));
   }
 
@@ -313,17 +339,17 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
   }
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc :is(.pc-bar, .pc-buffer) {
-    background: rgb(255 255 255 / 35%);
+    background: color-mix(in srgb, var(--ap-surface-glint) 35%, transparent);
   }
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc .pc-vol {
     --color-accent-primary: var(--ap-player-accent);
-    --color-border-default: rgb(255 255 255 / 27%);
+    --color-border-default: color-mix(in srgb, var(--ap-surface-glint) 27%, transparent);
   }
 
   html[data-material="lens"][data-glass-scopes~="player"] .pc :is(.pc-btn, .pc-bar, .pc-vol):focus-visible {
     clip-path: none;
-    outline: 2px solid #fff;
+    outline: 2px solid var(--ap-video-ink, var(--ap-player-ink));
     outline-offset: 2px;
   }
 
@@ -337,8 +363,7 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="player"] .pc,
     html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="menus"] .glass-lens-menu,
     html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="sidebar"]:not([data-acrylic="active"][data-app-background="none"]) .sidebar,
-    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] :is(.page-header, .download-views-toolbar),
-    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .titlebar {
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] :is(.page-header, .download-views-toolbar) {
       --ap-refraction: initial;
       backdrop-filter: blur(var(--ap-optical-blur, var(--ap-blur))) saturate(1.15) var(--ap-refraction, saturate(1));
     }
@@ -349,7 +374,7 @@ html[data-glass-quality="light"] { --ap-glint: linear-gradient(transparent, tran
     html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="menus"] .glass-lens-menu > .glass-refraction,
     html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="sidebar"]:not([data-acrylic="active"][data-app-background="none"]) .sidebar > .glass-refraction,
     html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] :is(.page-header, .download-views-toolbar) > .glass-refraction,
-    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .titlebar > .glass-refraction {
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"]:not([data-acrylic="active"][data-app-background="none"]) .status-bar > .glass-refraction {
       display: block;
     }
   }
@@ -379,9 +404,10 @@ html[data-acrylic="active"] .popout-root { background: var(--ap-panel-bg) !impor
   height: 128px;
   translate: -50% -50%;
   pointer-events: none;
-  background: radial-gradient(ellipse closest-side, rgb(255 255 255 / calc(var(--ap-highlight) * .10)),
-    color-mix(in srgb, var(--color-accent-primary) calc(var(--ap-highlight) * .22), transparent) 42%,
-    rgb(255 255 255 / calc(var(--ap-highlight) * .19)) 54%, transparent);
+  background: radial-gradient(ellipse closest-side,
+    color-mix(in srgb, var(--ap-control-glint) calc(var(--ap-highlight) * .24), transparent),
+    color-mix(in srgb, var(--ap-control-tone) calc(var(--ap-highlight) * .24), transparent) 48%, transparent);
+  mix-blend-mode: soft-light;
 }
 
 button[data-lens-button] {
@@ -407,17 +433,17 @@ button[data-lens-button]::before {
   border-radius: inherit;
   background: var(--ap-button-face);
   transform-origin: center;
-  box-shadow: inset 0 1px 3px rgb(3 12 27 / 16%),
-    inset 0 -1px 2px rgb(255 255 255 / calc(var(--ap-highlight) * .38));
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--color-bg-primary) 22%, transparent),
+    inset 0 -1px 2px color-mix(in srgb, var(--ap-control-glint) calc(var(--ap-highlight) * .30), transparent);
 }
 
 
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   /* The ink and the plate are siblings, so the ink blends with the rendered tone. */
   html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] {
-    --ap-tone-density: max(72%, var(--ap-menu-opacity, var(--ap-opacity, 84%)));
-    --ap-glint: radial-gradient(ellipse 230px 90px at var(--ap-x, 18%) var(--ap-y, 0%), rgb(255 255 255 / calc(var(--ap-highlight) * .14)), transparent);
-    --ap-sheen: linear-gradient(158deg, rgb(255 255 255 / calc(var(--ap-highlight) * .075)), transparent 46%, rgb(255 255 255 / calc(var(--ap-highlight) * .03)));
+    --ap-tone-density: max(60%, calc(var(--ap-menu-opacity, var(--ap-opacity, 84%)) - 8%));
+    --ap-glint: radial-gradient(ellipse 230px 90px at var(--ap-x, 18%) var(--ap-y, 0%), color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .14), transparent), transparent);
+    --ap-sheen: linear-gradient(158deg, color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .075), transparent), transparent 46%, color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .03), transparent));
     --ap-tone-layer: 1;
     --ap-tone-sheen: var(--ap-glint), var(--ap-sheen);
     background: transparent !important;
@@ -425,16 +451,180 @@ button[data-lens-button]::before {
     z-index: auto !important;
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .titlebar[data-lens-tone] { --ap-tone-layer: var(--z-sticky); }
+  html[data-material="lens"][data-glass-scopes~="header"] {
+    /* Only the paint is inset. Keep the system buttons clickable all the
+       way to the window edge, including in a maximized dock window. */
+    & .titlebar {
+      border-bottom-color: color-mix(in srgb, var(--ap-rim) 28%, transparent);
+      & .titlebar-actions { gap: 4px; padding-inline-end: 0; }
+      & .titlebar-commands { border-radius: 14px; }
+      & .titlebar-controls {
+        position: relative;
+        &::before {
+          content: '';
+          position: absolute;
+          inset: 4px 3px;
+          border-radius: 16px;
+          background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-rim) 20%, transparent);
+          pointer-events: none;
+        }
+      }
+      & .tb-ctrl {
+        position: relative;
+        background: transparent;
+        box-shadow: none;
+        &::before {
+          content: '';
+          position: absolute;
+          inset: 4px 3px;
+          border-radius: 14px;
+          pointer-events: none;
+          transition: background-color var(--transition-fast);
+        }
+        & svg { position: relative; }
+        &:hover::before { background: var(--color-bg-hover); }
+        &:active::before { background: color-mix(in srgb, currentColor 22%, transparent); }
+        &:focus-visible::before { box-shadow: inset 0 0 0 2px currentColor; }
+      }
+      & .titlebar-controls .tb-close:is(:hover, :active) {
+        &::before { background: color-mix(in srgb, var(--color-error) 38%, #a70d26); }
+        & > svg { color: white; mix-blend-mode: normal; }
+      }
+    }
+
+    /* The footer can be much narrower than the window with the sidebar
+       or a dock open. Size its sections against the actual available space. */
+    & .status-bar {
+      container: status / inline-size;
+      position: relative;
+      flex-wrap: wrap;
+      min-height: var(--footer-height);
+      height: auto;
+      padding: 5px 12px;
+      gap: 4px 12px;
+      border-top-color: color-mix(in srgb, var(--ap-rim) 28%, transparent);
+      box-shadow: none;
+      font-variant-numeric: tabular-nums;
+
+      & .status-overview {
+        flex: 1 1 0;
+        min-width: 0;
+        gap: 12px;
+        & .status-item { gap: 6px; }
+        & .status-item > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+        & [role="status"] { color: var(--color-text-primary); }
+        & .status-dot, & svg { flex: none; }
+      }
+      & :is(.status-rates, .status-presence, .status-voice-call) {
+        border-radius: 16px;
+        min-height: 28px;
+        background: color-mix(in srgb, var(--color-bg-primary) 46%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-rim) 24%, transparent);
+      }
+      & :is(.status-presence, .status-voice-call) {
+        max-width: 30%;
+        padding-inline: 10px 3px;
+      }
+      & .status-voice-name { min-width: 0; }
+      & .status-voice-name span { text-overflow: ellipsis; overflow: hidden; }
+      & .status-voice-name svg { flex: none; }
+      & .presence-join { min-height: 22px; }
+      & button {
+        border-radius: 14px;
+        &:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+      }
+      & .status-voice-btn.leave { color: var(--color-error); }
+      & .status-rates {
+        flex: none;
+        margin-inline-start: auto;
+        gap: 0;
+        padding-inline: 2px 6px;
+        & .status-item {
+          padding-inline: 8px;
+          font: var(--font-weight-semibold) var(--font-size-xs) var(--font-family-mono);
+          & span { min-width: 13ch; text-align: end; }
+        }
+        & .status-item-upload { border-inline-start: 1px solid var(--color-border-default); }
+      }
+      & .status-graph-btn {
+        width: 26px;
+        height: 24px;
+        color: var(--color-text-secondary);
+        &:is(:hover, [aria-expanded="true"]) {
+          color: var(--color-accent-primary);
+          background: var(--color-accent-bg);
+        }
+      }
+    }
+
+    &[data-glass-quality="full"] .status-bar[data-lens-tone] {
+      --ap-tone-layer: -1;
+      --ap-tone-density: max(80%, var(--ap-opacity));
+      z-index: 0 !important;
+      & > .glass-refraction {
+        --pane-top-mix: 68%;
+        --pane-shoulder: 6px;
+      }
+    }
+    & .status-bar-graph {
+      padding: 8px 12px;
+      background: color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+      & .speed-graph { border-radius: 16px; }
+      & .speed-graph-canvas-container { background: color-mix(in srgb, var(--color-bg-primary) 64%, transparent); }
+    }
+    @container status (max-width: 1100px) {
+      & .status-bar:has(.status-voice-call, .status-presence) .status-room-info { display: none; }
+    }
+    @container status (max-width: 880px) {
+      & .status-overview .status-room-info { display: none; }
+      & .status-bar .presence-detail { display: none; }
+      & .status-bar:has(.status-voice-call, .status-presence) .status-overview { flex-basis: 100%; }
+      & .status-bar :is(.status-voice-call, .status-presence) { max-width: 48%; }
+    }
+    @container status (max-width: 600px) {
+      & .status-bar .status-overview { flex-basis: 100%; }
+      & .status-bar .status-overview .status-item:first-child { margin-inline-end: auto; }
+      & .status-bar :is(.status-voice-call, .status-presence) { max-width: 100%; }
+    }
+    @container status (max-width: 490px) {
+      & .status-bar :is(.status-voice-call, .status-presence, .status-rates) { width: 100%; }
+      & .status-bar :is(.status-voice-name, .presence-text) { margin-inline-end: auto; }
+      & .status-bar .status-rates .status-item { flex: 1; justify-content: center; }
+      & .status-bar .status-rates .status-item span { min-width: 0; }
+    }
+  }
 
   html[data-material="lens"][data-glass-scopes~="panels"] {
     /* Avoid dimming the wallpaper twice beneath the reading surface. */
     &[data-glass-quality="full"][data-app-background]:not([data-app-background="none"])
-      :is(.main-content, .popout-root):is(.stg-main, :has(.stg-page, .downloads-page, .stg-card, .event-center, .watch-history-page)) {
+      :is(.main-content, .popout-root):is(.stg-main, :has(
+        .stg-page, .downloads-page, .search-page, .stg-card, .event-center, .watch-history-page,
+        .rss-page, .create-torrent-page, .swarm-page
+      )) {
       --ap-panel-bg: color-mix(in srgb, var(--color-bg-primary) 36%, transparent);
     }
 
-    & .downloads-page > .page-content { background: transparent; }
+    & :is(.downloads-page, .search-page) > .page-content { background: transparent; }
+    &[data-glass-quality="full"][data-app-background]:not([data-app-background="none"])
+      :is(.create-torrent-page, .swarm-page) { background: transparent; }
+
+    /* A single optical surface behind the filters. Virtual results share
+       the palette without creating a filter or observer for every release. */
+    @supports (backdrop-filter: url("#havvn-lens")) {
+      &[data-glass-quality="full"]:not([data-acrylic="active"][data-app-background="none"])
+        .search-results-tools > .glass-refraction { display: block; }
+    }
+    &[data-glass-quality="full"] .search-results-tools[data-lens-tone] {
+      --ap-tone-layer: -1;
+      --ap-tone-density: max(78%, var(--ap-opacity));
+      --ap-optical-blur: calc(var(--ap-blur) * .34);
+      z-index: 0 !important;
+      & > .glass-refraction {
+        --pane-top-mix: 56%;
+        --pane-shoulder: 9px;
+      }
+    }
 
     /* Only the current section and pending save bar need an optical layer. */
     & .stg-nav {
@@ -487,6 +677,13 @@ button[data-lens-button]::before {
       border-radius: 0;
     }
 
+    /* The clear-selection button sits directly on the wallpaper. */
+    & .bulk-actions-bar {
+      background: color-mix(in srgb, var(--color-bg-secondary) 82%, var(--color-accent-bg));
+    }
+
+    & .bulk-actions-info .btn-ghost { color: var(--color-text-primary); }
+
     /* Padding is part of the virtualizer's measured row, including after expansion. */
     & .downloads-vrow { padding: 3px 4px; }
 
@@ -495,12 +692,12 @@ button[data-lens-button]::before {
       border: 1px solid color-mix(in srgb, var(--color-text-primary) 14%, transparent);
       border-radius: var(--ap-radius-cards, 16px);
       background: color-mix(in srgb, var(--color-bg-secondary) max(80%, var(--ap-opacity)), transparent);
-      box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) 8%, transparent);
     }
 
     & .stg-card {
       border-radius: var(--ap-radius-cards, 20px);
-      box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 6px 16px rgb(0 0 0 / 8%);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) 12%, transparent), 0 6px 16px rgb(0 0 0 / 8%);
     }
 
     /* A single rim on the outer curve. An inset plate with the same radius
@@ -603,7 +800,7 @@ button[data-lens-button]::before {
     & .glass-notice {
       border-radius: var(--ap-radius-cards, 18px);
       border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent) !important;
-      box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 6px 18px rgb(0 6 24 / 16%);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) 10%, transparent), 0 6px 18px rgb(0 6 24 / 16%);
     }
 
     & .glass-notice:not(.download-undo-notice) {
@@ -645,36 +842,54 @@ button[data-lens-button]::before {
     }
 
     & :is(.stg-card, .stg-glass, .download-item, .glass-notice, .event-center-panel, .room-glass-panel, .media-library-tools) > .glass-refraction {
-      --ap-fixed-glass-color: var(--color-bg-secondary);
-      box-shadow: inset 1px 3px 4px rgb(255 255 255 / calc(var(--ap-highlight) * .22)),
-        inset -1px -3px 5px rgb(0 6 24 / calc(var(--ap-highlight) * .19)), 0 4px 12px rgb(0 6 24 / 12%);
+      --ap-fixed-glass-color: var(--ap-glass-tint);
+      box-shadow: inset 0 2px 3px color-mix(in srgb, var(--ap-edge-color) calc(var(--ap-highlight) * .18), transparent),
+        inset 0 -2px 4px rgb(0 0 0 / calc(var(--ap-highlight) * .14)), 0 4px 12px rgb(0 0 0 / 12%);
     }
 
     & .download-item > .glass-refraction {
-      --ap-tone-density: max(70%, var(--ap-opacity));
-      --ap-tone-sheen: linear-gradient(160deg, rgb(255 255 255 / calc(var(--ap-highlight) * .045)), transparent 54%);
-      box-shadow: inset 0 1px 2px rgb(255 255 255 / calc(var(--ap-highlight) * .12)), 0 2px 6px #0000000d;
-      &::before { opacity: calc(var(--ap-highlight) * .38); }
+      --ap-tone-density: max(62%, var(--ap-opacity));
+      --ap-tone-sheen: linear-gradient(160deg, color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .045), transparent), transparent 54%);
+      box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .12), transparent), 0 2px 6px #0000000d;
+    }
+
+    /* Soften the upper highlight without tinting the spectral bottom edge
+       or changing the refraction map when a row becomes active. */
+    &[data-glass-quality="full"] .download-item:not(.selected, :focus-within) {
+      &:not(:hover) {
+        border-color: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+        box-shadow: none;
+      }
+
+      & > .glass-refraction {
+        --pane-top-mix: 60%;
+        --ap-panel-glint: .26;
+      }
+
+      &:hover > .glass-refraction {
+        --pane-top-mix: 34%;
+        --ap-panel-glint: .52;
+      }
     }
 
     /* Put the optics on the small control over the artwork. The grid doesn't
        need a separate backdrop texture for every full-size cover. */
     &[data-glass-quality="full"] .media-play[data-lens-tone] {
       --ap-tone-layer: -1;
-      --ap-tone-density: 55%;
-      --ap-fixed-glass-color: #091626;
+      --ap-tone-density: 70%;
+      --ap-fixed-glass-color: var(--ap-glass-tint);
       --ap-optical-blur: min(2px, var(--ap-blur));
       z-index: 0 !important;
     }
 
     &[data-glass-quality="full"] .watch-history-page[data-scrolling] .media-play {
-      background: #0a162bbd !important;
+      background: color-mix(in srgb, var(--ap-glass-tint) 78%, transparent) !important;
       & > :is(.glass-panel-probe, .glass-refraction) { display: none !important; }
     }
 
     /* Skip plates on rows that are passing through the viewport or being
        replaced during a burst of status changes. */
-    &[data-glass-quality="full"] .downloads-scroll:is([data-scrolling], [data-filtering]) .download-item {
+    &[data-glass-quality="full"] .downloads-page .downloads-scroll:is([data-scrolling], [data-filtering]) .download-item {
       --ap-scroll-color: var(--color-bg-secondary);
       &.selected { --ap-scroll-color: color-mix(in srgb, var(--color-accent-primary) 12%, var(--color-bg-secondary)); }
       background: color-mix(in srgb, var(--ap-scroll-color) max(65%, var(--ap-opacity)), transparent);
@@ -692,20 +907,319 @@ button[data-lens-button]::before {
     & > .glass-panel-rim { display: none; }
   }
 
-  /* A blur on the backdrop itself would cut the dialog off from the scene. */
-  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-backdrop:has(> .um-card[data-lens-tone]) {
+  html[data-material="lens"][data-glass-scopes~="panels"] .search-page,
+  html[data-material="lens"][data-glass-scopes~="dialogs"] .um-body:has(> .tsm-form) {
+    --search-face: color-mix(in srgb, var(--color-bg-secondary) max(78%, var(--ap-opacity)), transparent);
+    --search-field: color-mix(in srgb, var(--color-bg-primary) 54%, transparent);
+    --search-edge: color-mix(in srgb, var(--color-text-primary) 13%, transparent);
+    --search-selected: color-mix(in srgb, var(--color-accent-primary) 15%, var(--search-face));
+    --search-glint: inset 0 1px 1px color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .17), transparent);
+
+    & :is(.search-input-row, .search-results-tools, .results-table, .tsm-form, .tsm-results) .btn {
+      border-radius: var(--ap-radius-buttons, 16px);
+      clip-path: none;
+    }
+    & :is(.search-query-input, .tsm-input-wrap) {
+      border-radius: var(--ap-radius-inputs, 22px);
+      border: 1px solid var(--search-edge);
+      background: var(--ap-sheen), var(--search-face);
+      color: var(--color-text-secondary);
+      box-shadow: var(--search-glint);
+      min-height: 42px;
+      & > input { background: transparent; border: 0; box-shadow: none; }
+    }
+    & :is(.search-query-input, .refine-wrap, .min-seeds, .tsm-input-wrap):focus-within {
+      border-color: transparent;
+      outline: 2px solid var(--color-accent-primary);
+      outline-offset: -2px;
+    }
+    & :is(.search-input-row, .tsm-form) > .btn {
+      min-height: 42px;
+      border-radius: var(--ap-radius-buttons, 21px);
+    }
+    & :is(.results-row, .tsm-row) .btn-primary:not(:disabled) {
+      color: var(--color-accent-primary);
+      border-color: color-mix(in srgb, currentColor 32%, transparent);
+      background: color-mix(in srgb, currentColor 9%, transparent);
+      box-shadow: none;
+    }
+    & :is(.results-row, .tsm-row):is(:hover, :focus-within) .btn-primary:not(:disabled) {
+      background: var(--color-accent-primary);
+      color: var(--color-text-on-accent);
+    }
+    & .tsm-results { border: 0; border-radius: 0; }
+    & .tsm-row {
+      transition: border-color var(--transition-fast);
+      border: 1px solid var(--search-edge);
+      border-radius: var(--ap-radius-cards, 14px);
+      background: var(--search-field);
+      &:not(:last-child) { margin-bottom: 6px; }
+      &:is(:hover, :focus-within, .added) { background: var(--search-selected); }
+      & .tsm-title { font-weight: var(--font-weight-semibold); }
+      & .tsm-meta { color: var(--color-text-secondary); }
+    }
+  }
+
+  html[data-material="lens"][data-glass-scopes~="panels"] .search-page {
+    & > .page-content {
+      --search-content-pad-start: 12px;
+      padding-inline: 16px;
+      gap: 10px;
+    }
+    & .search-input-row { gap: 8px; }
+    & .search-query-input .search-input { min-height: 40px; }
+    & :is(.search-state, .providers-heading, .provider-card, .providers-empty, .search-source-return, .rutracker-setup, .add-provider-form) {
+      border: 1px solid var(--search-edge);
+      border-radius: var(--ap-radius-cards, 16px);
+      background: var(--ap-sheen), var(--search-face);
+      box-shadow: var(--search-glint);
+    }
+    & .search-state-warning {
+      border-color: color-mix(in srgb, var(--color-warning) 46%, transparent);
+      background-color: color-mix(in srgb, var(--color-warning) 9%, var(--search-face));
+    }
+    & .search-state-icon { border-radius: var(--ap-radius-buttons, 12px); }
+    & .providers-heading { padding-block: 14px; }
+    & .provider-card {
+      gap: 12px;
+      transition: border-color var(--transition-fast);
+      &:focus-within { border-color: color-mix(in srgb, var(--color-accent-primary) 60%, transparent); }
+    }
+    & .provider-card.disabled { background: var(--search-face); }
+    & .provider-card :is(.provider-toggle, .btn),
+    & :is(.rutracker-setup, .search-source-return, .search-state) .btn {
+      border-radius: var(--ap-radius-buttons, 16px);
+    }
+    & .provider-card .provider-toggle:enabled:hover,
+    & .provider-card .provider-toggle.on {
+      background: var(--search-selected);
+      border-color: color-mix(in srgb, var(--color-accent-primary) 48%, transparent);
+      color: var(--color-accent-primary);
+    }
+    & .providers-panel :is(.provider-connection, .other-search-sources) {
+      border-radius: var(--ap-radius-cards, 14px);
+      border: 1px solid var(--search-edge);
+      background: var(--search-field);
+      padding: 0;
+      & > summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        list-style: none;
+        border-radius: inherit;
+        color: var(--color-text-primary);
+        &::after {
+          content: '';
+          flex: none;
+          width: 6px;
+          height: 6px;
+          margin-inline-start: auto;
+          border: solid var(--color-text-secondary);
+          border-width: 0 1.5px 1.5px 0;
+          transform: rotate(45deg);
+        }
+      }
+      &[open] { padding: 0 10px 10px; }
+      &[open] > summary { color: var(--color-accent-primary); }
+      &[open] > summary::after { transform: rotate(225deg); }
+    }
+    & .providers-setup :is(.form-input, .custom-select-trigger) {
+      border-radius: var(--ap-radius-inputs, 14px);
+    }
+    & .search-sources {
+      display: flex;
+      align-self: flex-start;
+      max-width: 100%;
+      padding: 4px 6px 4px 12px;
+      border-radius: var(--ap-radius-cards, 18px);
+      background: var(--search-face);
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+    }
+    & :is(.search-source-summary, .release-groups-hint) {
+      color: var(--color-text-secondary);
+      font-size: var(--font-size-xs);
+    }
+    & .search-source-summary { margin: 0; }
+    & .provider-strip { margin: 0; min-width: 0; }
+    & .provider-status-group { border: 0; padding: 0; background: none; max-width: 100%; }
+    & .provider-status-group .btn { border-radius: var(--ap-radius-buttons, 16px); }
+    & .provider-stat {
+      max-width: 100%;
+      & .provider-stat-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      border-radius: var(--ap-radius-buttons, 16px);
+      background: var(--search-face);
+      &:is(.filtered, :enabled:hover) {
+        background: var(--search-selected);
+        border-color: var(--color-accent-primary);
+      }
+    }
+    & .search-results { gap: 8px; }
+    & .search-results-tools {
+      position: relative;
+      background: var(--search-face);
+      border: 1px solid var(--search-edge);
+      border-radius: var(--ap-radius-panels, 20px);
+      box-shadow: var(--search-glint), 0 3px 10px rgb(0 6 24 / calc(var(--ap-depth) * .5));
+      padding: 10px 12px 12px;
+    }
+    & .search-result-count {
+      font-size: var(--font-size-sm);
+      font-weight: var(--font-weight-semibold);
+      color: var(--color-text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+    & :is(.results-refresh, .refine-clear, .row-menu-btn) {
+      color: var(--color-text-secondary);
+      border-radius: 50%;
+      &:is(:enabled:hover, [aria-expanded="true"]) { background: var(--color-accent-bg); color: var(--color-accent-primary); }
+    }
+    & .results-filters {
+      margin: 9px 0;
+      & :is(.refine-wrap, .min-seeds, .filter-toggle, .filter-chip-clear) {
+        background: var(--search-field);
+        color: var(--color-text-secondary);
+        border: 1px solid var(--search-edge);
+        border-radius: var(--ap-radius-inputs, 17px);
+        min-width: 0;
+      }
+      & :is(.filter-toggle, .filter-chip-clear) {
+        border-radius: var(--ap-radius-buttons, 17px);
+        white-space: normal;
+        &:hover { border-color: var(--color-accent-primary); }
+      }
+      & :is(.filter-toggle.active, .filter-chip-clear) {
+        color: var(--color-accent-primary);
+        background: var(--search-selected);
+        border-color: color-mix(in srgb, var(--color-accent-primary) 52%, transparent);
+        box-shadow: var(--search-glint);
+      }
+      & .refine-input::placeholder { color: var(--color-text-secondary); }
+    }
+    & .search-extra-filters:has(> details[open]) { grid-template-columns: minmax(0, 1fr); }
+    & .search-extra-filters > details {
+      padding: 0;
+      border: 1px solid var(--search-edge);
+      border-radius: var(--ap-radius-cards, 14px);
+      background: var(--search-field);
+      & > summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        padding: 9px 12px;
+        gap: 8px;
+        color: var(--color-text-primary);
+        border-radius: inherit;
+        &::after {
+          content: '';
+          width: 6px;
+          height: 6px;
+          margin-inline-start: auto;
+          border: solid var(--color-text-secondary);
+          border-width: 0 1.5px 1.5px 0;
+          transform: rotate(45deg);
+          flex: none;
+        }
+      }
+      &[open] { padding: 0 12px 12px; }
+      &[open] > summary { color: var(--color-accent-primary); padding-inline: 0; }
+      &[open] > summary::after { transform: rotate(225deg); }
+      & :is(.custom-select-trigger, .number-input, .form-input) { border-radius: var(--ap-radius-inputs, 12px); }
+    }
+
+    /* Each virtual slot stays 52px tall. Transparent borders leave a gap
+       between cards without changing their offsets or the hover target. */
+    & .results-table { border: 0; background: transparent; border-radius: 0; }
+    & :is(.results-scroll, .results-thead) { scrollbar-gutter: stable; }
+    & .results-thead {
+      overflow: hidden;
+      background: var(--search-face);
+      border: 0;
+      border-radius: 12px;
+      letter-spacing: .05em;
+      color: var(--color-text-secondary);
+      & .sortable:has(svg) { color: var(--color-accent-primary); }
+    }
+    & :is(.results-row, .release-group-row) {
+      transition: box-shadow var(--transition-fast);
+      border: 0;
+      border-block: 3px solid transparent;
+      border-radius: var(--ap-radius-cards, 16px);
+      background: var(--ap-sheen), var(--search-face);
+      background-clip: padding-box;
+      box-shadow: var(--search-glint), inset 0 0 0 1px var(--search-edge);
+      &:is(:hover, :focus-within, :has(.row-menu-btn[aria-expanded="true"])) {
+        background-color: var(--search-selected);
+        box-shadow: var(--search-glint), inset 0 0 0 1px color-mix(in srgb, var(--color-accent-primary) 52%, transparent);
+      }
+    }
+    & .results-row {
+      padding-block: 3px;
+      &.added { background-color: color-mix(in srgb, var(--color-success) 9%, var(--search-face)); }
+      &.release-variant { box-shadow: var(--search-glint), inset 3px 0 var(--color-accent-primary); }
+      & .result-chip { border-radius: 6px; }
+      & .result-chip:not(.freeleech, .preference-match, .search-history-badge) {
+        background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+        color: var(--color-text-secondary);
+      }
+      & .provider-badge { border: 0; background: none; padding-inline: 0; }
+      & .added-badge { border-radius: 14px; }
+    }
+    & .result-title { font-weight: var(--font-weight-semibold); }
+    & :is(.result-title-button, .release-group-toggle, .results-th, .row-menu-btn):focus-visible {
+      outline: 2px solid var(--color-accent-primary);
+      outline-offset: -2px;
+    }
+    @container search (max-width: 620px) {
+      & .results-row .name-col {
+        display: grid;
+        grid-template-columns: fit-content(45%) minmax(0, 1fr);
+        align-items: center;
+        column-gap: 6px;
+      }
+      & :is(.result-title-button, .release-mobile-details) { grid-column: 1 / -1; }
+      & .results-row .result-tags {
+        min-width: 0;
+        margin: 0;
+        &:not(:has(.search-history-badge, .preference-match)) { display: none; }
+        & > :not(.search-history-badge, .preference-match) { display: none; }
+        & > .result-chip {
+          flex-shrink: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        &:has(.search-history-badge, .preference-match) + .release-mobile-details { grid-column: 2; }
+      }
+      & .release-mobile-details { color: var(--color-text-secondary); }
+    }
+  }
+
+  /* The scrim is separate from the card. Changing the opacity or full-window
+     blur of the parent changes the backdrop sampled by the card on entry. */
+  html[data-material="lens"][data-glass-scopes~="dialogs"] .um-backdrop {
     background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    animation: none;
   }
 
-  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-backdrop:has(> .um-card[data-lens-tone])::before {
+  html[data-material="lens"][data-glass-scopes~="dialogs"] .um-backdrop::before {
     content: "";
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: rgb(5 9 18 / 32%);
-    backdrop-filter: blur(2px);
+    background: rgb(0 0 0 / 52%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-material="lens"][data-glass-scopes~="dialogs"][data-glass-motion="on"]:not([data-reduce-motion]) {
+      & .um-backdrop::before { animation: ap-dialog-scrim 150ms ease-out; }
+      & .um-card { animation: ap-dialog-rise 200ms cubic-bezier(.16, 1, .3, 1); }
+    }
   }
 
   html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="dialogs"] .um-card[data-lens-tone] {
@@ -713,8 +1227,9 @@ button[data-lens-button]::before {
        stays inside this flex item, behind even unpositioned form controls. */
     z-index: 0 !important;
     --ap-tone-layer: -1;
-    --ap-optical-blur: max(2px, calc(var(--ap-blur) * .8));
-    --ap-tone-density: max(81%, var(--ap-opacity));
+    --ap-optical-blur: max(7px, calc(var(--ap-blur) * .8));
+    --ap-tone-density: max(89%, var(--ap-opacity));
+    --ap-panel-glint: .44;
     border-radius: var(--ap-radius-panels, 24px);
     border-color: transparent;
     box-shadow: 0 18px 48px rgb(0 0 0 / calc(.12 + var(--ap-depth)));
@@ -725,8 +1240,8 @@ button[data-lens-button]::before {
     /* The dialog clips at its padding edge. Keep its continuous outline
        and the directional highlight on this same inner curve. */
     border-radius: max(0px, calc(var(--ap-radius-panels, 24px) - 1px));
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 19%),
-      inset 0 1px 1px rgb(255 255 255 / 22%), inset 0 -3px 6px rgb(0 0 0 / 10%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-edge-color) 20%, transparent),
+      inset 0 1px 1px var(--ap-edge-haze), inset 0 -3px 6px rgb(0 0 0 / 10%);
   }
 
   html[data-material="lens"][data-glass-quality="full"] .um-card[data-lens-tone]::before { content: none; }
@@ -779,12 +1294,42 @@ button[data-lens-button]::before {
     background: color-mix(in srgb, var(--color-bg-primary) 40%, transparent);
   }
 
+  html[data-material="lens"][data-glass-scopes~="dialogs"] :is(.release-details-modal, .release-comparison) {
+    --release-face: color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+    --release-recess: color-mix(in srgb, var(--color-bg-primary) 55%, transparent);
+    --release-edge: color-mix(in srgb, var(--color-text-primary) 13%, transparent);
+    & :is(.release-details-summary, .comparison-card) {
+      border-color: var(--release-edge);
+      border-radius: var(--ap-radius-cards, 16px);
+      background: var(--ap-sheen), var(--release-face);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .19), transparent);
+    }
+    & .release-details-facts > div {
+      border-color: var(--release-edge);
+      background: var(--release-recess);
+      border-radius: var(--ap-radius-cards, 12px);
+    }
+    & :is(.release-details-tabs, .release-details-source, .comparison-summary, .comparison-actions) .btn {
+      border-radius: var(--ap-radius-buttons, 14px);
+    }
+    & .comparison-parameter[data-different] {
+      background: color-mix(in srgb, var(--color-accent-primary) 14%, var(--release-recess));
+    }
+  }
+
+  html[data-material="lens"] .search-download-notice {
+    background: var(--ap-sheen), color-mix(in srgb, var(--color-bg-secondary) 88%, transparent);
+    border-radius: var(--ap-radius-cards, 16px);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .17), transparent);
+    & > .btn { border-radius: var(--ap-radius-buttons, 14px); }
+  }
+
   /* The dialog owns the refraction. Its virtual rows only paint colour and edges. */
   html[data-material="lens"][data-glass-scopes~="dialogs"] .um-card:is(.tcm-modal,
     :has(> .tfs-body, > .um-body > :is(.add-downloads, .add-download-link, .tfs-folders))) {
     --transfer-recess: color-mix(in srgb, var(--color-bg-primary) 58%, transparent);
     --transfer-line: color-mix(in srgb, var(--color-text-primary) 13%, transparent);
-    --transfer-edge: inset 0 1px 0 rgb(255 255 255 / calc(var(--ap-highlight) * .22));
+    --transfer-edge: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .22), transparent);
     --transfer-active: color-mix(in srgb, var(--color-accent-primary) 14%, transparent);
     border-radius: var(--ap-radius-panels, 24px);
 
@@ -822,7 +1367,7 @@ button[data-lens-button]::before {
     }
     & :is(.tcm-transfer, .tcm-info-box, .tcm-preview-box, .tcm-seed-call) { border-radius: var(--ap-radius-cards, 16px); }
     & :is(.tfs-size-track, .tcm-transfer [role="progressbar"]) > span {
-      background: linear-gradient(90deg, var(--color-accent-primary), color-mix(in srgb, var(--color-accent-primary) 66%, white));
+      background: linear-gradient(90deg, var(--color-accent-primary), var(--ap-control-glint));
       box-shadow: var(--transfer-edge);
     }
     & .file-item {
@@ -877,10 +1422,51 @@ button[data-lens-button]::before {
 
   html[data-material="lens"][data-glass-quality="full"] .sidebar[data-lens-tone] {
     --ap-tone-layer: 0;
-    /* Keep semantic counters legible in the chosen app palette over any wallpaper. */
-    --ap-fixed-glass-color: var(--color-bg-secondary);
+    /* Keep semantic counters legible over high-contrast wallpaper. */
+    --ap-tone-density: max(78%, var(--ap-opacity));
     z-index: var(--z-dropdown) !important;
-    box-shadow: inset -1px 0 var(--ap-rim);
+    border-inline-end-color: color-mix(in srgb, var(--ap-rim) 36%, transparent);
+    box-shadow: none;
+
+    & > .glass-refraction[data-panel-glass] {
+      --ap-fixed-glass-color: var(--ap-glass-tint);
+      --pane-top-mix: 68%;
+      --pane-shoulder: 8px;
+      box-shadow: inset -1px 0 color-mix(in srgb, var(--ap-edge-color) calc(var(--ap-highlight) * .16), transparent);
+    }
+    & > .glass-refraction:not([data-panel-glass]) {
+      box-shadow: inset 0 0 18px 4px color-mix(in srgb, var(--color-bg-secondary) 48%, transparent);
+    }
+
+    /* One shared track. Leave the two buttons as the moving lens's anchors. */
+    & .pillar-switch {
+      margin: 10px 12px 0;
+      padding: 4px;
+      gap: 4px;
+      background: color-mix(in srgb, var(--color-bg-primary) 38%, transparent);
+      border-radius: 16px;
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-rim) 19%, transparent);
+    }
+
+    & .pillar-btn { padding-block: 10px; }
+    & :is(.pillar-count, .nav-subitem-badge) {
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+    & :is(.pillar-btn:not(.on) .pillar-count, .nav-subitem:not(.active) .nav-subitem-badge) {
+      background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+      color: var(--color-text-secondary);
+    }
+
+    & :is(.pillar-btn:not(.on), .nav-subitem:not(.active), .sidebar-util-btn:not(.active)):hover {
+      background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+      border-color: transparent;
+      color: var(--color-text-primary);
+    }
+    & .nav-subitem.active .nav-subitem-icon { color: var(--color-accent-primary); }
+    & .sidebar-filters .nav-subitem { padding-block: 9px; }
+    & .nav-section-title { letter-spacing: .08em; }
+    & .sidebar-version { border-top: 0; padding-top: 0; }
   }
 
   html[data-material="lens"][data-glass-quality="full"] .sidebar[data-lens-tone] > :is(.sidebar-header, .sidebar-nav, .sidebar-footer) {
@@ -978,16 +1564,28 @@ button[data-lens-button]::before {
             z-index: 2;
             border-radius: inherit;
             border: 1px solid color-mix(in srgb, var(--color-accent-primary) 44%, var(--ap-rim));
-            background: radial-gradient(ellipse 75% 52% at 25% 0%, rgb(255 255 255 / calc(var(--ap-highlight) * .32)), transparent),
-              radial-gradient(ellipse 48% 34% at 78% 104%, rgb(255 255 255 / calc(var(--ap-highlight) * .25)), transparent),
+            background: radial-gradient(ellipse 75% 52% at 25% 0%, color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .32), transparent), transparent),
+              radial-gradient(ellipse 48% 34% at 78% 104%, color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .25), transparent), transparent),
               color-mix(in srgb, var(--color-accent-primary) 17%, transparent);
-            box-shadow: inset 0 1px 1px var(--ap-rim), inset 0 -1px 2px #ffffff38, 0 2px 5px #06112919;
+            box-shadow: inset 0 1px 1px var(--ap-rim), inset 0 -1px 2px color-mix(in srgb, var(--ap-surface-glint) 19%, transparent), 0 2px 5px #06112919;
           }
+        }
+
+        /* Keep the shared moving plate, with a quieter finish below the main tabs. */
+        &:is(.sidebar-filters, .sidebar-utils, .nav-section) > button.active ~ .lens-selection::after {
+          border-color: color-mix(in srgb, var(--color-accent-primary) 34%, transparent);
+          background: linear-gradient(color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .13), transparent), transparent 65%),
+            color-mix(in srgb, var(--color-accent-primary) 16%, transparent);
+          box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .2), transparent);
         }
       }
 
+      /* Explicitly cancel any in-flight translate when motion is disabled.
+         Falling back to transition-property: all can keep a reversal alive. */
+      &[data-glass-scopes~="sidebar"] .sidebar-filters > .lens-selection { transition: none; }
+
       @media (prefers-reduced-motion: no-preference) {
-        &[data-glass-motion="on"]:not([data-reduce-motion]) .lens-selection {
+        &[data-glass-motion="on"]:not([data-reduce-motion], [data-resource-mode="economy"]) .lens-selection {
           --ap-travel: 1;
           &[data-travelling] > :is(.glass-panel-probe, .glass-refraction) { display: block; }
         }
@@ -998,17 +1596,13 @@ button[data-lens-button]::before {
     }
   }
 
-  /* Only the new heading and its first glass surface settle in. Never
-     snapshot the outgoing page or transform a scroll/focus container. */
+  /* Let the heading settle while the glass samples a stationary backdrop. */
   @media (prefers-reduced-motion: no-preference) {
     html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion], [data-resource-mode="economy"]) {
       --ap-section-duration: 215ms;
       &[data-glass-scopes~="header"] .main-content .page-header h1,
       &[data-glass-scopes~="panels"] .main-content :is(.stg-head, .rooms-header, .event-center-head, .watch-history-header, .swarm-title, .rss-title-row) h1 {
         animation: ap-section-title var(--ap-section-duration) cubic-bezier(.2,.7,.25,1);
-      }
-      & .main-content :is(.rooms-header, .event-center-tools, .media-library-tools, .page-header, .stg-col > .stg-card:first-child)[data-lens-tone] > .glass-refraction {
-        animation: ap-section-glass var(--ap-section-duration) cubic-bezier(.2,.7,.25,1);
       }
     }
   }
@@ -1020,6 +1614,32 @@ button[data-lens-button]::before {
     backdrop-filter: blur(var(--ap-optical-blur, var(--ap-blur))) saturate(1.15) var(--ap-refraction);
   }
 
+  /* The form header carries secondary text and action buttons, so keep its
+     fill tied to the palette while the bevel refracts the moving wallpaper. */
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .create-header {
+    margin: 10px 16px 0;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--ap-radius-panels, 20px);
+    background: var(--ap-sheen), color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
+
+    &::before { content: none; }
+    &[data-lens-tone] {
+      & :is(.page-title-section, .header-actions) {
+        position: relative;
+        z-index: calc(var(--ap-tone-layer) + 1);
+      }
+      & .page-title {
+        z-index: auto;
+        mix-blend-mode: normal;
+        color: var(--color-text-primary);
+      }
+    }
+    & > .glass-refraction {
+      --ap-fixed-glass-color: var(--color-bg-secondary);
+      --ap-tone-density: max(86%, var(--ap-opacity));
+    }
+  }
+
   /* The built-in ribbons are already soft. Preserve the bright seams and
      honour stronger blur preferences without blurring the default twice. */
   html[data-material="lens"][data-glass-quality="full"][data-app-background="living"]
@@ -1027,26 +1647,35 @@ button[data-lens-button]::before {
     backdrop-filter: blur(max(0px, calc(var(--ap-blur) - 4px))) var(--ap-refraction);
   }
   html[data-material="lens"][data-glass-quality="full"]
-    :is(.downloads-page > .page-header, .download-views-toolbar, .titlebar) > .glass-refraction[data-panel-glass] {
-    --ap-fixed-glass-color: color-mix(in srgb, var(--color-bg-secondary) 42%, #121925);
-    --ap-tone-density: max(64%, var(--ap-opacity));
+    :is(.downloads-page > .page-header, .download-views-toolbar) > .glass-refraction {
+    --ap-tone-density: var(--ap-workspace-opacity);
+    --ap-light-glass-color: color-mix(in oklab, #fff 76%, var(--color-bg-secondary));
+    --ap-dark-glass-color: color-mix(in srgb, black 84%, var(--color-bg-secondary));
+    &[data-panel-glass] { --ap-fixed-glass-color: var(--color-bg-secondary); }
+  }
+  html[data-material="lens"][data-glass-quality="full"] .room-glass-panel[data-lens-tone] > .glass-refraction {
+    --ap-tone-density: var(--ap-workspace-opacity);
+    --ap-fixed-glass-color: var(--color-bg-secondary);
+  }
+  html[data-material="lens"][data-glass-quality="full"][data-theme="dark"]
+    :is(.downloads-page > .page-header, .download-views-toolbar) > .glass-refraction {
+    --ap-dark-glass-color: var(--color-bg-secondary);
   }
   html[data-material="lens"][data-glass-quality="full"][data-theme="light"]
-    :is(.downloads-page > .page-header, .download-views-toolbar, .titlebar) > .glass-refraction[data-panel-glass] {
-    --ap-fixed-glass-color: color-mix(in srgb, var(--color-bg-secondary) 42%, #f0f3f8);
+    :is(.downloads-page > .page-header, .download-views-toolbar) > .glass-refraction {
+    --ap-light-glass-color: var(--color-bg-secondary);
   }
 
-  /* The panel follows the theme while the untinted bevel transmits more light. */
+  /* The panel and bevel share the theme while transmitting different amounts of the backdrop. */
   html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] > .glass-refraction[data-panel-glass] {
-    --pane-color: color-mix(in srgb, var(--ap-fixed-glass-color, var(--color-bg-secondary)) var(--ap-tone-density), transparent);
+    --pane-color: color-mix(in srgb, var(--ap-fixed-glass-color, var(--ap-glass-tint)) max(50%, calc(var(--ap-tone-density) - 6%)), transparent);
     --pane-shoulder: min(14px, 30%);
-    /* Local edge response for repeated panels. For a backdrop channel C,
-       white adds H(1-C) and shadow subtracts D*C. Weights below 100%
+    /* Local edge response for repeated panels. The tinted bevel transmits the backdrop. Weights below 100%
        leave the rest transparent. Reuse the tint gradient so rows don't
        need a second filter or an extra background layer. */
-    --pane-lip: color-mix(in srgb, white calc(var(--ap-highlight) * .22), black calc(var(--ap-depth) * 100%));
+    --pane-lip: color-mix(in srgb, var(--ap-edge-color) calc(var(--ap-highlight) * .16), black calc(var(--ap-depth) * 100%));
     background: var(--ap-tone-sheen), linear-gradient(to bottom,
-      color-mix(in srgb, var(--pane-color) 12%, var(--pane-lip)), var(--pane-color) var(--pane-shoulder),
+      color-mix(in srgb, var(--pane-color) var(--pane-top-mix, 12%), var(--pane-lip)), var(--pane-color) var(--pane-shoulder),
       var(--pane-color) calc(100% - var(--pane-shoulder)), var(--pane-lip));
 
     & > .glass-panel-rim {
@@ -1066,10 +1695,10 @@ button[data-lens-button]::before {
     inset: 0;
     border-radius: inherit;
     padding: 1px;
-    background: radial-gradient(ellipse 104px 62px at var(--ap-x, 12%) var(--ap-y, 0%), white, transparent),
-      radial-gradient(ellipse 86px 38px at calc(100% - var(--ap-x, 12%)) calc(100% - var(--ap-y, 0%)), #effaffcc, transparent),
-      linear-gradient(136deg, white, #ffffff24 26%, transparent 48%, #ffffff15 73%, #ffffffdc);
-    opacity: calc(var(--ap-highlight) * .8);
+    background: radial-gradient(ellipse 96px 46px at var(--ap-x, 12%) var(--ap-y, 0%), var(--ap-edge-color), transparent),
+      radial-gradient(ellipse 76px 34px at calc(100% - var(--ap-x, 12%)) calc(100% - var(--ap-y, 0%)), var(--ap-edge-haze), transparent),
+      linear-gradient(158deg, var(--ap-edge-color), var(--ap-edge-haze) 24%, transparent 40% 74%, var(--ap-edge-haze));
+    opacity: calc(var(--ap-highlight) * var(--ap-panel-glint, .8) * .68);
     mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
     mask-composite: exclude;
   }
@@ -1083,11 +1712,11 @@ button[data-lens-button]::before {
     border-radius: inherit;
     pointer-events: none;
     padding: 1px;
-    background: linear-gradient(132deg, white, #ffffff35 24%, transparent 46%, #ffffff12 60%, #ffffffed),
-      radial-gradient(ellipse 42% 60% at var(--ap-x, 30%) 0%, white, transparent);
+    background: linear-gradient(156deg, var(--ap-edge-color), var(--ap-edge-haze) 26%, transparent 40% 72%, var(--ap-edge-haze)),
+      radial-gradient(ellipse 45% 44% at var(--ap-x, 30%) 0%, var(--ap-edge-haze), transparent);
     mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
     mask-composite: exclude;
-    opacity: var(--ap-highlight);
+    opacity: calc(var(--ap-highlight) * .65);
   }
 
   /* The moving lights only reach the rounded lip. The centre of the plate
@@ -1098,12 +1727,13 @@ button[data-lens-button]::before {
     overflow: clip;
     border-radius: inherit;
     pointer-events: none;
-    opacity: var(--ap-highlight);
+    mix-blend-mode: soft-light;
+    opacity: calc(var(--ap-highlight) * .72);
     mask:
       linear-gradient(black, #0009 20%, #0003 44%, transparent) top / 100% 11px no-repeat,
       linear-gradient(to top, black, #0009 20%, #0003 44%, transparent) bottom / 100% 11px no-repeat,
-      linear-gradient(to right, black, transparent) left / 9px 100% no-repeat,
-      linear-gradient(to left, black, transparent) right / 9px 100% no-repeat;
+      linear-gradient(to right, #0009, transparent) left / 6px 100% no-repeat,
+      linear-gradient(to left, #0009, transparent) right / 6px 100% no-repeat;
   }
   .glass-reflections > span {
     position: absolute;
@@ -1112,12 +1742,12 @@ button[data-lens-button]::before {
     width: 244px;
     height: 146px;
     will-change: transform;
-    background: radial-gradient(ellipse closest-side, white 6%, #ffffffdb 23%, #fcffff50 58%, transparent);
+    background: radial-gradient(ellipse closest-side, var(--ap-edge-color) 8%, var(--ap-edge-haze) 52%, transparent);
   }
   .glass-reflections > span + span {
     width: 188px;
     height: 132px;
-    background: radial-gradient(ellipse closest-side, #eeffffed, #e6f4ff76 39%, transparent 92%);
+    background: radial-gradient(ellipse closest-side, var(--ap-edge-haze), transparent 92%);
   }
   /* The moving highlight blends with the actual pixels of the bottom bevel.
      Its narrow colour bands disappear with the wallpaper or the pointer. */
@@ -1143,16 +1773,11 @@ button[data-lens-button]::before {
     background: linear-gradient(98deg, #8652ff, #238aff 26%, #32ffe0 43%, #fffbc9 53%, #ffad52 64%, #ff569a 80%, #936bff);
     mask: radial-gradient(ellipse 50% 100% at 50% 100%, black 22%, #0009 52%, transparent);
   }
-  html[data-app-background]:not([data-app-background="none"]) .glass-reflections > span + span {
-    background:
-      radial-gradient(ellipse 46% 50% at 43% 50%, #8befffaf, transparent),
-      radial-gradient(ellipse 39% 48% at 58% 50%, #ffd1dca3, transparent),
-      radial-gradient(ellipse closest-side, white, transparent);
-  }
-
+  /* Keep the ink readable over the changing glass tone. */
   html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] :is(
-    .titlebar-brand, .titlebar-actions > button, .titlebar-controls > button, .page-title, .page-title-block,
-    .search-header-actions > button, .page-actions > .btn, .page-header .dropdown-wrapper > .btn,
+    .page-title, .page-title-block,
+    .search-header-actions > button, .page-actions:where(:not(.downloads-page .page-actions)) > .btn,
+    .page-header:where(:not(.downloads-page > .page-header)) .dropdown-wrapper > .btn,
     .pc-btn, .pc-time, .pc-bar, .pc-vol
   ),
   html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface[data-lens-tone] > :not(.glass-refraction),
@@ -1162,9 +1787,11 @@ button[data-lens-button]::before {
     mix-blend-mode: difference;
   }
 
+  /* Difference blending uses white ink to invert local luminance. Fills and rims use the theme. */
   html[data-material="lens"][data-glass-quality="full"] [data-lens-tone] :is(
-    .titlebar-brand, .titlebar-actions > button, .titlebar-controls > button, .page-title, .page-title-block,
-    .search-header-actions > button, .page-actions > .btn, .page-header .dropdown-wrapper > .btn,
+    .page-title, .page-title-block,
+    .search-header-actions > button, .page-actions:where(:not(.downloads-page .page-actions)) > .btn,
+    .page-header:where(:not(.downloads-page > .page-header)) .dropdown-wrapper > .btn,
     .pc-btn, .pc-time
   ),
   html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface[data-lens-tone] > :not(.glass-refraction),
@@ -1173,32 +1800,86 @@ button[data-lens-button]::before {
     --color-text-secondary: white;
     --color-text-tertiary: white;
     --color-text-muted: #eee;
-    --color-bg-hover: rgb(255 255 255 / 12%);
+    --color-bg-hover: color-mix(in srgb, var(--ap-surface-glint) 12%, transparent);
     color: white;
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] {
-    margin: 10px 14px 0;
-    padding: 10px 14px;
-    border: 1px solid var(--ap-rim);
-    border-radius: 20px;
-    box-shadow: inset 0 1px 1px var(--ap-rim), 0 5px 16px rgba(0,0,0,var(--ap-depth));
+  /* Playback has a stable local tone. Keep the ink independent of passing
+     highlights while the optical plate still refracts the moving picture. */
+  html[data-material="lens"][data-glass-scopes~="player"][data-glass-quality="full"] .pc[data-lens-tone][data-lens-video-tone] {
+    --ap-video-ink: var(--ap-player-ink);
+    --ap-video-track: color-mix(in srgb, var(--ap-video-ink) 32%, transparent);
+    --ap-pointer-glint: color-mix(in oklab, var(--ap-edge-color) 45%, var(--ap-video-ink));
+    &[data-lens-video-tone="light"] { --ap-video-ink: color-mix(in oklab, #111d2a 84%, var(--ap-glass-tint)); }
+    & :is(.pc-btn, .pc-time, .pc-bar, .pc-vol) {
+      mix-blend-mode: normal;
+      color: var(--ap-video-ink);
+    }
+    & .pc-btn:is(:hover, .active) { background: color-mix(in srgb, var(--ap-video-ink) 15%, transparent); }
+    & .pc-play {
+      background: color-mix(in srgb, var(--ap-video-ink) 12%, transparent);
+      border-color: var(--ap-video-track);
+    }
+    & .pc-rate { background: color-mix(in srgb, var(--ap-video-ink) 10%, transparent); }
+    & .pc-bar { background: var(--ap-video-track); }
+    & .pc-buffer { background: color-mix(in srgb, var(--ap-video-ink) 48%, transparent); }
+    & :is(.pc-fill, .pc-fill::after) { background: var(--ap-video-ink); }
+    & .pc-vol::-webkit-slider-runnable-track {
+      background: linear-gradient(to right, var(--ap-video-ink) calc(var(--pc-volume) * 100%), var(--ap-video-track) 0);
+    }
+    & .pc-vol:dir(rtl)::-webkit-slider-runnable-track {
+      background: linear-gradient(to left, var(--ap-video-ink) calc(var(--pc-volume) * 100%), var(--ap-video-track) 0);
+    }
+    & .pc-vol::-webkit-slider-thumb { background: var(--ap-video-ink); }
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone]::before { content: none; }
+  /* Layout must match from the first paint. The optical map may be ready a
+     few frames later, especially while the background video is playing. */
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .downloads-page > .page-header {
+    margin: 10px 16px 0;
+    padding: 10px 16px;
+    border: 1px solid transparent;
+    border-radius: 20px;
+    min-height: 70px;
 
-  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions .btn {
-    border-radius: var(--ap-radius-buttons, 12px);
+    & .page-title {
+      text-transform: none;
+      letter-spacing: -.02em;
+      line-height: 1.2;
+      font-size: clamp(18px, 2vw, 22px);
+    }
+    & .page-subtitle { margin-top: 2px; }
+    & ~ .page-content { padding: 12px 16px 16px; }
+  }
+
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .downloads-page > .page-header::before { content: none; }
+
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .downloads-page > .page-header .page-actions .btn {
+    min-height: 34px;
+    border-radius: var(--ap-radius-buttons, 17px);
     clip-path: none;
   }
 
+  /* Keep permanent controls on themed, translucent faces while the plate samples the wallpaper. */
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page :is(.page-header, .download-views-toolbar)[data-lens-tone] {
+    --download-control-color: color-mix(in srgb, var(--color-bg-secondary) 94%, var(--ap-surface-glint));
+    --download-control-active-color: color-mix(in srgb, var(--color-bg-secondary) 85%, var(--ap-surface-glint));
+    --download-control-face: color-mix(in srgb, var(--download-control-color) 82%, transparent);
+    --download-control-active-face: color-mix(in srgb, var(--download-control-active-color) 88%, transparent);
+  }
+
+  html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] > .page-actions {
+    position: relative;
+    z-index: calc(var(--ap-tone-layer) + 1);
+  }
+
   html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions .btn-secondary {
-    background: rgb(255 255 255 / 9%);
-    border-color: rgb(255 255 255 / 22%);
+    background: var(--download-control-face);
+    border-color: color-mix(in srgb, var(--ap-surface-glint) 12%, transparent);
   }
 
   html[data-material="lens"][data-glass-quality="full"] .downloads-page > .page-header[data-lens-tone] .page-actions .btn-secondary:is(:hover, [aria-expanded="true"]):not(:disabled) {
-    background: rgb(255 255 255 / 19%);
+    background: var(--download-control-active-face);
   }
 
   html[data-material="lens"][data-glass-quality="full"] .ap-preview-surface[data-lens-tone] > .btn-primary,
@@ -1207,60 +1888,78 @@ button[data-lens-button]::before {
     color: var(--color-text-on-accent);
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] {
-    padding: 6px 8px;
-    border: 1px solid color-mix(in srgb, var(--ap-rim) 62%, transparent);
-    border-radius: 14px;
-    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ap-rim) 55%, transparent);
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .download-views-toolbar {
+    padding: 8px;
+    border: 1px solid transparent;
+    border-radius: 20px;
+
+    & ~ .download-active-filters {
+      & :is(.download-filter-chip, .download-filter-summary) {
+        background: color-mix(in srgb, var(--color-bg-secondary) 86%, transparent);
+        border-radius: var(--ap-radius-buttons, 15px);
+      }
+      & .download-filter-chip { border-color: color-mix(in srgb, var(--color-accent-primary) 40%, transparent); }
+      & .download-filter-chip:hover { background: var(--color-bg-tertiary); }
+      & .download-filter-summary { padding-inline: 4px 12px; min-height: 30px; gap: 4px; }
+      & .download-filter-summary .btn { border-radius: inherit; color: var(--color-text-primary); }
+    }
   }
 
   html[data-material="lens"][data-glass-quality="full"] .downloads-page
     :is(.page-header, .download-views-toolbar)[data-lens-tone] {
-    border-color: transparent;
-    box-shadow: 0 5px 16px rgba(0,0,0,var(--ap-depth));
+    box-shadow: 0 3px 10px rgb(0 0 0 / calc(var(--ap-depth) * .68));
     & > .glass-refraction {
-      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 13%), inset 0 2px 6px rgb(255 255 255 / 8%);
+      --pane-top-mix: 40%;
+      --pane-shoulder: 8px;
+      --ap-panel-glint: .5;
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .16), transparent);
     }
   }
 
   @media (max-width: 720px) {
-    html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .download-list-controls {
-      column-gap: 4px;
+    html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .downloads-page {
+      & > .page-header .page-actions .btn { padding-inline: 9px; gap: 6px; }
+      & .download-views-toolbar {
+        & .download-list-controls { column-gap: 4px; }
+        & ~ .download-active-filters {
+          column-gap: 6px;
+          & .btn { padding-inline: 8px; }
+        }
+      }
     }
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .download-view-picker {
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .download-views-toolbar .download-view-picker {
     flex: 1 1 112px;
     max-width: min(100%, 220px);
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .download-views-toolbar :is(
     .download-filters-trigger, .download-sort-trigger
   ) { padding-inline: 8px; }
 
-  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .custom-select-trigger {
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .download-views-toolbar .custom-select-trigger {
     padding-inline: 6px;
     gap: 4px;
   }
 
-  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .custom-select-icon svg {
+  html[data-material="lens"][data-glass-quality="full"][data-glass-scopes~="header"] .download-views-toolbar .custom-select-icon svg {
     width: 14px;
     height: 14px;
   }
 
   html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(.modern-search-box, .download-list-controls .btn, .custom-select-trigger) {
-    --color-text-primary: white;
-    --color-text-tertiary: #ddd;
-    --color-text-muted: #ddd;
-    --color-bg-hover: rgb(255 255 255 / 15%);
     position: relative;
     z-index: calc(var(--ap-tone-layer) + 1);
-    mix-blend-mode: difference;
-    color: white;
-    background: rgb(255 255 255 / 7%);
-    border-color: rgb(255 255 255 / 20%);
-    border-radius: var(--ap-radius-buttons, 9px);
+    color: var(--color-text-primary);
+    background: var(--download-control-face);
+    border-color: color-mix(in srgb, var(--ap-surface-glint) 10%, transparent);
+    border-radius: var(--ap-radius-buttons, 12px);
     clip-path: none;
+    &.modern-search-box {
+      border-radius: var(--ap-radius-inputs, 16px);
+      border-color: transparent;
+    }
   }
 
   html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
@@ -1268,20 +1967,25 @@ button[data-lens-button]::before {
     .custom-select-trigger:enabled:hover, .custom-select-trigger.open,
     .download-filters-trigger[data-active-filters]
   ) {
-    background: rgb(255 255 255 / 18%);
-    border-color: rgb(255 255 255 / 38%);
+    background: var(--download-control-active-face);
+    border-color: color-mix(in srgb, var(--ap-surface-glint) 38%, transparent);
   }
 
   html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
     .modern-search-box:focus-within, .download-list-controls .btn:focus-visible, .custom-select-trigger:focus-visible
   ) {
-    outline: 2px solid rgb(255 255 255 / 84%);
-    outline-offset: 1px;
+    outline: 2px solid var(--color-accent-primary);
+    outline-offset: -2px;
+    box-shadow: none;
   }
 
   html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] :is(
     .modern-search-box:focus-within svg, .custom-select-trigger.open .custom-select-icon
-  ) { color: white; }
+  ) { color: var(--color-accent-primary); }
+
+  html[data-material="lens"][data-glass-quality="full"] .download-views-toolbar[data-lens-tone] .modern-search-input::placeholder {
+    color: color-mix(in srgb, var(--color-text-primary) 70%, var(--color-text-secondary));
+  }
 
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu:is([data-lens-tone], [data-glass-reveal]) {
     --ap-menu-fold: calc((1 - var(--ap-menu-thickness)) / .72);
@@ -1294,16 +1998,20 @@ button[data-lens-button]::before {
       calc(var(--ap-menu-reveal-left, 0px) * var(--ap-menu-width-fold));
     --ap-menu-cap: calc(18px * (1 - var(--ap-menu-fold)) + 4px * var(--ap-menu-arc, 0));
     --ap-menu-radius:
-      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tl, 0px) * var(--ap-menu-fold))
-      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tr, 0px) * var(--ap-menu-fold))
-      calc(var(--ap-menu-cap) + var(--ap-menu-radius-br, 0px) * var(--ap-menu-fold))
-      calc(var(--ap-menu-cap) + var(--ap-menu-radius-bl, 0px) * var(--ap-menu-fold));
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tl-x, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tr-x, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-br-x, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-bl-x, 0px) * var(--ap-menu-fold)) /
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tl-y, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-tr-y, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-br-y, 0px) * var(--ap-menu-fold))
+      calc(var(--ap-menu-cap) + var(--ap-menu-radius-bl-y, 0px) * var(--ap-menu-fold));
     --ap-menu-clip: inset(var(--ap-menu-insets) round var(--ap-menu-radius));
     --ap-menu-x: calc(var(--ap-menu-reveal-offset-x, 0px) * var(--ap-menu-fold));
     --ap-menu-y: calc(var(--ap-menu-reveal-offset-y, 0px) * var(--ap-menu-fold));
     --ap-menu-translate: var(--ap-menu-x) var(--ap-menu-y);
 
-    &[data-glass-reveal].context-menu {
+    &[data-glass-reveal].context-menu:not([data-menu-trigger]) {
       /* Finish the cut before revealing labels on tall, edge-clamped menus. */
       --ap-point-fold: clamp(0, (var(--ap-menu-fold) - .18) / .82, 1);
       --ap-menu-height-fold: calc(pow(var(--ap-point-fold), 2) * (3 - 2 * var(--ap-point-fold)));
@@ -1326,6 +2034,12 @@ button[data-lens-button]::before {
       --ap-menu-x: calc(var(--ap-menu-reveal-offset-x) * var(--ap-menu-width-fold));
       --ap-menu-y: calc(var(--ap-menu-reveal-offset-y) * var(--ap-menu-contact) + var(--ap-menu-lift) * var(--ap-menu-arc));
 
+      &[data-menu-trigger] {
+        /* A narrow row button first forms the neck, then the menu fans out across the row. */
+        --ap-menu-spread: clamp(0, calc((1 - var(--ap-menu-fold) - .14) / .86), 1);
+        --ap-menu-width-fold: calc(1 - pow(var(--ap-menu-spread), 2) * (3 - 2 * var(--ap-menu-spread)));
+      }
+
       /* At the shared endpoint the button itself is the visible material. */
       --ap-menu-split: clamp(0, calc(5 * (1 - var(--ap-menu-fold))), 1);
       &:not([data-lens-tone]), &:not([popover]) > .glass-refraction, &[popover]::backdrop {
@@ -1339,7 +2053,7 @@ button[data-lens-button]::before {
         pointer-events: none;
         inset: var(--ap-menu-insets);
         border-radius: var(--ap-menu-radius);
-        box-shadow: inset 0 0 0 1px var(--ap-rim), inset 0 2px 3px #ffffff42, inset 0 -2px 4px #ffffff38;
+        box-shadow: inset 0 0 0 1px var(--ap-lens-rim), inset 0 2px 3px var(--ap-edge-haze), inset 0 -2px 4px var(--ap-edge-haze);
         opacity: min(var(--ap-menu-split), calc(8 * var(--ap-menu-fold)));
       }
     }
@@ -1355,12 +2069,14 @@ button[data-lens-button]::before {
   }
 
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] {
+    /* Keep the labels legible over moving detail; the bevel transmits more of the backdrop. */
+    --ap-tone-density: max(73%, calc(var(--ap-menu-opacity, var(--ap-opacity, 84%)) - 5%));
     --ap-tone-layer: var(--z-dropdown);
     /* Contact darkening fades as the lens lifts and its penumbra spreads. */
     --ap-elevation: calc(var(--ap-menu-thickness) * (1 - .45 * var(--ap-press-depth, 0)));
     --ap-tone-menu-shadow:
       inset 0 1px 1px var(--ap-lens-rim),
-      inset 0 3px 7px rgb(255 255 255 / calc(var(--ap-highlight) * .18)),
+      inset 0 3px 7px color-mix(in srgb, var(--ap-surface-glint) calc(var(--ap-highlight) * .18), transparent),
       inset 0 -3px 6px rgb(5 13 32 / var(--ap-depth)),
       0 2px 5px rgb(0 6 24 / calc(var(--ap-depth) * (1 - .5 * var(--ap-elevation)))),
       0 calc(10px * var(--ap-elevation)) calc(8px + 18px * var(--ap-elevation)) rgb(0 6 24 / var(--ap-lens-shadow-depth));
@@ -1389,7 +2105,15 @@ button[data-lens-button]::before {
   /* Only the plate travels. Keep labels and hit targets in their final coordinates. */
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-glass-reveal] {
     & > .glass-menu-ink { display: block; }
-    &[data-lens-tone] > .glass-menu-ink { clip-path: var(--ap-menu-clip); }
+    &[data-lens-tone] > .glass-menu-ink {
+      /* Align the ink clip with the travelling plate, without moving the labels. */
+      clip-path: inset(
+        calc(var(--ap-menu-reveal-top, 0px) * var(--ap-menu-height-fold) + var(--ap-menu-y))
+        calc(var(--ap-menu-reveal-right, 0px) * var(--ap-menu-width-fold) - var(--ap-menu-x))
+        calc(var(--ap-menu-reveal-bottom, 0px) * var(--ap-menu-height-fold) - var(--ap-menu-y))
+        calc(var(--ap-menu-reveal-left, 0px) * var(--ap-menu-width-fold) + var(--ap-menu-x))
+        round var(--ap-menu-radius));
+    }
     & > :is(.glass-menu-ink, .custom-select-list) {
       --ap-ink-progress: var(--ap-menu-ink-progress, clamp(0, 1 - var(--ap-menu-height-fold) * 7, 1));
       opacity: calc(pow(var(--ap-ink-progress), 2) * (3 - 2 * var(--ap-ink-progress)));
@@ -1411,6 +2135,10 @@ button[data-lens-button]::before {
     border-radius: inherit;
   }
 
+  html[data-material="lens"][data-glass-quality="full"] .context-menu[data-lens-tone] > .glass-menu-ink {
+    max-height: max(0px, calc(var(--context-menu-height, 100dvh) - 2 * var(--space-2) - 4px));
+  }
+
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone][popover] {
     mix-blend-mode: difference;
     clip-path: var(--ap-menu-clip) !important;
@@ -1418,7 +2146,7 @@ button[data-lens-button]::before {
   }
 
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] .custom-select-option.selected {
-    background: rgb(255 255 255 / 12%);
+    background: color-mix(in srgb, var(--ap-surface-glint) 12%, transparent);
     color: white;
   }
 
@@ -1442,9 +2170,9 @@ button[data-lens-button]::before {
     width: var(--ap-menu-highlight-width);
     height: var(--ap-menu-highlight-height);
     translate: var(--ap-menu-highlight-x) var(--ap-menu-highlight-y);
-    border: 1px solid rgb(255 255 255 / 27%);
+    border: 1px solid color-mix(in srgb, var(--ap-surface-glint) 27%, transparent);
     border-radius: 9px;
-    background: linear-gradient(168deg, rgb(255 255 255 / 19%), rgb(255 255 255 / 9%));
+    background: linear-gradient(168deg, color-mix(in srgb, var(--ap-surface-glint) 19%, transparent), color-mix(in srgb, var(--ap-surface-glint) 9%, transparent));
   }
 
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone] [data-lens-highlighted]:is(:hover, .query-history-option.active):not(.danger, .context-menu-item-danger, .selected) {
@@ -1467,12 +2195,12 @@ button[data-lens-button]::before {
   }
 
   html[data-material="lens"][data-glass-quality="full"] .glass-lens-menu[data-lens-tone]:not([inert]) :is(button:enabled, [role="option"]:not([aria-disabled="true"])):active {
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 24%), inset 0 -1px rgb(255 255 255 / 18%);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 24%), inset 0 -1px color-mix(in srgb, var(--ap-surface-glint) 18%, transparent);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) .glass-lens-menu[data-lens-tone] [data-lens-menu-highlight]::before {
-      transition: translate 210ms cubic-bezier(.28, .72, .24, 1), width 145ms ease-out, height 145ms ease-out;
+    html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion], [data-resource-mode="economy"]) .glass-lens-menu[data-lens-tone] [data-lens-menu-highlight]:not([data-lens-menu-highlight-snap])::before {
+      transition: translate 145ms cubic-bezier(.25, .7, .3, 1), width 130ms ease-out, height 130ms ease-out;
     }
 
     html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) .search-page > .page-header[data-lens-tone] {
@@ -1505,30 +2233,33 @@ button[data-lens-button]::before {
     }
 
     html[data-material="lens"][data-glass-quality="full"][data-glass-motion="on"]:not([data-reduce-motion]) [data-lens-tone][data-lens-pointer=""] {
-      --ap-edge-top-light: calc(var(--ap-edge-top) * var(--ap-highlight));
-      --ap-edge-right-light: calc(var(--ap-edge-right) * var(--ap-highlight));
-      --ap-edge-bottom-light: calc(var(--ap-edge-bottom) * var(--ap-highlight));
-      --ap-edge-left-light: calc(var(--ap-edge-left) * var(--ap-highlight));
+      --ap-edge-top-light: calc(var(--ap-edge-top) * var(--ap-highlight) * 0.4);
+      --ap-edge-right-light: calc(var(--ap-edge-right) * var(--ap-highlight) * 0.24);
+      --ap-edge-bottom-light: calc(var(--ap-edge-bottom) * var(--ap-highlight) * 0.36);
+      --ap-edge-left-light: calc(var(--ap-edge-left) * var(--ap-highlight) * 0.24);
       --ap-tone-sheen:
-        radial-gradient(48px 3px at var(--ap-x) 0%, rgb(255 255 255 / var(--ap-edge-top-light)), rgb(0 0 0 / calc(var(--ap-edge-top-light) * .28)) 76%, transparent) top / 100% 3px no-repeat,
-        radial-gradient(3px 36px at 100% var(--ap-y), rgb(255 255 255 / var(--ap-edge-right-light)), rgb(0 0 0 / calc(var(--ap-edge-right-light) * .28)) 76%, transparent) right / 3px 100% no-repeat,
-        radial-gradient(48px 3px at var(--ap-x) 100%, rgb(255 255 255 / var(--ap-edge-bottom-light)), rgb(0 0 0 / calc(var(--ap-edge-bottom-light) * .28)) 76%, transparent) bottom / 100% 3px no-repeat,
-        radial-gradient(3px 36px at 0% var(--ap-y), rgb(255 255 255 / var(--ap-edge-left-light)), rgb(0 0 0 / calc(var(--ap-edge-left-light) * .28)) 76%, transparent) left / 3px 100% no-repeat,
+        radial-gradient(48px 3px at var(--ap-x) 0%, color-mix(in srgb, var(--ap-pointer-glint, var(--ap-edge-color)) var(--ap-edge-top-light), transparent), transparent) top / 100% 3px no-repeat,
+        radial-gradient(3px 36px at 100% var(--ap-y), color-mix(in srgb, var(--ap-pointer-glint, var(--ap-edge-color)) var(--ap-edge-right-light), transparent), transparent) right / 3px 100% no-repeat,
+        radial-gradient(48px 3px at var(--ap-x) 100%, color-mix(in srgb, var(--ap-pointer-glint, var(--ap-edge-color)) var(--ap-edge-bottom-light), transparent), transparent) bottom / 100% 3px no-repeat,
+        radial-gradient(3px 36px at 0% var(--ap-y), color-mix(in srgb, var(--ap-pointer-glint, var(--ap-edge-color)) var(--ap-edge-left-light), transparent), transparent) left / 3px 100% no-repeat,
         var(--ap-glint), var(--ap-sheen);
     }
   }
+}
+
+@keyframes ap-dialog-scrim {
+  from { opacity: .58; }
+  to { opacity: 1; }
+}
+@keyframes ap-dialog-rise {
+  from { transform: translateY(6px) scale(.99); }
+  to { transform: none; }
 }
 
 @keyframes ap-section-title {
   from { opacity: .52; translate: 0 5px; }
   to { opacity: 1; translate: 0 0; }
 }
-@keyframes ap-section-glass {
-  from { transform: translateY(4px) scale(.983, .97); }
-  72% { transform: translateY(0) scale(1, 1.006); }
-  to { transform: none; }
-}
-
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   html[data-material="lens"] .glass-lens-menu,
   html[data-material] :is(.sidebar,.titlebar,.page-header,.status-bar,.um-card,.ted,.stg-card,.custom-select-dropdown,.dropdown-menu,.pc,.main-content,.popout-root,.ap-preview-surface) {
