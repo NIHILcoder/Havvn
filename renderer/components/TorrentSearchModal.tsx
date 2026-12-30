@@ -14,7 +14,7 @@ import { ErrorMessage } from './ErrorMessage';
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AddDownloadRequest, SearchProgress } from '../../shared/types';
+import { AddDownloadRequest, SearchProgress, type Download } from '../../shared/types';
 import { MergedResult, mergeResults } from '../../shared/search-dedupe';
 import { Button } from './Button';
 import { Icon } from './Icon';
@@ -22,6 +22,7 @@ import { Modal } from './Modal';
 import { CategorySelect } from './CategorySelect';
 import { DownloadDefaultsPreview } from './DownloadDefaultsPreview';
 import { ReleaseDetailsModal } from './ReleaseDetailsModal';
+import { SearchDownloadNotice } from './SearchDownloadNotice';
 import { useTranslation } from '../utils/i18nContext';
 import './TorrentSearchModal.css';
 
@@ -42,10 +43,11 @@ const rowKey = (r: MergedResult): string =>
 interface TorrentSearchModalProps {
   onClose: () => void;
   /** Add a torrent. Returns once the add has been accepted (or thrown). */
-  onAdd: (request: AddDownloadRequest) => Promise<void>;
+  onAdd: (request: AddDownloadRequest) => Promise<Download>;
+  onShowDownload?: (id: string) => void;
 }
 
-export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose, onAdd }) => {
+export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose, onAdd, onShowDownload }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<MergedResult[]>([]);
@@ -53,7 +55,9 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [added, setAdded] = useState<Set<string>>(new Set());
+  const [added, setAdded] = useState<Map<string, string>>(new Map());
+  const [lastAddedId, setLastAddedId] = useState<string | null>(null);
+  const adding = useRef(false);
   const [detailResult, setDetailResult] = useState<MergedResult | null>(null);
   const [categoryId, setCategoryId] = useState('');
 
@@ -99,7 +103,6 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
     searchIdRef.current = null;
     setError(null);
     setRows([]);
-    setAdded(new Set());
     const current = ++version.current; starting.current = true; early.current = [];
 
     try {
@@ -123,26 +126,30 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
 
   const handleAdd = async (result: MergedResult) => {
     const key = rowKey(result);
-    if (pending) return false;
+    if (adding.current || added.has(key)) return false;
 
+    adding.current = true;
     setPending(key);
+    setError(null);
     try {
       const resolved = result.sourceRefs?.length ? await window.api.search.resolveSource(result.sourceRefs) : null;
       const uri = resolved?.sourceUri || result.magnetUri || result.torrentUrl;
       if (!uri) throw new Error(t('search.noLink'));
-      await onAdd({
+      const download = await onAdd({
         sourceType: resolved?.sourceType ?? (result.magnetUri ? 'magnet' : 'torrent_file'),
         sourceUri: uri,
         name: result.title,
         categoryId: categoryId || undefined,
         searchSourceRefs: result.sourceRefs,
       });
-      setAdded(prev => new Set(prev).add(key));
+      setAdded(prev => new Map(prev).set(key, download.id));
+      setLastAddedId(download.id);
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       return false;
     } finally {
+      adding.current = false;
       setPending(null);
     }
   };
@@ -150,15 +157,18 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
   // Best-seeded first: with no sorting controls here, the order has to be the
   // one that puts the likely answer on top.
   const visible = [...rows].sort((a, b) => b.seeds - a.seeds).slice(0, MAX_ROWS);
+  const detailAddedId = detailResult && added.get(rowKey(detailResult));
 
   return (
-    <><Modal onClose={onClose} title={t('downloads.searchTorrents')} icon="search" size="lg">
+    <><Modal onClose={onClose} title={t('downloads.searchTorrents')} icon="search" size="lg"
+      footer={onShowDownload && lastAddedId ? <SearchDownloadNotice id={lastAddedId} onShow={onShowDownload} onDismiss={() => setLastAddedId(null)} /> : undefined}>
       <form className="tsm-form" onSubmit={runSearch}>
         <div className="tsm-input-wrap">
           <Icon name="search" size={16} />
           <input
             type="text"
             className="tsm-input"
+            aria-label={t('search.input')}
             placeholder={t('search.input')}
             value={query}
             onChange={e => setQuery(e.target.value)}
@@ -191,6 +201,7 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
         <div className="tsm-results">
           {visible.map(r => {
             const key = rowKey(r);
+            const addedId = added.get(key);
             return (
               <div key={key} className={`tsm-row ${added.has(key) ? 'added' : ''}`}>
                 <div className="tsm-row-main">
@@ -201,7 +212,12 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
                     <span className="tsm-provider">{r.indexers[0] || r.providers[0]}</span>
                   </div>
                 </div>
-                {added.has(key) ? (
+                {addedId && onShowDownload ? (
+                  <Button variant="secondary" size="sm" onClick={() => onShowDownload(addedId)} title={t('search.added.show')}
+                    aria-label={`${t('search.added.show')} · ${r.title}`} icon={<Icon name="download" size={14} />}>
+                    {t('search.state.inDownloads')}
+                  </Button>
+                ) : added.has(key) ? (
                   <span className="tsm-added"><Icon name="check" size={14} /></span>
                 ) : (
                   <Button
@@ -222,6 +238,7 @@ export const TorrentSearchModal: React.FC<TorrentSearchModalProps> = ({ onClose,
       )}
     </Modal>
       {detailResult && <ReleaseDetailsModal key={rowKey(detailResult)} result={detailResult} onClose={() => setDetailResult(null)} busy={!!pending} added={added.has(rowKey(detailResult))}
+        showDownload={detailAddedId && onShowDownload ? () => onShowDownload(detailAddedId) : undefined}
         onDownload={async ref => { if (!await handleAdd(ref ? { ...detailResult, sourceRefs: [ref] } : detailResult)) throw new Error('Download failed'); }} />}
     </>
   );

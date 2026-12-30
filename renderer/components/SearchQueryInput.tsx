@@ -1,7 +1,10 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { GlassRefraction } from './GlassRefraction';
 import Icon from './Icon';
 import { useTranslation } from '../utils/i18nContext';
+import { useLensMenuReveal } from '../utils/useLensMenuReveal';
+import { revealListOption } from '../utils/lensMenuHighlight';
 import './SearchQueryInput.css';
 
 interface SearchQueryInputProps {
@@ -16,6 +19,7 @@ export const SearchQueryInput: React.FC<SearchQueryInputProps> = ({ value, onCha
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const revealAnchor = useRef<HTMLElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -26,6 +30,8 @@ export const SearchQueryInput: React.FC<SearchQueryInputProps> = ({ value, onCha
     return [...new Set(history)].filter(item => item.trim() && (showAll || item.toLowerCase().includes(term))).slice(0, 10);
   }, [history, value, showAll]);
   const expanded = open && suggestions.length > 0;
+  const lastSuggestions = useRef(suggestions);
+  useLayoutEffect(() => { if (expanded) lastSuggestions.current = suggestions; }, [expanded, suggestions]);
   const activeOption = active >= 0 && active < suggestions.length ? active : -1;
 
   const close = () => { setOpen(false); setActive(-1); };
@@ -36,7 +42,7 @@ export const SearchQueryInput: React.FC<SearchQueryInputProps> = ({ value, onCha
   };
 
   useLayoutEffect(() => {
-    if (!expanded || !wrapperRef.current) { setPosition(null); return; }
+    if (!expanded || !wrapperRef.current) return;
     const wrapper = wrapperRef.current;
     const win = wrapper.ownerDocument.defaultView;
     if (!win) return;
@@ -58,6 +64,14 @@ export const SearchQueryInput: React.FC<SearchQueryInputProps> = ({ value, onCha
     win.addEventListener('resize', place);
     return () => win.removeEventListener('resize', place);
   }, [expanded, suggestions.length]);
+  // Keep the opening control through edits and the closing animation.
+  useLayoutEffect(() => {
+    if (expanded && !revealAnchor.current) revealAnchor.current = wrapperRef.current;
+  }, [expanded]);
+  const menuPresent = useLensMenuReveal(menuRef, revealAnchor, expanded, position !== null);
+  useLayoutEffect(() => {
+    if (!menuPresent) { revealAnchor.current = null; setPosition(null); }
+  }, [menuPresent]);
 
   useEffect(() => {
     if (!expanded || !wrapperRef.current) return;
@@ -76,8 +90,10 @@ export const SearchQueryInput: React.FC<SearchQueryInputProps> = ({ value, onCha
     return () => { doc.removeEventListener('pointerdown', outside); doc.removeEventListener('scroll', scroll, true); };
   }, [expanded]);
 
-  useEffect(() => {
-    if (expanded && activeOption >= 0) menuRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  useLayoutEffect(() => {
+    const list = expanded && activeOption >= 0 ? menuRef.current?.querySelector<HTMLElement>('.query-history-list') : null;
+    const option = list?.querySelector('[aria-selected="true"]');
+    if (list && option) revealListOption(list, option);
   }, [expanded, activeOption]);
 
   useEffect(() => {
@@ -120,17 +136,23 @@ export const SearchQueryInput: React.FC<SearchQueryInputProps> = ({ value, onCha
     {history.length > 0 && <button type="button" className={`query-history-toggle${expanded ? ' open' : ''}`}
       aria-label={t('search.queryHistory.label')} aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
       tabIndex={-1} onMouseDown={event => event.preventDefault()}
-      onClick={() => { inputRef.current?.focus(); setShowAll(true); setActive(-1); setOpen(!expanded); }}
+      onClick={event => {
+        if (!expanded) revealAnchor.current = event.currentTarget;
+        inputRef.current?.focus(); setShowAll(true); setActive(-1); setOpen(!expanded);
+      }}
     ><Icon name="chevron-down" size={16} /></button>}
-    {expanded && position && doc && createPortal(
-      <div className="query-history-menu" style={position} ref={menuRef}>
-        <div className="query-history-heading"><Icon name="clock" size={13} />{t('search.queryHistory.label')}</div>
-        <div id={listId} role="listbox" aria-label={t('search.queryHistory.label')} className="query-history-list">
-          {suggestions.map((item, index) => <button type="button" role="option" key={item}
-            id={`${listId}-${index}`} aria-selected={index === activeOption} tabIndex={-1}
-            className={`query-history-option${index === activeOption ? ' active' : ''}`} title={item}
-            onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}
-          ><Icon name="search" size={14} /><span>{item}</span></button>)}
+    {menuPresent && position && doc && createPortal(
+      <div className="query-history-menu glass-lens-menu" style={position} ref={menuRef}>
+        <GlassRefraction strength={1.1} animatedStrength />
+        <div className="glass-menu-ink">
+          <div className="query-history-heading"><Icon name="clock" size={13} />{t('search.queryHistory.label')}</div>
+          <div id={listId} role="listbox" aria-label={t('search.queryHistory.label')} className="query-history-list">
+            {(expanded ? suggestions : lastSuggestions.current).map((item, index) => <button type="button" role="option" key={item}
+              id={`${listId}-${index}`} aria-selected={index === activeOption} tabIndex={-1}
+              className={`query-history-option${index === activeOption ? ' active' : ''}`} title={item}
+              onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}
+            ><Icon name="search" size={14} /><span>{item}</span></button>)}
+          </div>
         </div>
       </div>, doc.body,
     )}

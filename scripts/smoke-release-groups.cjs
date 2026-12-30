@@ -1,7 +1,7 @@
 // Isolated Electron UI check with synthetic results, no sites or real profile.
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
@@ -10,18 +10,24 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
 const root=path.resolve(__dirname,'..');
 const out=fs.mkdtempSync(path.join(require('os').tmpdir(),'havvn-groups-'));
 app.setPath('userData',path.join(out,'profile'));
-app.disableHardwareAcceleration();
+const hardware = process.argv.includes('--lens-hardware');
+const releaseFlow = process.argv.includes('--release-flow');
+const lens = hardware || releaseFlow || process.argv.includes('--lens');
+if (!hardware) app.disableHardwareAcceleration();
 app.on('window-all-closed',()=>{});
 const deadline=setTimeout(()=>{console.error('UI deadline');app.exit(1)},90000);
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({show:false,width:1500,height:950,webPreferences:{nodeIntegration:true,contextIsolation:false,backgroundThrottling:false,offscreen:true}});
+ const win=new BrowserWindow({show:false,frame:!lens,width:1500,height:950,webPreferences:{nodeIntegration:true,contextIsolation:false,backgroundThrottling:false,offscreen:!hardware}});
  win.webContents.on('console-message',details=>{if(details.level==='error')console.error('Renderer:',details.message)});
  const css=['renderer/styles/variables.css','renderer/styles/base.css','renderer/styles/layout.css','renderer/styles/components.css','renderer/styles/hud.css','renderer/pages/SearchPage.css','renderer/pages/DownloadsPage.css','renderer/components/ProviderConnectionSettings.css','renderer/components/SearchQueryInput.css','renderer/components/NumberInput.css','renderer/components/Modal.css','renderer/components/ReleaseComparison.css','renderer/pages/SettingsPage.css','renderer/pages/settings/controls.css'].map(p=>fs.readFileSync(path.join(root,p),'utf8').replace(/^@import[^;]+;/gm,'')).join('\n');
- for(const width of [1500,700,400]){
+ const selectCss=fs.readFileSync(path.join(root,'renderer/components/Select.css'),'utf8');
+ for(const width of lens ? [1120] : [1500,700,400]){
   win.setContentSize(width,900);
   const file=path.join(out,'preview.html');
-  fs.writeFileSync(file,'<html lang="ru"><style>'+css+'#root{height:100vh}</style><div id="root"></div></html>');
+  const extra=lens ? require('./smoke-ui-fonts.cjs')(root)+['renderer/components/DownloadDefaultsPreview.css','renderer/components/TorrentSearchModal.css','renderer/components/ReleaseDetailsModal.css','renderer/components/TorrentFileSelector.css','renderer/components/VirtualFileList.css','renderer/components/SelectionCheckbox.css','renderer/styles/appearance.css','renderer/styles/focus.css'].map(p=>fs.readFileSync(path.join(root,p),'utf8')).join('\n') : '';
+  fs.writeFileSync(file,'<html lang="ru"><style>'+css+selectCss+extra+'#root{height:100vh}</style><div id="root"></div></html>');
   await win.loadFile(file);
+  if(hardware) win.showInactive();
   await win.webContents.executeJavaScript(`
    var root=${JSON.stringify(root)},fs=require('fs'),path=require('path'),ts=require(path.join(root,'node_modules/typescript'));
    var React=require(path.join(root,'node_modules/react')),ReactDOM=require(path.join(root,'node_modules/react-dom/client'));
@@ -35,12 +41,13 @@ app.whenReady().then(async()=>{
     new Function('require','module','exports',src)(s=>{
      if(s.endsWith('.css'))return {};
      if(s.includes('i18nContext'))return {useTranslation:()=>({t:translate,language:locale})};
-     if(s.endsWith('/components'))return {Button:load(path.join(root,'renderer/components/Button.tsx')).Button,Icon:load(path.join(root,'renderer/components/Icon.tsx')).default,ProgressBar:load(path.join(root,'renderer/components/ProgressBar.tsx')).ProgressBar,StatusBadge:load(path.join(root,'renderer/components/Badge.tsx')).StatusBadge,HealthBadge:load(path.join(root,'renderer/components/HealthBadge.tsx')).HealthBadge,EmptyState:()=>null,CategorySelect:()=>React.createElement('select'),DropdownMenu:()=>null,TorrentFileSelector:()=>null,useConfirm:()=>({confirm:async()=>true,alert:async v=>{throw Error(JSON.stringify(v))}})};
-     if(s.startsWith('.')){let q=path.resolve(path.dirname(p),s);for(const ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q)}
+     if(s.endsWith('/components'))return {Button:load(path.join(root,'renderer/components/Button.tsx')).Button,Icon:load(path.join(root,'renderer/components/Icon.tsx')).default,ProgressBar:load(path.join(root,'renderer/components/ProgressBar.tsx')).ProgressBar,StatusBadge:load(path.join(root,'renderer/components/Badge.tsx')).StatusBadge,HealthBadge:load(path.join(root,'renderer/components/HealthBadge.tsx')).HealthBadge,EmptyState:()=>null,CategorySelect:()=>React.createElement('select'),DropdownMenu:${lens} ? load(path.join(root,'renderer/components/DropdownMenu.tsx')).DropdownMenu : ()=>null,TorrentFileSelector:${releaseFlow} ? load(path.join(root,'renderer/components/TorrentFileSelector.tsx')).TorrentFileSelector : ()=>null,useConfirm:()=>({confirm:async()=>true,alert:async v=>{throw Error(JSON.stringify(v))}})};
+     if(s.startsWith('.')){let q=path.resolve(path.dirname(p),s);if(s.endsWith('.json'))return require(q);for(const ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q)}
      return require(path.join(root,'node_modules',s));
     },m,m.exports);return m.exports;
    }
    localStorage.clear();localStorage.setItem('searchHistory',JSON.stringify(['Film','Film (2024)','Фильм','Series S01E01']));window.mountSearch=()=>{window.searchRoot=ReactDOM.createRoot(document.getElementById('root'));require(path.join(root,'node_modules/react-dom')).flushSync(()=>searchRoot.render(React.createElement(load(path.join(root,'renderer/pages/SearchPage.tsx')).default)));};mountSearch();
+   load(path.join(root,'renderer/utils/error-messages.ts')).registerErrorTranslations('ru',dict);
    window.setQuery=value=>{const input=document.querySelector('.search-input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
    window.queryKey=key=>document.querySelector('.search-input').dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
    window.makeRow=(title,id,seeds)=>({title,infoHash:id,size:seeds*1024**3,seeds,leechers:1,provider:'Test',sourceRefs:[id]});
@@ -50,6 +57,47 @@ app.whenReady().then(async()=>{
   await wait();
   const run=async code=>{try{return await win.webContents.executeJavaScript(code)}catch(error){console.error('Failed UI step:',code);console.error(await win.webContents.executeJavaScript('document.body.innerText'));throw error}};
   assert.equal(await run(`document.querySelector('datalist')===null&&!document.querySelector('.search-input').hasAttribute('list')`),true);
+  if(lens){
+   await require(releaseFlow ? './fixtures/release-flow.cjs' : './fixtures/search-lens.cjs')({win,run,wait,root,hardware});
+   win.destroy();clearTimeout(deadline);app.exit(0);return;
+  }
+  if(width===700 || process.argv.includes('--history-only')){
+   const sheet=await win.webContents.insertCSS(fs.readFileSync(path.join(root,'renderer/styles/appearance.css'),'utf8'));
+   const origins=await run(`(() => {
+    const flush=require(path.join(root,'node_modules/react-dom')).flushSync;
+    const attrs=document.documentElement.dataset;
+    Object.assign(attrs,{material:'lens',glassQuality:'full',glassMotion:'on',glassScopes:'menus'});
+    const checkOrigin=selector=>{
+      const rect=document.querySelector(selector).getBoundingClientRect();
+      const menu=document.querySelector('.query-history-menu');
+      const inset=side=>parseFloat(menu.style.getPropertyValue('--ap-menu-reveal-'+side));
+      const box=menu.getBoundingClientRect();
+      const width=box.width-inset('left')-inset('right');
+      const center=box.left+inset('left')+parseFloat(menu.style.getPropertyValue('--ap-menu-reveal-offset-x'))+width/2;
+      return { width, trigger: rect.width, drift: Math.abs(center-(rect.left+rect.width/2)),
+        reveal: menu.hasAttribute('data-glass-reveal') };
+    };
+    flush(()=>document.querySelector('.query-history-toggle').click());
+    const toggle=checkOrigin('.query-history-toggle');
+    attrs.glassMotion='off';
+    flush(()=>queryKey('Escape'));
+    attrs.glassMotion='on';
+    flush(()=>setQuery('film'));
+    const field=checkOrigin('.search-query-input');
+    attrs.glassMotion='off';
+    flush(()=>setQuery(''));
+    flush(()=>queryKey('Escape'));
+    for (const key of ['material','glassQuality','glassMotion','glassScopes']) delete attrs[key];
+    return {toggle, field, reduced: matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)').matches};
+   })()`);
+   await win.webContents.removeInsertedCSS(sheet);
+   for (const [label, origin] of [['arrow', origins.toggle], ['field', origins.field]]) {
+    if (origins.reduced) assert.equal(origin.reveal, false, 'Query history respects the host accessibility settings');
+    else assert.ok(origin.reveal && origin.width > 0 && origin.width <= origin.trigger + 1 && origin.drift < 2,
+      `Query history opens from the ${label}: ${JSON.stringify(origin)}`);
+   }
+   if (!origins.reduced) assert.ok(origins.field.width > origins.toggle.width, 'Typing starts from a wider part of the field');
+  }
   await run(`setQuery('film')`);await wait();
   assert.equal(await run(`document.querySelectorAll('.query-history-option').length`),2);
   assert.equal(await run(`document.querySelector('.search-input').getAttribute('aria-expanded')`),'true');
@@ -89,6 +137,10 @@ app.whenReady().then(async()=>{
   fs.writeFileSync(path.join(out,'query-history-custom-'+width+'.png'),(await win.webContents.capturePage()).toPNG());
   await run(`load(path.join(root,'shared/theme.ts')).clearAppliedTheme(document.documentElement);document.documentElement.setAttribute('data-theme','dark');document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));`);await wait();
   assert.equal(await run(`document.querySelector('.query-history-menu')===null`),true);
+  if(process.argv.includes('--history-only')){
+   console.log('PASS',width,'search history, Lens anchors, navigation and theme switching');
+   continue;
+  }
   await run(`setQuery('Film')`);await wait();
   await run(`[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Найти').click()`);await wait();
   assert.equal(await run(`document.querySelector('.query-history-menu')===null`),true);
@@ -104,15 +156,15 @@ app.whenReady().then(async()=>{
   assert.equal(await run(`document.querySelectorAll('.comparison-card').length`),3);
   assert.equal(await run(`resolved.length`),0);
   assert.equal(await run(`document.querySelector('.release-comparison').contains(document.activeElement)`),true);
-  assert.equal(await run(`[...document.querySelectorAll('.comparison-subtitles dd')].every(e=>e.textContent==='Неизвестно')`),true);
+  assert.equal(await run(`[...document.querySelectorAll('[data-field="search.compare.subtitles"] dd')].every(e=>e.textContent==='Неизвестно')`),true);
   assert.equal(await run(`document.querySelector('.comparison-check').textContent`),'Получено: Неизвестно');
   await run(`progress({searchId:'sample',results:[{...makeRow('Film (2024) 1080p HEVC DUB WEB-DL','one',10),checkedAt:1700000000000,media:{audioLanguages:['ru','en'],subtitleLanguages:['en'],hasSubtitles:true}},{...makeRow('Film (2024) 720p H.264','two',5),checkedAt:1700000005000,media:{hasSubtitles:false,subtitleLanguages:['ru']}}]})`);await wait();
-  assert.equal(await run(`[...document.querySelectorAll('.comparison-audio dd')].some(e=>e.textContent.includes('русский, английскийAPI источника'))`),true);
-  assert.equal(await run(`[...document.querySelectorAll('.comparison-subtitles dd')].some(e=>e.textContent.includes('Противоречивые сведения'))`),true);
+  assert.equal(await run(`[...document.querySelectorAll('[data-field="search.preferences.language"] dd')].some(e=>e.textContent.includes('английский, русскийAPI источника'))`),true);
+  assert.equal(await run(`[...document.querySelectorAll('[data-field="search.compare.subtitles"] dd')].some(e=>e.textContent.includes('Противоречивые сведения'))`),true);
   assert.equal(await run(`[...document.querySelectorAll('.comparison-check')].some(e=>!e.textContent.includes('Неизвестно'))`),true);
   assert.equal(await run(`CSS.supports('grid-template-rows','subgrid')`),true);
   if(width===1500){
-    const positions=await run(`[...document.querySelectorAll('.comparison-subtitles')].map(e=>e.getBoundingClientRect().top)`);
+    const positions=await run(`[...document.querySelectorAll('[data-field="search.compare.subtitles"]')].map(e=>e.getBoundingClientRect().top)`);
     assert.ok(positions.every(top=>top===positions[0]),JSON.stringify(positions));
   }
   fs.writeFileSync(path.join(out,'release-comparison-'+width+'.png'),(await win.webContents.capturePage()).toPNG());
@@ -131,12 +183,20 @@ app.whenReady().then(async()=>{
   const dimensions=await run(`({overflow:document.querySelector('.results-table').scrollWidth>document.querySelector('.results-table').clientWidth,heights:[...document.querySelectorAll('.results-row,.release-group-row')].map(e=>e.getBoundingClientRect().height)})`);
   assert.equal(dimensions.overflow,false);assert.ok(dimensions.heights.every(h=>h===52));
   fs.writeFileSync(path.join(out,'groups-'+width+'.png'),(await win.webContents.capturePage()).toPNG());
-  await run(`const select=document.querySelector('.release-filter-fields select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'720p');select.dispatchEvent(new Event('change',{bubbles:true}));`);await wait();
+  const chooseOption=async (selector,label)=>{
+   await run(`(() => {
+    const box=document.querySelector('${selector}');
+    box.closest('details').open=true;
+    require(path.join(root,'node_modules/react-dom')).flushSync(()=>box.querySelector('.custom-select-trigger').click());
+    [...box.querySelectorAll('[role=option]')].find(row=>row.textContent.trim()==='${label}').click();
+   })()`);await wait();
+  };
+  await chooseOption('.release-filter-fields .custom-select-container','720p');
   assert.equal(await run(`document.querySelectorAll('.release-group-row').length`),0);
   assert.equal(await run(`document.querySelectorAll('.results-row').length`),1);
   await run(`document.querySelector('.release-filter-footer button').click()`);await wait();
   assert.equal(await run(`document.querySelectorAll('.release-variant').length`),3);
-  await run(`document.querySelector('[aria-pressed]').click()`);await wait();
+  await run(`document.querySelector('.results-filters .filter-toggle[aria-pressed]').click()`);await wait();
   assert.equal(await run(`localStorage.getItem('havvn.search.groupResults.v1')`),'false');
   assert.equal(await run(`document.querySelectorAll('.results-row').length`),4);
   await run(`progress({searchId:'sample',results:[makeRow('Known release (1999) 1080p','a'.repeat(40),2)]})`);await wait();
@@ -145,7 +205,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run(`document.querySelectorAll('.added-badge').length`),0);
   await run(`progress({searchId:'sample',results:[{...makeRow('Unknown quality','unknown',99),size:0}]})`);await wait();
   assert.equal(await run(`document.querySelector('.results-row .result-title').textContent`),'Unknown quality');
-  await run(`const preset=document.querySelector('.preference-preset');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(preset,'hd');preset.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.search-preferences').open=true;`);await wait();
+  await chooseOption('.preference-preset','1080p · ≤ 15 GiB');
   assert.equal(await run(`document.querySelector('.results-row .result-title').textContent`),'Film (2024) 1080p HEVC DUB WEB-DL');
   assert.equal(await run(`document.querySelectorAll('.results-row').length`),6);
   assert.ok((await run(`document.querySelector('.preference-match').title`)).includes('1080p'));
@@ -159,7 +219,7 @@ app.whenReady().then(async()=>{
   await run(`const input=document.querySelector('.search-input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Film');input.dispatchEvent(new Event('input',{bubbles:true}));`);await wait();
   await run(`[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Найти').click()`);await wait();
   await run(`progress({searchId:'sample',results:[makeRow('Film (2024) 1080p','restore',10)]})`);await wait();
-  assert.equal(await run(`document.querySelector('.preference-preset').value`),'hd');
+  assert.equal(await run(`document.querySelector('.preference-preset .custom-select-value').textContent.trim()`),'1080p · ≤ 15 GiB');
   assert.equal(await run(`document.querySelector('.search-preference-footer input').checked`),true);
   // Persisted removal and hashless source association survive a renderer reload.
   await run(`downloads=[];downloadHistory=[{downloadId:'deleted',infoHash:'b'.repeat(40),name:'Removed release',totalSize:100,sourceKeys:['c'.repeat(64)],updatedAt:123,removedAt:123}];window.dispatchEvent(new Event('focus'));`);await wait();
@@ -209,7 +269,9 @@ app.whenReady().then(async()=>{
       require(path.join(root,'node_modules/react-dom')).flushSync(()=>searchRoot.render(React.createElement('div',{className:'downloads-scroll',style:{height:240}},
         ['completed','downloading','error'].map((status,index)=>React.createElement(Item,{key:status,viewMode:'compact',download:{id:status,name:index===0?'Big Buck Bunny (2008) 4K HDR':'Example torrent with a long title',category:'movies',sourceType:'torrent',savePath:'D:/torrents',status,progress:index===0?1:.36,totalSize:1024**3,downloadedBytes:1024**3,uploadedBytes:1024,lastError:'Tracker unavailable'},onSelect:()=>{},onPause:()=>{},onResume:()=>window.rowAction='resume',onRemove:()=>{},onStopSeeding:()=>{},onRetry:()=>{},onOpenFolder:()=>{},onShowFiles:()=>{},onStream:()=>{},onShare:()=>window.rowAction='share'})))));};mountDownloads();`);await wait();
   for(const listWidth of [...new Set([width,Math.min(width,580)])]){
-    await run(`document.querySelector('.downloads-scroll').style.width='${listWidth}px';document.querySelector('.trow-actions button').focus()`);await new Promise(resolve=>setTimeout(resolve,250));
+    await run(`document.querySelector('.downloads-scroll').style.width='${listWidth}px';
+      [...document.querySelectorAll('.download-item:first-child .trow-actions button:enabled')]
+        .find(button=>button.getClientRects().length)?.focus()`);await new Promise(resolve=>setTimeout(resolve,250));
     const layout=await run(`(()=>{const row=document.querySelector('.download-item'),actions=row.querySelector('.trow-actions').getBoundingClientRect(),bar=row.querySelector('.trow-prog').getBoundingClientRect(),name=row.querySelector('.trow-name').getBoundingClientRect();return {overflow:row.scrollWidth>row.clientWidth,actionsRight:actions.right,rowRight:row.getBoundingClientRect().right,barRight:bar.right,barWidth:bar.width,actionsLeft:actions.left,nameRight:name.right,nameWidth:name.width,opacity:getComputedStyle(row.querySelector('.trow-actions')).opacity}})()`);
     assert.equal(layout.overflow,false);assert.ok(layout.actionsRight<=layout.rowRight);
     assert.ok(layout.nameWidth>40&&layout.nameRight<=layout.actionsLeft);
@@ -218,7 +280,14 @@ app.whenReady().then(async()=>{
     const progressColumns=await run(`[...document.querySelectorAll('.trow-prog')].map(element=>element.getBoundingClientRect()).filter(rect=>rect.width).map(rect=>rect.left)`);
     assert.ok(progressColumns.every(left=>left===progressColumns[0]),JSON.stringify(progressColumns));
     await run(`document.activeElement.blur()`);
-    win.webContents.sendInputEvent({type:'mouseMove',x:80,y:30});await new Promise(resolve=>setTimeout(resolve,250));
+    const target=await run(`(() => {
+      const row=document.querySelector('.download-item').getBoundingClientRect();
+      return {x:Math.floor(row.left+row.width/3),y:Math.floor(row.top+row.height/2)};
+    })()`);
+    win.webContents.sendInputEvent({type:'mouseMove',x:5,y:400});
+    await wait();
+    win.webContents.sendInputEvent({type:'mouseMove',...target});
+    await new Promise(resolve=>setTimeout(resolve,250));
     assert.equal(await run(`getComputedStyle(document.querySelector('.trow-actions')).opacity`),'1');
     fs.writeFileSync(path.join(out,'download-actions-'+width+'-list-'+listWidth+'.png'),(await win.webContents.capturePage()).toPNG());
   }
@@ -262,7 +331,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run(`document.querySelector('.connection-feedback.success').textContent`),await run(`dict['search.connection.accessOk']`));
   assert.equal(await run(`document.querySelector('.provider-connection').textContent.includes('https://mirror.example/copy')`),true);
   assert.equal(await run(`document.querySelector('.provider-connection').scrollWidth>document.querySelector('.provider-connection').clientWidth`),false);
-  assert.equal(await run(`getComputedStyle(document.querySelector('textarea[name="mirrors"]')).borderRadius`),await run(`getComputedStyle(document.querySelector('.form-select')).borderRadius`));
+  assert.equal(await run(`getComputedStyle(document.querySelector('textarea[name="mirrors"]')).borderRadius`),await run(`getComputedStyle(document.querySelector('.provider-connection .custom-select-trigger')).borderRadius`));
   fs.writeFileSync(path.join(out,'http-provider-mirrors-'+width+'.png'),(await win.webContents.capturePage()).toPNG());
   await run(`document.querySelector('textarea[name="mirrors"]').focus();document.querySelector('textarea[name="mirrors"]').select()`);
   await win.webContents.insertText('http://mirror.example');await wait();

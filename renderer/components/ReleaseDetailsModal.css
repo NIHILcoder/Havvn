@@ -1,15 +1,47 @@
 .release-details-backdrop { justify-content: flex-end; padding: 16px; }
+body:has(.release-file-picker-backdrop) .release-details-backdrop,
+body:has(.release-details-backdrop, .release-file-picker-backdrop) .um-backdrop:has(> .release-comparison) {
+  display: none;
+}
 .release-details-modal.um-card { width: min(920px, 100%); max-width: 920px; height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); }
 .release-details-modal .um-body { gap: 16px; }
+.release-details-summary {
+  display: grid;
+  gap: 12px;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+}
 .release-details-title { font: 600 21px/1.4 var(--font-family); margin: 0; overflow-wrap: anywhere; }
-.release-details-facts { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--color-text-secondary); }
-.release-details-facts > span { min-width: 0; overflow-wrap: anywhere; }
+.release-details-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr);
+  gap: 8px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.release-details-facts > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+}
+.release-details-facts dt { color: var(--color-text-secondary); font-size: .72rem; }
+.release-details-facts dd { margin: 3px 0 0; font-size: .94rem; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.release-details-facts .release-seeds { color: var(--color-success); }
+.release-details-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: .75rem; }
+.release-details-tags > span { margin-inline-end: 4px; }
+.release-details-tags strong { padding: 3px 8px; border-radius: 6px; background: var(--color-accent-bg); color: var(--color-text-primary); font-weight: var(--font-weight-medium); }
 .release-details-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.release-details-source .custom-select-container { flex: 1 1 200px; min-width: 0; }
+.release-source-field { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; min-width: 0; gap: 6px 12px; color: var(--color-text-secondary); font-size: .75rem; }
+.release-source-field .custom-select-container { flex: 1 1 160px; min-width: 0; }
 .release-details-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px 16px; text-align: center; color: var(--color-text-secondary); }
 .release-details-state p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
 .release-details-state[role=alert] { color: var(--color-warning); }
 .release-details-retry, .release-details-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.release-details-refresh { margin-inline-start: auto; }
 .release-details-overview { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 22px; align-items: start; }
 .release-details-overview.no-poster { grid-template-columns: minmax(0, 1fr); }
 .release-details-poster { min-width: 0; }
@@ -20,7 +52,7 @@
 .release-details-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
 .release-details-gallery figure { min-width: 0; margin: 0; }
 .release-details-gallery figcaption { margin-top: 8px; font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
-.release-bitmap { min-width: 0; background: var(--color-bg-primary); border: 1px solid var(--color-border-default); }
+.release-bitmap { min-width: 0; background: var(--color-bg-primary); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); overflow: clip; }
 .release-image-open { display: flex; justify-content: center; align-items: center; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
 .release-bitmap img { display: block; width: 100%; max-height: 360px; object-fit: contain; }
 .release-details-gallery .release-bitmap img { aspect-ratio: 16 / 9; }
@@ -37,4 +69,7 @@
   .release-details-overview { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .release-details-poster { max-width: 220px; width: 100%; margin-inline: auto; }
   .release-details-title { font-size: 18px; }
+}
+@media (max-width: 490px) {
+  .release-details-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

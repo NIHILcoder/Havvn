@@ -19,6 +19,8 @@
   container-name: swarm;
 }
 
+html[data-material="lens"] .swarm-page { animation: none; }
+
 .swarm-topbar {
   display: flex;
   align-items: center;

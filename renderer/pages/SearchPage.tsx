@@ -7,9 +7,11 @@ import { downloadsModel, useDownloads } from '../state/downloads';
  */
 
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { usePortalTarget } from '../utils/hostWindow';
 import { searchSession, type SearchSession } from '../state/search-session';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { SearchProvider, PythonStatus, ProviderStat, PluginManifest, SearchProgress } from '../../shared/types';
+import { SearchProvider, PythonStatus, ProviderStat, PluginManifest, SearchProgress, type AddDownloadRequest } from '../../shared/types';
 import { RUTRACKER_URL } from '../../shared/rutracker';
 import { downloadSearchState } from '../../shared/search-download-state';
 import { indexSearchDownloadHistory, matchSearchDownload, type SearchDownloadHistoryEntry, type SearchDownloadMatch } from '../../shared/search-download-history';
@@ -18,18 +20,20 @@ import { CODECS, RESOLUTIONS, VOICES, DEFAULT_RELEASE_FILTERS, matchesReleaseFil
 import { releaseComparison } from '../../shared/release-comparison';
 import { ReleaseComparison } from '../components/ReleaseComparison';
 import { ReleaseDetailsModal } from '../components/ReleaseDetailsModal';
+import { SearchDownloadNotice } from '../components/SearchDownloadNotice';
+import { firstSteps } from '../utils/first-steps';
 import { MergedResult, mergeResults } from '../../shared/search-dedupe';
 import { groupReleases, type ReleaseGroup } from '../../shared/release-groups';
 import { DEFAULT_SEARCH_PREFERENCES, evaluateSearchPreferences, sanitizeSearchPreferences } from '../../shared/search-preferences';
 import { SearchPreferencesPanel } from '../components/SearchPreferencesPanel';
 import { SearchQueryInput } from '../components/SearchQueryInput';
+import { GlassRefraction } from '../components/GlassRefraction';
 import { NumberInput } from '../components/NumberInput';
 import { Select } from '../components/Select';
 import { DownloadDefaultsPreview, InheritedBooleanSelect } from '../components/DownloadDefaultsPreview';
 import {
   Button,
   Icon,
-  EmptyState,
   CategorySelect,
   DropdownMenu,
   TorrentFileSelector,
@@ -98,9 +102,11 @@ const RELEASE_FILTERS_KEY = 'havvn.search.releaseFilters.v1';
 const GROUP_RESULTS_KEY = 'havvn.search.groupResults.v1';
 const PREFERENCES_KEY = 'havvn.search.preferences.v1';
 type DisplayRow = { key: string; group: ReleaseGroup } | { key: string; release: MergedResult; nested: boolean };
+type ResolvedReleaseSource = Awaited<ReturnType<Window['api']['search']['resolveSource']>>;
 
-const SearchPage: React.FC = () => {
+const SearchPage: React.FC<{ onShowDownload?: (id: string) => void }> = ({ onShowDownload }) => {
   const { t } = useTranslation();
+  const releasePortal = usePortalTarget();
   const { confirm, alert } = useConfirm();
   /** Release age as a short label — needs `t`, so it lives with it. */
   const formatAge = useCallback((iso: string | undefined): string => {
@@ -117,17 +123,24 @@ const SearchPage: React.FC = () => {
   const [query, setQuery] = useState(restored?.query ?? '');
   const [rows, setRows] = useState<MergedResult[]>(restored?.rows ?? []);
   const [loading, setLoading] = useState(false);
+  const [searchCancelled, setSearchCancelled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(restored?.hasSearched ?? false);
   const [downloading, setDownloading] = useState<Set<string>>(new Set());
+  const pendingAdds = useRef(new Set<string>());
   const downloads = useDownloads(s => s.downloads);
   const setDownloads = downloadsModel.updateDownloads;
   const [downloadHistory, setDownloadHistory] = useState<SearchDownloadHistoryEntry[]>([]);
   const [clearingDownloadHistory, setClearingDownloadHistory] = useState(false);
   const historyRevision = useRef(0);
   const [addedIds, setAddedIds] = useState<Map<string, string>>(new Map());
+  const [lastAddedId, setLastAddedId] = useState<string | null>(null);
   const downloadIndex = useMemo(() => indexSearchDownloadHistory(downloads, downloadHistory), [downloads, downloadHistory]);
   const downloadsById = useDownloads(s => s.byId);
+  const showDownloadFor = (result: MergedResult) => {
+    const id = addedIds.get(rowKey(result));
+    return onShowDownload && id && downloadsById.has(id) ? () => onShowDownload(id) : undefined;
+  };
   const resultDownloadState = (result: MergedResult): SearchDownloadMatch | null => {
     const known = matchSearchDownload(result, downloadIndex);
     if (known?.state === 'inDownloads' || known?.state === 'downloaded') return known;
@@ -227,11 +240,12 @@ const SearchPage: React.FC = () => {
   const activeReleaseFilters = !!(releaseFilters.resolution || releaseFilters.codec || releaseFilters.voice || Number(releaseFilters.maxGiB) > 0);
 
   // Files-before-adding preview, opened from a row's menu.
-  const [previewTarget, setPreviewTarget] = useState<MergedResult | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{ row: MergedResult; source: ResolvedReleaseSource } | null>(null);
   const [showDownloadOptions, setShowDownloadOptions] = useState(false);
 
   const [history, setHistory] = useState<string[]>(loadHistory);
 
+  const searchContentRef = useRef<HTMLDivElement>(null);
   const scrollParentRef = useRef<HTMLDivElement>(null);
   const scrollPosition = useRef(restored?.scrollTop ?? 0);
   const latestSession = useRef<SearchSession>(null!);
@@ -243,6 +257,8 @@ const SearchPage: React.FC = () => {
   // Providers tab state
   const [showProviders, setShowProviders] = useState(false);
   const [providers, setProviders] = useState<SearchProvider[]>([]);
+  const [providerListStatus, setProviderListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [updatingProvider, setUpdatingProvider] = useState<string | null>(null);
   const [newProvider, setNewProvider] = useState({
     name: '', url: '', apiKey: '', username: '', password: '',
     type: 'jackett' as 'jackett' | 'torznab' | 'custom' | 'script', enabled: true
@@ -273,10 +289,13 @@ const SearchPage: React.FC = () => {
   }, []);
 
   const loadProviders = useCallback(async () => {
+    setProviderListStatus(current => current === 'error' ? 'loading' : current);
     try {
       const list = await window.api.search.getProviders();
       setProviders(list);
+      setProviderListStatus('ready');
     } catch (err) {
+      setProviderListStatus('error');
       console.error('Failed to load providers:', err);
     }
   }, []);
@@ -288,6 +307,8 @@ const SearchPage: React.FC = () => {
   }, [loadProviders]);
 
   const hasEnabledProvider = providers.some(p => p.enabled);
+  const failedProviders = providerStats.filter(p => p.state === 'failed').length;
+  const finishedWithoutResults = hasSearched && !loading && !rows.length && !error && !searchCancelled;
   const startingSearch = useRef(false);
   const earlyProgress = useRef<SearchProgress[]>([]);
   const requestVersion = useRef(0);
@@ -333,6 +354,7 @@ const SearchPage: React.FC = () => {
     }
 
     setLoading(true);
+    setSearchCancelled(false);
     setSessionNotice(false); scrollPosition.current = 0; scrollParentRef.current?.scrollTo({ top: 0 });
     setError(null);
     setHasSearched(true);
@@ -340,7 +362,6 @@ const SearchPage: React.FC = () => {
     setRows([]);
     setExpandedGroups(new Set());
     setComparisonKey(null);
-    setAddedIds(new Map());
     setProviderFilter(null);
     setProviderStats([]);
     setHistory(h => rememberQuery(h, term));
@@ -370,6 +391,7 @@ const SearchPage: React.FC = () => {
   const retryProvider = async (stat: ProviderStat) => {
     if (loading || !stat.providerId) return;
     setLoading(true);
+    setSearchCancelled(false);
     setError(null);
     const version = ++requestVersion.current;
     startingSearch.current = true; earlyProgress.current = []; appendingPage.current = false;
@@ -386,6 +408,7 @@ const SearchPage: React.FC = () => {
     const version = ++requestVersion.current;
     startingSearch.current = true; earlyProgress.current = []; appendingPage.current = true;
     setLoading(true); setError(null);
+    setSearchCancelled(false);
     try {
       const result = await window.api.search.more(stat.nextPage);
       if (!attachSearch(version, result.searchId)) return;
@@ -424,7 +447,9 @@ const SearchPage: React.FC = () => {
     if (id) window.api.search.cancel(id).catch(() => { /* best effort */ });
     searchIdRef.current = null;
     setLoading(false);
-    setProviderStats(prev => prev.map(s => (s.state === 'pending' ? { ...s, state: 'failed', error: t('search.cancelled') } : s)));
+    setSearchCancelled(true);
+    if (!rows.length) setHasSearched(false);
+    setProviderStats(prev => prev.filter(s => s.state !== 'pending'));
   };
 
   // Abandon an in-flight search when the page goes away, so its providers (and
@@ -438,44 +463,60 @@ const SearchPage: React.FC = () => {
     };
   }, []);
 
-  const handleDownload = async (result: MergedResult, selectedFiles?: number[], savePath?: string) => {
+  const handleDownload = async (result: MergedResult, selection?: {
+    source: ResolvedReleaseSource;
+    files: number[];
+    options: Pick<AddDownloadRequest, 'categoryId' | 'paused' | 'savePath'>;
+  }) => {
     const key = rowKey(result);
-    if (downloading.has(key)) return;
+    if (pendingAdds.current.has(key)) return;
+    pendingAdds.current.add(key);
     setDownloading(prev => new Set(prev).add(key));
 
     try {
-      const resolved = result.sourceRefs?.length ? await window.api.search.resolveSource(result.sourceRefs) : null;
-      const uri = resolved?.sourceUri || result.magnetUri || result.torrentUrl;
-      if (!uri) throw new Error(t('search.noLink'));
+      const source = selection?.source ?? await resolveReleaseSource(result);
 
       const added = await window.api.addDownload({
-        sourceType: resolved?.sourceType ?? (result.magnetUri ? 'magnet' : 'torrent_file'),
-        sourceUri: uri,
+        ...source,
         name: result.title,
-        categoryId: addCategoryId || undefined,
-        paused: addPaused,
-        selectedFiles,
-        savePath,
+        ...(selection?.options ?? { categoryId: addCategoryId || undefined, paused: addPaused }),
+        selectedFiles: selection?.files,
         searchSourceRefs: result.sourceRefs,
       });
 
       setDownloads(prev => [...prev.filter(d => d.id !== added.id), added]);
       setAddedIds(prev => new Map(prev).set(key, added.id));
-      historyRevision.current += 1;
-      const revision = historyRevision.current;
-      try {
-        const history = await window.api.search.getDownloadHistory();
+      setLastAddedId(added.id);
+      firstSteps.downloadAdded(added.id);
+      const revision = ++historyRevision.current;
+      void window.api.search.getDownloadHistory().then(history => {
         if (revision === historyRevision.current) setDownloadHistory(history);
-      } catch { /* The download succeeded even if refreshing its history failed. */ }
+      }).catch(() => { /* The download succeeded even if refreshing its history failed. */ });
     } catch (err) {
+      if (selection) throw err;
       await alert({ title: t('search.failedTitle'), message: <ErrorMessage error={err} details /> });
     } finally {
+      pendingAdds.current.delete(key);
       setDownloading(prev => {
         const next = new Set(prev);
         next.delete(key);
         return next;
       });
     }
+  };
+
+  const resolveReleaseSource = async (row: MergedResult): Promise<ResolvedReleaseSource> => {
+    if (row.sourceRefs?.length) {
+      const resolved = await window.api.search.resolveSource(row.sourceRefs);
+      if (resolved?.sourceUri) return resolved;
+    }
+    if (row.magnetUri) return { sourceType: 'magnet', sourceUri: row.magnetUri };
+    if (row.torrentUrl) return { sourceType: 'torrent_file', sourceUri: row.torrentUrl };
+    throw new Error(t('search.noLink'));
+  };
+  const openReleaseFiles = async (row: MergedResult) => {
+    const source = await resolveReleaseSource(row);
+    setPreviewTarget({ row, source });
   };
 
   const handleCopyMagnet = async (result: MergedResult) => {
@@ -490,10 +531,11 @@ const SearchPage: React.FC = () => {
   };
 
   /** Confirm out of the file picker: add with just the files that stayed ticked. */
-  const handlePreviewConfirm = async (selectedIndices: number[], savePath?: string) => {
-    const target = previewTarget;
+  const handlePreviewConfirm = async (selectedIndices: number[], savePath?: string, options?: Pick<AddDownloadRequest, 'categoryId' | 'paused'>) => {
+    if (!previewTarget) return;
+    const { row, source } = previewTarget;
+    await handleDownload(row, { source, files: selectedIndices, options: { categoryId: options?.categoryId, paused: options?.paused, savePath } });
     setPreviewTarget(null);
-    if (target) await handleDownload(target, selectedIndices, savePath);
   };
 
   const rowMenuItems = (r: MergedResult) => {
@@ -508,11 +550,7 @@ const SearchPage: React.FC = () => {
         label: t('search.row.selectFiles'),
         icon: <Icon name="list" size={14} />,
         onSelect: () => {
-          if (!r.sourceRefs?.length) { setPreviewTarget(r); return; }
-          void window.api.search.resolveSource(r.sourceRefs).then(source => {
-            setPreviewTarget({ ...r, magnetUri: source.sourceType === 'magnet' ? source.sourceUri : undefined,
-              torrentUrl: source.sourceType === 'torrent_file' ? source.sourceUri : undefined });
-          }).catch(err => alert({ title: t('search.failedTitle'), message: <ErrorMessage error={err} details /> }));
+          void openReleaseFiles(r).catch(err => alert({ title: t('search.failedTitle'), message: <ErrorMessage error={err} details /> }));
         },
       },
       {
@@ -637,11 +675,15 @@ const SearchPage: React.FC = () => {
   };
 
   const handleToggleProvider = async (id: string, enabled: boolean) => {
+    if (updatingProvider) return;
+    setUpdatingProvider(id);
     try {
       await window.api.search.updateProvider(id, { enabled });
       await loadProviders();
     } catch (err: any) {
       await alert({ title: t('search.failedTitle'), message: <ErrorMessage error={err} details /> });
+    } finally {
+      setUpdatingProvider(null);
     }
   };
 
@@ -682,6 +724,16 @@ const SearchPage: React.FC = () => {
     }
   };
 
+  const filePicker = previewTarget && <TorrentFileSelector
+    magnetUri={previewTarget.source.sourceType === 'magnet' ? previewTarget.source.sourceUri : undefined}
+    torrentPath={previewTarget.source.sourceType === 'torrent_file' ? previewTarget.source.sourceUri : undefined}
+    backdropClassName="release-file-picker-backdrop"
+    allowCategory
+    onConfirm={handlePreviewConfirm}
+    downloadOptions={{ categoryId: addCategoryId, paused: addPaused }}
+    onCancel={() => setPreviewTarget(null)}
+  />;
+
   return (
     <div className="search-page">
       {recoverSource && <Modal title={t('search.recovery.title')} icon="settings" size="md" onClose={() => setRecoverSource(null)}>
@@ -701,6 +753,7 @@ const SearchPage: React.FC = () => {
       </Modal>}
       {sessionNotice && <div className="search-session-notice" role="status"><span>{t(restored?.interrupted ? 'search.session.interrupted' : 'search.session.restored')}{restored?.truncated && <> · {t('search.session.limited')}</>}</span><Button size="sm" variant="secondary" disabled={loading || !query.trim()} onClick={() => { void runSearch(true); }}>{t('search.session.refresh')}</Button><Button size="sm" variant="ghost" onClick={() => setSessionNotice(false)} aria-label={t('common.close')}><Icon name="x" size={14} /></Button></div>}
       <div className="page-header">
+        <GlassRefraction strength={1.2} scrollBackdrop={searchContentRef} />
         <h1 className="page-title">
           <Icon name="search" size={22} />
           {t('search.title')}
@@ -711,7 +764,9 @@ const SearchPage: React.FC = () => {
             onClick={clearDownloadHistory} icon={<Icon name="trash" size={14} />}
           >{t('search.downloadHistory.clear')}</Button>}
           <button
+            type="button"
             className={`tab-btn ${showProviders ? 'active' : ''}`}
+            aria-pressed={showProviders}
             onClick={() => { setShowProviders(!showProviders); if (!showProviders) loadProviders(); }}
           >
             <Icon name="settings" size={16} />
@@ -721,7 +776,7 @@ const SearchPage: React.FC = () => {
       </div>
 
       {!showProviders ? (
-        <div className="page-content">
+        <div className="page-content" ref={searchContentRef}>
           {/* Search form */}
           <form className="search-form" onSubmit={handleSearch}>
             <div className="search-input-row">
@@ -751,14 +806,15 @@ const SearchPage: React.FC = () => {
           {/* Who answered, who is still out, and who failed — a dead indexer
               used to be indistinguishable from "nothing found". */}
           {providerStats.length > 0 && (
-            <>
-            <p className="search-source-summary" role="status">{t('search.recovery.summary').replace('{ok}', String(providerStats.filter(s => s.state === 'ok').length)).replace('{failed}', String(providerStats.filter(s => s.state === 'failed').length)).replace('{pending}', String(providerStats.filter(s => s.state === 'pending').length))}{!loading && rows.length === 0 && ' · ' + t(providerStats.some(s => s.state === 'failed') ? 'search.recovery.incompleteEmpty' : 'search.recovery.trueEmpty')}</p>
+            <div className="search-sources">
+            <p className="search-source-summary" role="status">{t('search.recovery.summary').replace('{ok}', String(providerStats.filter(s => s.state === 'ok').length)).replace('{failed}', String(failedProviders)).replace('{pending}', String(providerStats.filter(s => s.state === 'pending').length))}</p>
             <div className="provider-strip">
               {providerStats.map(s => (<div className="provider-status-group" key={s.providerId || s.name}>
                 <button
                   key={s.name}
                   type="button"
                   className={`provider-stat ${s.state} ${providerFilter === s.name ? 'filtered' : ''}`}
+                  aria-pressed={s.state === 'ok' ? providerFilter === s.name : undefined}
                   title={s.error ? readableError(s.error) : (s.state === 'ok' ? `${s.count} · ${s.ms}ms` : undefined)}
                   disabled={s.state === 'failed' ? loading || !s.providerId : s.state !== 'ok' || s.count === 0}
                   onClick={() => s.state === 'failed' ? void retryProvider(s) : setProviderFilter(f => (f === s.name ? null : s.name))}
@@ -774,19 +830,42 @@ const SearchPage: React.FC = () => {
                 {s.state === 'failed' && s.providerId && <Button variant="secondary" size="sm" onClick={() => { setTestResult(null); setRecoverSource(s.providerId!); }}>{t('search.recovery.open')}</Button>}
               </div>))}
             </div>
-            </>
+            </div>
           )}
 
           {/* Error */}
           {error && (
-            <div className="search-error">
+            <div className="search-error" role="alert">
               <Icon name="alert-circle" size={16} />
               <ErrorMessage error={error} />
             </div>
           )}
 
+          {loading && rows.length === 0 && <div className="search-state" role="status">
+            <span className="search-state-icon"><span className="spinner" aria-hidden="true" /></span>
+            <div>
+              <h3>{t('search.state.loading.title')}</h3>
+              <p>{t('search.state.loading.detail')}</p>
+            </div>
+          </div>}
+
+          {searchCancelled && <div className="search-state search-state-compact" role="status">
+            <span className="search-state-icon"><Icon name="x" size={18} /></span>
+            <div><h3>{t('search.cancelled')}</h3><p>{t('search.state.cancelled.detail')}</p></div>
+          </div>}
+
+          {!loading && failedProviders > 0 && !searchCancelled && !error &&
+            <div className="search-state search-state-warning" role="status">
+              <span className="search-state-icon"><Icon name="alert-triangle" size={20} /></span>
+              <div>
+                <h3>{t(rows.length ? 'search.state.partial.title' : 'search.recovery.incompleteEmpty')}</h3>
+                <p>{t(rows.length ? 'search.state.partial.detail' : 'search.state.incomplete.detail')}</p>
+              </div>
+            </div>
+          }
+
           {/* Empty-state hint: differs depending on whether a provider is ready */}
-          {!loading && !hasSearched && (
+          {!loading && !hasSearched && !searchCancelled && (
             <div className="search-hint">
               <Icon name={hasEnabledProvider ? 'search' : 'info'} size={40} />
               <h3>{hasEnabledProvider ? t('search.hint.ready.title') : t('search.hint.title')}</h3>
@@ -802,13 +881,20 @@ const SearchPage: React.FC = () => {
           )}
 
           {/* Results */}
-          {hasSearched && !loading && rows.length === 0 && !error && (
-            <EmptyState icon="search" title={t('search.noResults.title')} description={t('search.noResults.desc')} />
-          )}
+          {finishedWithoutResults && failedProviders === 0 && <div className="search-state" role="status">
+            <span className="search-state-icon"><Icon name="search" size={20} /></span>
+            <div>
+              <h3>{t(providerStats.length || hasEnabledProvider ? 'search.noResults.title' : 'search.hint.title')}</h3>
+              <p>{t(providerStats.length || hasEnabledProvider ? 'search.noResults.desc' : 'search.hint.desc')}</p>
+            </div>
+            {!providerStats.length && !hasEnabledProvider && <Button variant="secondary" size="sm"
+              onClick={() => { setShowProviders(true); void loadProviders(); }}>{t('search.hint.open')}</Button>}
+          </div>}
 
           {rows.length > 0 && (
             <div className="search-results">
               <section className="search-results-tools" aria-label={t('search.controls')}>
+              <GlassRefraction variant="panel" strength={.65} />
               <div className="search-results-header">
                 <div className="search-results-heading">
                 <span className="search-result-count">
@@ -855,12 +941,13 @@ const SearchPage: React.FC = () => {
                   <input
                     type="text"
                     className="refine-input"
+                    aria-label={t('search.refine')}
                     placeholder={t('search.refine')}
                     value={refine}
                     onChange={e => setRefine(e.target.value)}
                   />
                   {refine && (
-                    <button type="button" className="refine-clear" onClick={() => setRefine('')}>
+                    <button type="button" className="refine-clear" aria-label={t('downloads.clearSearch')} onClick={() => setRefine('')}>
                       <Icon name="x" size={12} />
                     </button>
                   )}
@@ -925,13 +1012,21 @@ const SearchPage: React.FC = () => {
                 <p>{t('search.media.hint')}</p>
               </details>
               </div>
-              </section>
-
               {groupResults && <p className="release-groups-hint">
                 {t('search.group.count')}: {releaseGroups.length} · {t('search.group.hint')}
               </p>}
+              </section>
 
-              <div className="results-table">
+              {visibleRows.length === 0 && !loading ? (
+                <div className="search-state search-state-compact" role="status">
+                  <span className="search-state-icon"><Icon name="filter" size={18} /></span>
+                  <div><h3>{t('search.state.filtered.title')}</h3></div>
+                  <Button variant="secondary" size="sm" onClick={() => {
+                    setRefine(''); setMinSeeds(0); setHideDead(false); setProviderFilter(null);
+                    setReleaseFilters({ ...DEFAULT_RELEASE_FILTERS });
+                  }}>{t('views.clearFilters')}</Button>
+                </div>
+              ) : <div className="results-table">
                 <div className="results-thead">
                   <button type="button" className="results-th name-col sortable" onClick={() => toggleSort('name')}>
                     {t('table.name')}
@@ -980,6 +1075,7 @@ const SearchPage: React.FC = () => {
                       const key = rowKey(r);
                       const downloadState = resultDownloadState(r);
                       const exactActive = downloadState?.state === 'inDownloads' || downloadState?.state === 'downloaded';
+                      const showDownload = exactActive ? showDownloadFor(r) : undefined;
                       const preferenceMatch = preferenceMatches.get(r)!;
                       const preferenceReason = preferenceMatch.matched.map(criterion => ({
                         resolution: `${t('search.media.resolution')}: ${preferenceSettings.preferences.resolution}`,
@@ -1042,7 +1138,12 @@ const SearchPage: React.FC = () => {
                             )}
                           </div>
                           <div className="results-td action-col">
-                            {exactActive ? (
+                            {showDownload ? (
+                              <button type="button" className="added-badge search-show-added" onClick={showDownload}
+                                title={t('search.added.show')} aria-label={`${t('search.added.show')} · ${r.title}`}>
+                                <Icon name="download" size={14} />{t(downloadState?.state === 'downloaded' ? 'search.state.downloaded' : 'search.state.inDownloads')}
+                              </button>
+                            ) : exactActive ? (
                               <span className="added-badge" title={t(downloadState?.state === 'downloaded' ? 'search.state.downloadedHint' : 'search.state.inDownloadsHint')}>
                                 <Icon name={downloadState?.state === 'downloaded' ? 'check' : 'download'} size={14} />
                                 {t(downloadState?.state === 'downloaded' ? 'search.state.downloaded' : 'search.state.inDownloads')}
@@ -1062,8 +1163,8 @@ const SearchPage: React.FC = () => {
                                 <DropdownMenu
                                   items={rowMenuItems(r)}
                                   portal
-                                  renderTrigger={({ toggle }) => (
-                                    <button type="button" className="row-menu-btn" onClick={toggle} title={t('search.row.more')}>
+                                  renderTrigger={({ open, toggle }) => (
+                                    <button type="button" className="row-menu-btn" aria-haspopup="menu" aria-expanded={open} onClick={toggle} title={t('search.row.more')}>
                                       <Icon name="more-horizontal" size={14} />
                                     </button>
                                   )}
@@ -1076,61 +1177,68 @@ const SearchPage: React.FC = () => {
                     })}
                   </div>
                 </div>
-              </div>
+              </div>}
             </div>
           )}
 
-          {/* Pick files before adding — the same selector the add dialog uses. */}
-          {previewTarget && (
-            <TorrentFileSelector
-              magnetUri={previewTarget.magnetUri}
-              torrentPath={previewTarget.magnetUri ? undefined : previewTarget.torrentUrl}
-              onConfirm={handlePreviewConfirm}
-              downloadOptions={{ categoryId: addCategoryId, paused: addPaused }}
-              onCancel={() => setPreviewTarget(null)}
-            />
-          )}
         </div>
       ) : (
         /* Providers settings panel */
-        <div className="page-content providers-panel">
+        <div className="page-content providers-panel" ref={searchContentRef}>
           {sourceReturn && <div className="search-source-return"><span>{t('search.recovery.query')}: {lastSearch.current.term}</span><Button variant="primary" disabled={loading} onClick={() => { setShowProviders(false); setSourceReturn(null); }}>{t('search.recovery.return')}</Button><Button variant="secondary" disabled={loading || !!testingId} onClick={() => { const stat = providerStats.find(s => s.providerId === sourceReturn); setShowProviders(false); setSourceReturn(null); if (stat) void retryProvider(stat); }}>{t('search.recovery.returnRetry')}</Button></div>}
           <div className="providers-section">
-            <h2>{t('search.providers.title')}</h2>
-            <p className="providers-desc">{t('search.providers.desc')}</p>
+            <div className="providers-heading">
+              <span className="search-state-icon"><Icon name="settings" size={20} /></span>
+              <div>
+                <h2>{t('search.providers.title')}</h2>
+                <p className="providers-desc">{t('search.providers.desc')}</p>
+              </div>
+            </div>
 
             <div className="providers-layout">
             <div className="providers-existing">
             {/* Provider list */}
-            {providers.length === 0 ? (
+            {providerListStatus === 'error' && <div className="search-state search-state-warning">
+              <div role="alert">{t('search.providers.loadFailed')}</div>
+              <Button variant="secondary" size="sm" onClick={() => void loadProviders()}>{t('common.retry')}</Button>
+            </div>}
+            {providerListStatus === 'loading' && <div className="search-state search-state-compact" role="status">
+              <span className="spinner spinner-xs" aria-hidden="true" />{t('search.providers.loading')}
+            </div>}
+            {providerListStatus === 'ready' && providers.length === 0 && (
               <div className="providers-empty">{t('search.providers.empty')}</div>
-            ) : (
+            )}
+            {providers.length > 0 && (
               <div className="providers-list">
                 {providers.map(p => (
                   <div key={p.id} tabIndex={-1} data-provider-card={p.id} className={`provider-card ${!p.enabled ? 'disabled' : ''}`}>
                     <div className="provider-info">
-                      <div className="provider-name">{p.name}</div>
-                      <div className="provider-url">{p.url}</div>
-                      <span className={`provider-type-badge ${p.type}`}>{p.type === 'rutracker' ? t('search.type.builtIn') : p.type}</span>
+                      <h3 className="provider-name">{p.name}</h3>
+                      <div className="provider-url" title={p.url}>{p.url}</div>
+                      <span className={`provider-type-badge ${p.type}`}>
+                        {p.builtIn || p.type === 'rutracker' ? t('search.type.builtIn') :
+                          p.type === 'custom' || p.type === 'script' ? t(`search.type.${p.type}`) : p.type}
+                      </span>
                     </div>
-                    {testResult?.id === p.id && (
-                      <div className={`test-result ${testResult.success ? 'success' : 'error'}`}>
-                        <Icon name={testResult.success ? 'check-circle' : 'x-circle'} size={14} />
-                        {testResult.success ? testResult.message : <ErrorMessage error={testResult.message} />}
-                      </div>
-                    )}
                     <div className="provider-actions">
                       <button
-                        className={`toggle-btn ${p.enabled ? 'on' : 'off'}`}
+                        type="button"
+                        className={`toggle-btn provider-toggle ${p.enabled ? 'on' : 'off'}`}
+                        role="switch"
+                        aria-checked={p.enabled}
+                        aria-label={p.name}
+                        disabled={updatingProvider !== null}
                         onClick={() => handleToggleProvider(p.id, !p.enabled)}
                         title={p.enabled ? t('search.disable') : t('search.enable')}
                       >
                         <Icon name={p.enabled ? 'eye' : 'eye-off'} size={14} />
+                        {t(p.enabled ? 'search.provider.enabled' : 'search.provider.disabled')}
                       </button>
                       <Button
                         variant="ghost"
                         size="sm"
                         loading={testingId === p.id}
+                        disabled={testingId !== null && testingId !== p.id}
                         onClick={() => handleTestProvider(p.id)}
                         icon={<Icon name="zap" size={14} />}
                       >
@@ -1141,10 +1249,17 @@ const SearchPage: React.FC = () => {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDeleteProvider(p.id)}
+                          aria-label={`${t('common.delete')} · ${p.name}`}
                           icon={<Icon name="trash" size={14} />}
                         />
                       )}
                     </div>
+                    {testResult?.id === p.id && (
+                      <div role="status" className={`test-result ${testResult.success ? 'success' : 'error'}`}>
+                        <Icon name={testResult.success ? 'check-circle' : 'x-circle'} size={14} />
+                        {testResult.success ? testResult.message : <ErrorMessage error={testResult.message} />}
+                      </div>
+                    )}
                     <ProviderConnectionSettings provider={p} onConnectionChange={() => setTestResult(current => current?.id === p.id ? null : current)} />
                   </div>
                 ))}
@@ -1312,13 +1427,18 @@ const SearchPage: React.FC = () => {
           </div>
         </div>
       )}
+      {lastAddedId && onShowDownload && <SearchDownloadNotice id={lastAddedId} onShow={onShowDownload} onDismiss={() => setLastAddedId(null)} />}
+      {comparisonGroup && <ReleaseComparison group={comparisonGroup} onClose={() => setComparisonKey(null)} onDownload={handleDownload}
+        onPreview={setDetailResult}
+        showDownloadFor={showDownloadFor}
+        downloadState={row => { const state = resultDownloadState(row)?.state; return { busy: downloading.has(rowKey(row)), added: state === 'inDownloads' || state === 'downloaded', completed: state === 'downloaded' }; }} />}
       {detailResult && <ReleaseDetailsModal key={rowKey(detailResult)} result={detailResult} onClose={() => setDetailResult(null)}
         busy={downloading.has(rowKey(detailResult))} added={['inDownloads', 'downloaded'].includes(resultDownloadState(detailResult)?.state ?? '')}
+        showDownload={showDownloadFor(detailResult)}
         onDownload={async ref => { await handleDownload(ref ? { ...detailResult, sourceRefs: [ref] } : detailResult); }}
-        onSelectFiles={ref => { const row = ref ? { ...detailResult, sourceRefs: [ref] } : detailResult; setDetailResult(null); rowMenuItems(row).find(item => item.key === 'files')?.onSelect(); }}
+        onSelectFiles={ref => openReleaseFiles(ref ? { ...detailResult, sourceRefs: [ref] } : detailResult)}
         onSignIn={id => { setDetailResult(null); void signInSource(id); }} />}
-      {comparisonGroup && <ReleaseComparison group={comparisonGroup} onClose={() => setComparisonKey(null)} onDownload={handleDownload}
-        downloadState={row => { const state = resultDownloadState(row)?.state; return { busy: downloading.has(rowKey(row)), added: state === 'inDownloads' || state === 'downloaded', completed: state === 'downloaded' }; }} />}
+      {filePicker && (releasePortal ? createPortal(filePicker, releasePortal) : filePicker)}
     </div>
   );
 };
