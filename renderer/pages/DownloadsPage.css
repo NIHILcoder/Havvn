@@ -16,6 +16,10 @@
   animation: fadeIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
 }
+
+/* Animated opacity isolates the page's backdrop filters from the wallpaper. */
+html[data-material="lens"] .page-container { animation: none; }
+
 .downloads-page > .page-header { height: auto; min-height: var(--topbar-height); flex-wrap: wrap; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
 .downloads-page .page-actions { width: auto; flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
 .downloads-page .page-actions .btn-label { white-space: normal; overflow-wrap: anywhere; }
@@ -414,6 +418,13 @@
 
 /* Rows mount/unmount while scrolling — suppress entrance animation. */
 .downloads-vrow .download-item { animation: none; }
+.downloads-vrow[data-revealed] > .download-item {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: -2px;
+}
+.download-item:is(.download-st-paused, .download-st-queued, .download-st-error) .progress-bar-indeterminate .progress-bar-fill {
+  display: none;
+}
 
 /* === Transfer row (concept .trow) === */
 .download-item {
@@ -652,7 +663,8 @@ input[type="checkbox"].download-checkbox {
 }
 
 .download-item:hover .trow-actions,
-.download-item:focus-within .trow-actions {
+.download-item:focus-within .trow-actions,
+.trow-actions:has(> button[aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -660,7 +672,8 @@ input[type="checkbox"].download-checkbox {
 .download-item:hover .trow-status,
 .download-item:focus-within .trow-status,
 .download-item:hover .trow-rate,
-.download-item:focus-within .trow-rate {
+.download-item:focus-within .trow-rate,
+.trow-tail:has(.trow-actions > button[aria-expanded="true"]) .trow-readouts {
   opacity: 0;
 }
 
@@ -695,6 +708,7 @@ input[type="checkbox"].download-checkbox {
 
 /* The sub-line percent only appears once the progress column is dropped */
 .trow-sub-pct { display: none; }
+.downloads-vrow[data-revealed] .trow-sub-pct { display: inline; }
 
 /* Shed columns based on the LIST's own width (container `dl`), so the row also
    adapts when the theme-editor dock squeezes the page — the viewport @media
@@ -788,6 +802,17 @@ input[type="checkbox"].download-checkbox {
 }
 @media (hover: none) {
   .download-item-with-tail .trow-readouts { visibility: hidden; }
+}
+@container dl (max-width: 290px) {
+  .download-item-with-tail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .download-item-with-tail .trow-main { width: 100%; }
+  .download-item-with-tail .trow-tail { margin-inline: var(--space-2); }
+  .download-item-with-tail .trow-readouts { display: none; }
+  .download-item-with-tail .trow-actions { opacity: 1; pointer-events: auto; }
 }
 
 .error-text {

@@ -1,4 +1,6 @@
 import { ErrorMessage } from '../components/ErrorMessage';
+import { PanelRefraction } from '../components/GlassRefraction';
+import type { ContextMenuAnchor } from '../components/ContextMenu';
 /**
  * A single download row — compact (default) and detailed/expanded views.
  * Extracted from DownloadsPage.tsx to keep that file focused on list/page logic.
@@ -31,6 +33,7 @@ export interface DownloadItemProps {
   isSelected?: boolean;
   onSelect?: (id: string) => void;
   onContextMenu?: (e: React.MouseEvent, id: string) => void;
+  menuOpen?: boolean;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onRemove: (id: string, deleteFiles: boolean) => void;
@@ -52,6 +55,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
   isSelected = false,
   onSelect,
   onContextMenu,
+  menuOpen = false,
   onPause,
   onResume,
   onRemove,
@@ -65,7 +69,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
 }) => {
   const { t } = useTranslation();
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
-  const [localMenu, setLocalMenu] = useState<{ x: number; y: number } | null>(null);
+  const [localMenu, setLocalMenu] = useState<ContextMenuAnchor | null>(null);
   const categories = useCategories();
   const categoryColor = categories.find(c => c.id === download.category)?.color;
 
@@ -89,8 +93,10 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
   const operationText = useOperationText(operation);
   const percent = operationText.percent;
   const checking = operation.stage === 'checking';
-  const showOperation = operation.stage === 'metadata' || checking || operation.status === 'waiting';
-  const progressTitle = [operationText.stage, operationText.reason].filter(Boolean).join('. ');
+  const acquiringMetadata = operation.stage === 'metadata' && status === 'downloading';
+  const showOperation = acquiringMetadata || checking || (operation.status === 'waiting' && status !== 'paused');
+  const statusText = acquiringMetadata || checking ? operationText.stage : t(`status.${status}`);
+  const progressTitle = showOperation ? [operationText.stage, operationText.reason].filter(Boolean).join('. ') : statusText;
   // Transfer counters survive restarts and can exceed the bytes on disk.
   // Size comes only from metadata, never downloadedBytes / progress.
   const sizeLabel = Number.isFinite(download.totalSize) && download.totalSize > 0
@@ -106,10 +112,10 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
   const openMore = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     if (onContextMenu) { onContextMenu(event, download.id); return; }
-    const rect = event.currentTarget.getBoundingClientRect(); setLocalMenu({ x: rect.left, y: rect.bottom });
+    setLocalMenu({ trigger: event.currentTarget });
   };
   const rowOverlays = <>
-    {localMenu && <ContextMenu {...localMenu} autoFocus onClose={() => setLocalMenu(null)} items={[
+    {localMenu && <ContextMenu anchor={localMenu} autoFocus onClose={() => setLocalMenu(null)} items={[
       { label: t('downloads.files'), icon: 'list', onClick: () => onShowFiles(download.id) },
       ...(status === 'seeding' ? [{ label: t('downloads.stopSeeding'), icon: 'stop' as const, onClick: () => onStopSeeding(download.id) }] : []),
       ...(canWatch ? [{ label: watchLabel, icon: 'play' as const, onClick: () => onStream?.(download.id) }] : []),
@@ -157,6 +163,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
         className={`download-item download-item-compact download-item-with-tail download-st-${status} ${isSelected ? 'selected' : ''}`}
         onContextMenu={(e) => onContextMenu?.(e, download.id)}
       >
+        <PanelRefraction />
         {onSelect && (
           <input
             type="checkbox"
@@ -188,7 +195,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
               {sizeLabel && <span>{sizeLabel}</span>}
               {/* Shown only at widths where the progress column is dropped */}
               <span className={`trow-sub-pct${showOperation ? ' operation-summary' : ''}`} title={progressTitle}>
-                {showOperation ? operationText.stage : ''}{showOperation && percent !== null ? ' · ' : ''}{percent === null ? '' : `${percent.toFixed(0)}%`}
+                {showOperation ? operationText.stage : statusText}{percent === null ? '' : ` · ${percent.toFixed(0)}%`}
               </span>
               {/* Stored as a Category id, so resolve it — the raw "movies" was
                   never meant to be the label the user reads. */}
@@ -207,7 +214,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
               <span className="trow-pct">{percent === null ? '—' : `${percent.toFixed(percent >= 100 ? 0 : 1)}%`}</span>
               <span className="trow-prog-hint">{progLabel}</span>
             </div>
-            <ProgressBar value={percent === null ? null : percent / 100} variant={getProgressVariant()} label={operationText.stage} />
+            <ProgressBar value={percent === null ? null : percent / 100} variant={getProgressVariant()} label={showOperation ? operationText.stage : statusText} />
           </div>
         </div>
         <div className="trow-tail">
@@ -231,7 +238,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
               )}
             </div>
             <div className="trow-status">
-              {checking ? <span className="badge" title={progressTitle}>{operationText.stage}</span> : <StatusBadge status={status} showIcon={false} />}
+              {checking || acquiringMetadata ? <span className="badge status-badge" title={progressTitle}>{statusText}</span> : <StatusBadge status={status} showIcon={false} />}
             </div>
           </div>
 
@@ -298,6 +305,8 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
               icon={<Icon name="more-horizontal" size={14} />}
               onClick={openMore}
               title={t('downloads.more')}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen || Boolean(localMenu)}
             />
           </div>
         </div>
@@ -312,6 +321,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
       className={`download-item download-item-detailed download-st-${status} ${isSelected ? 'selected' : ''}`}
       onContextMenu={(e) => onContextMenu?.(e, download.id)}
     >
+      <PanelRefraction />
       {onSelect && (
         <input
           type="checkbox"
@@ -332,7 +342,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
           )}
           <span className="download-type-icon"><Icon name={getTypeIcon(download)} size={16} /></span>
           <span className="download-item-name" title={download.name}>{download.name}</span>
-          {checking ? <span className="badge">{operationText.stage}</span> : <StatusBadge status={status} />}
+          {checking || acquiringMetadata ? <span className="badge status-badge">{statusText}</span> : <StatusBadge status={status} />}
         </div>
         <div className="download-item-actions" role="group" aria-label={t('downloads.toolsTitle')}>
           {!checking && status === 'seeding' ? <Button variant="secondary" size="sm" icon={<Icon name="stop" size={16} />} onClick={() => onStopSeeding(download.id)}>{t('downloads.stopSeeding')}</Button>
@@ -341,7 +351,8 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
             : status === 'error' ? <Button variant="secondary" size="sm" icon={<Icon name="refresh" size={16} />} onClick={() => onRetry(download.id)}>{t('downloads.retry')}</Button> : null}
           {canWatch && <Button variant="ghost" size="sm" className="download-action-watch" icon={<Icon name="play" size={16} />} onClick={() => onStream?.(download.id)}>{watchLabel}</Button>}
           <Button variant="ghost" size="sm" icon={<Icon name="list" size={16} />} onClick={() => onShowFiles(download.id)}>{t('downloads.files')}</Button>
-          <Button variant="ghost" size="sm" icon={<Icon name="more-horizontal" size={16} />} onClick={openMore} aria-haspopup="menu">{t('downloads.more')}</Button>
+          <Button variant="ghost" size="sm" icon={<Icon name="more-horizontal" size={16} />} onClick={openMore}
+            aria-haspopup="menu" aria-expanded={menuOpen || Boolean(localMenu)}>{t('downloads.more')}</Button>
         </div>
       </div>
       {rowOverlays}
@@ -350,7 +361,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
         <ProgressBar
           value={percent === null ? null : percent / 100}
           variant={getProgressVariant()}
-          label={operationText.stage}
+          label={showOperation ? operationText.stage : statusText}
         />
         <span className="progress-text-large">{percent === null ? '—' : `${percent.toFixed(1)}%`}</span>
       </div>

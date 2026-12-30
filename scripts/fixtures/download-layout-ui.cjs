@@ -20,6 +20,7 @@ function load(file) {
     if (name.endsWith('/components')) return components;
     if (name.startsWith('.')) {
       var target = path.resolve(path.dirname(file), name);
+      if (name.endsWith('.json')) return require(target);
       for (var ext of ['.tsx', '.ts']) if (fs.existsSync(target + ext)) return load(target + ext);
       throw Error('Missing fixture import: ' + target);
     }
@@ -34,7 +35,7 @@ load(path.join(fixtureRoot, 'renderer/utils/error-messages.ts')).registerErrorTr
 components = Object.assign({
   ToastContainer: () => null,
   useConfirm: () => ({ confirm: async () => false }),
-}, ...['Button', 'Icon', 'ProgressBar', 'Badge', 'HealthBadge', 'DropdownMenu', 'EmptyState']
+}, ...['Button', 'Icon', 'ProgressBar', 'Badge', 'HealthBadge', 'DropdownMenu', 'ContextMenu', 'EmptyState', 'Logo', 'Identicon']
   .map(name => load(path.join(fixtureRoot, 'renderer/components/' + name + '.tsx'))));
 var titles = ['Ubuntu 24.04 LTS.iso', 'Записи поездки · октябрь.mkv', 'Архив проекта.zip',
   'Музыкальная коллекция.flac', 'Материалы для монтажа.zip', 'Документы и фотографии.zip'];
@@ -56,6 +57,7 @@ window.api = {
   onCompletionActionChanged: () => () => {},
   getAltSpeed: async () => ({ altSpeedEnabled: false }),
   getSettings: async () => ({ clipboardWatchEnabled: true }),
+  getAppVersion: async () => JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'package.json'), 'utf8')).version,
 };
 var model = load(path.join(fixtureRoot, 'renderer/state/downloads.ts')).downloadsModel;
 var Page = load(path.join(fixtureRoot, 'renderer/pages/DownloadsPage.tsx')).default;
@@ -107,5 +109,34 @@ window.removeFirst = () => {
   fixtureRows = fixtureRows.slice(1);
   dom.flushSync(() => model.updateDownloads(() => fixtureRows));
 };
-var palette = JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'themes/nihil-aero-midnight.havvn-theme.json'), 'utf8')).dark;
-for (var [key, value] of Object.entries(palette)) document.documentElement.style.setProperty(key, value);
+var demoTheme = JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'themes/nihil-aero-midnight.havvn-theme.json'), 'utf8'));
+function paintTheme(name) {
+  document.documentElement.dataset.theme = name;
+  for (const [key, value] of Object.entries(demoTheme[name])) document.documentElement.style.setProperty(key, value);
+}
+paintTheme('dark');
+
+window.mountLensWorkspace = (bars = null) => {
+  var Sidebar = load(path.join(fixtureRoot, 'renderer/layout/Sidebar.tsx')).Sidebar;
+  const counts = { all: fixtureRows.length, downloading: 14, completed: 27, paused: 14, error: 13 };
+  const rooms = [{ roomId: 'trip', name: 'Записи поездки', memberCount: 4, onlineCount: 3, fileCount: 8 },
+    { roomId: 'studio', name: 'Монтаж', memberCount: 3, onlineCount: 1, fileCount: 16 }];
+  function Workspace() {
+    const [page, onNavigate] = React.useState('downloads');
+    const [filterMode, onFilterChange] = React.useState('all');
+    const [stats, setStats] = React.useState(bars?.stats);
+    if (bars) bars.update = setStats;
+    return React.createElement('div', { className: 'app-shell' },
+      bars && React.createElement(bars.TitleBar, bars.actions),
+      React.createElement('div', { className: 'app-container' },
+        React.createElement(Sidebar, { currentPage: page, onNavigate, filterMode, onFilterChange, downloadCounts: counts, activeDownloads: 14, rooms }),
+        React.createElement('main', { className: 'main-content' }, page === 'downloads' && React.createElement(Page, { filterMode, onFilterChange }),
+          bars && React.createElement(bars.StatusBar, stats))));
+  }
+  const { APPEARANCE_PRESETS } = load(path.join(fixtureRoot, 'shared/appearance.ts'));
+  const { paintAppearance } = load(path.join(fixtureRoot, 'renderer/utils/appearance.ts'));
+  window.paintLens = options => paintAppearance({ ...APPEARANCE_PRESETS.lens, background: 'aero', backgroundDim: 27, ...options });
+  window.pickPillar = index => dom.flushSync(() => document.querySelectorAll('.pillar-btn')[index].click());
+  window.paintLens();
+  dom.flushSync(() => tree.render(React.createElement(Workspace)));
+};

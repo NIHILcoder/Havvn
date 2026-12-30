@@ -28,6 +28,8 @@ import {
 } from '../components';
 import './DownloadsPage.css';
 import { AutomationDraftModal } from '../components/AutomationDraftModal';
+import { GlassRefraction } from '../components/GlassRefraction';
+import type { ContextMenuAnchor } from '../components/ContextMenu';
 import { automationDraft, type AutomationDraft } from '../../shared/automation-draft';
 
 import {
@@ -43,7 +45,7 @@ import { isModalOpen } from '../components/Modal';
 import { compileDownloadView, type DownloadViewConditions, type DownloadViewConfig } from '../../shared/download-views';
 import { useDownloadViews } from '../utils/download-views';
 import { firstSteps } from '../utils/first-steps';
-import { AddDownloadsModal } from '../components/AddDownloadsModal';
+import { AddDownloadsModal, type AddDownloadsDraft } from '../components/AddDownloadsModal';
 import { DownloadDeletionModal } from '../components/DownloadDeletionModal';
 import { ADD_QUEUE_LIMIT, sourceIdentity, type DownloadSource } from '../../shared/download-source-queue';
 import { runDownloadBatch, downloadBatchState, type BatchAction } from '../state/download-batch';
@@ -60,10 +62,19 @@ import type { useSeedingLibrary } from '../state/seeding-library';
 import type { SeedRestoreResult } from '../../shared/seeding-library';
 
 
+import { isRoomPublicationPath } from '../../shared/room-publications';
+import type { PublicShare } from '../../shared/public-shares';
+import { PublicSharesPanel } from './PublicSharesPanel';
+
+
 interface DownloadsPageProps {
   seedingLibrary?: ReturnType<typeof useSeedingLibrary>;
   libraryOpen?: boolean;
   setLibraryOpen?: (open: boolean) => void;
+  publicShare?: PublicShare | null;
+  onPublicShare?(share: PublicShare | null): void;
+  onOpenHavvn?(): Promise<boolean>;
+  addDraft?: React.MutableRefObject<AddDownloadsDraft | null>;
   onOpenEvents?(): void;
   onOpenSetting?(entry: SettingSearchEntry): void;
   filterMode?: FilterMode;
@@ -71,7 +82,8 @@ interface DownloadsPageProps {
   // A torrent file path / magnet URI opened from the OS; opens the add dialog
   openTorrentUri?: string | null;
   onOpenHandled?: () => void;
-  focusRequest?: { id: string; requestId: number } | null;
+  focusRequest?: { id: string; requestId: number; reveal?: boolean } | null;
+  onShowAddedDownload?: (id: string) => void;
   onFocusHandled?: () => void;
   addTorrentRequest?: number;
   onAddTorrentHandled?: () => void;
@@ -79,14 +91,27 @@ interface DownloadsPageProps {
   onStreamHandled?: () => void;
 }
 
+const sortFields = {
+  added: 'downloads.sortAdded',
+  name: 'downloads.sortName',
+  progress: 'downloads.sortProgress',
+  speed: 'downloads.sortSpeed',
+} as const satisfies Record<SortMode, string>;
+const sortOptions = Object.keys(sortFields) as SortMode[];
+
 const DownloadsPage: React.FC<DownloadsPageProps> = ({
   seedingLibrary, libraryOpen = false, setLibraryOpen = () => {},
+  publicShare,
+  onPublicShare,
+  onOpenHavvn,
+  addDraft,
   filterMode: externalFilterMode = 'all',
   onFilterChange,
   openTorrentUri,
   onOpenHandled,
   focusRequest,
   onFocusHandled,
+  onShowAddedDownload,
   addTorrentRequest,
   onAddTorrentHandled,
   streamRequest,
@@ -108,6 +133,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     previousLibraryOpen.current = libraryOpen;
   }, [libraryOpen]);
   const hiddenIds = useMemo(() => new Set(seedingLibrary?.state?.hiddenIds), [seedingLibrary?.state?.hiddenIds]);
+  const [showPublicShares, setShowPublicShares] = useState(false);
 
   // Toast notifications
   const [toasts, setToasts] = useState<Array<{
@@ -144,14 +170,11 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
 
   // Selection state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [revealedDownload, setRevealedDownload] = useState<{ id: string; requestId: number } | null>(null);
 
   // Context menu state
   const [automation, setAutomation] = useState<AutomationDraft | null>(null);
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    downloadId: string;
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<(ContextMenuAnchor & { downloadId: string }) | null>(null);
 
   // Other state
   const [isDragging, setIsDragging] = useState(false);
@@ -203,6 +226,23 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
   // Refs
   const searchInputRef = useRef<HTMLInputElement>(null);
   const scrollParentRef = useRef<HTMLDivElement>(null);
+  // A single selection keeps full optics. While stepping rapidly through
+  // statuses, defer mounting the expensive plates of transient result sets.
+  const lastFilter = useRef({ mode: filterMode, time: -Infinity });
+  useLayoutEffect(() => {
+    if (lastFilter.current.mode === filterMode) return;
+    const now = performance.now();
+    const elapsed = now - lastFilter.current.time;
+    lastFilter.current = { mode: filterMode, time: now };
+    const list = scrollParentRef.current;
+    if (!list || elapsed > 350) return;
+    const root = list.ownerDocument.documentElement;
+    if (root.dataset.material !== 'lens' || root.dataset.glassQuality !== 'full') return;
+    list.dataset.filtering = '';
+    const restore = () => { delete list.dataset.filtering; };
+    const timer = setTimeout(restore, 350);
+    return () => { clearTimeout(timer); restore(); };
+  }, [filterMode]);
 
   // File selector state
   const [showFileSelector, setShowFileSelector] = useState(false);
@@ -320,6 +360,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     if (showFileSelector || showAddLink || isAddingTorrent) return;
     const files = Array.from(e.dataTransfer.files ?? []), sources: DownloadSource[] = [];
     for (const file of files) {
+      if (isRoomPublicationPath(file.name)) continue;
       const path = /\.torrent$/i.test(file.name) ? window.api.getPathForFile(file) : '';
       if (path) sources.push({ sourceType: 'torrent_file', sourceUri: path, label: file.name });
       else addToast(`${file.name}: ${t('downloads.dropTorrentOnly')}`, 'error');
@@ -534,15 +575,11 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     addToast(`${t('downloads.exportedPrefix')} ${data.length} ${t('downloads.downloadsAs')} ${format.toUpperCase()}`, 'success');
   }, [downloads, addToast]);
 
-  // Header sort handler
-  const handleHeaderSort = useCallback((mode: SortMode) => {
-    if (sortMode === mode) {
-      setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortMode(mode);
-      setSortDirection('desc');
-    }
-  }, [sortMode]);
+  const changeSort = (mode: SortMode, direction: 'asc' | 'desc') => {
+    setSortMode(mode);
+    setSortDirection(direction);
+    scrollParentRef.current?.scrollTo({ top: 0 });
+  };
 
   const loadDownloads = useCallback(async () => {
     try {
@@ -807,12 +844,9 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
   // Context menu handler
   const handleContextMenu = useCallback((e: React.MouseEvent, downloadId: string) => {
     e.preventDefault();
-    const rect = e.type === 'click' ? e.currentTarget.getBoundingClientRect() : null;
-    setContextMenu({
-      x: rect?.left ?? e.clientX,
-      y: rect?.bottom ?? e.clientY,
-      downloadId
-    });
+    setContextMenu(e.type === 'click'
+      ? { trigger: e.currentTarget as HTMLElement, downloadId }
+      : { x: e.clientX, y: e.clientY, downloadId });
   }, []);
 
   // Filter downloads based on filter mode
@@ -866,6 +900,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     // Layout changes can resize the viewport and rows in one observer cycle.
     useAnimationFrameWithResizeObserver: true,
     getItemKey: (index) => sortedDownloads[index].id,
+    paddingEnd: 8,
     overscan: 8,
   });
 
@@ -880,7 +915,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     }
     setLibraryOpen(false);
     setSearchQuery(''); setAdvancedFilters({ path: '' }); setFilterMode('all');
-    setSelectedIds(new Set([focusRequest.id]));
+    setSelectedIds(new Set(focusRequest.reveal ? [] : [focusRequest.id]));
   }, [focusRequest, loading, hiddenIds]);
   useLayoutEffect(() => {
     if (!focusRequest || loading || libraryOpen || searchQuery || filterMode !== 'all') return;
@@ -890,16 +925,49 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
     const win = scrollParentRef.current?.ownerDocument.defaultView ?? window;
     let frame = 0;
     let attempts = 0;
+    let measured = false;
+    let visibleFrames = 0;
     const focus = () => {
-      const row = [...(scrollParentRef.current?.querySelectorAll<HTMLElement>('[data-download-id]') ?? [])]
+      const scroller = scrollParentRef.current;
+      const row = [...(scroller?.querySelectorAll<HTMLElement>('[data-download-id]') ?? [])]
         .find(el => el.dataset.downloadId === focusRequest.id);
-      if (row) { row.focus({ preventScroll: true }); onFocusHandled?.(); }
+      if (row && scroller) {
+        const viewport = scroller.getBoundingClientRect();
+        const bounds = row.getBoundingClientRect();
+        const top = viewport.top + scroller.clientTop;
+        const height = scroller.clientHeight;
+        const clipped = bounds.top < top - 1 || (bounds.height <= height && bounds.bottom > top + height + 1);
+        // Replace the estimated index offset once the actual row is mounted.
+        // Wait for the new measurements to settle before moving focus.
+        if (++attempts < 120) {
+          if (!measured || clipped) {
+            measured = true;
+            visibleFrames = 0;
+            const center = Math.max(0, (height - bounds.height) / 2);
+            rowVirtualizer.scrollToOffset(scroller.scrollTop + bounds.top - top - center);
+            frame = win.requestAnimationFrame(focus);
+            return;
+          }
+          if (++visibleFrames < 3) {
+            frame = win.requestAnimationFrame(focus);
+            return;
+          }
+        }
+        if (focusRequest.reveal) setRevealedDownload(focusRequest);
+        row.focus({ preventScroll: true });
+        onFocusHandled?.();
+      }
       else if (++attempts < 120) frame = win.requestAnimationFrame(focus);
       else { addToast(t('commands.failed'), 'warning'); onFocusHandled?.(); }
     };
     frame = win.requestAnimationFrame(focus);
     return () => win.cancelAnimationFrame(frame);
   }, [focusRequest, loading, libraryOpen, searchQuery, filterMode, sortedDownloads, rowVirtualizer]);
+  useEffect(() => {
+    if (!revealedDownload) return;
+    const timer = window.setTimeout(() => setRevealedDownload(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [revealedDownload]);
 
   // Invalidate offscreen heights, then measure mounted rows before paint. Some
   // rows were already expanded and keep the same height, so ResizeObserver
@@ -931,6 +999,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       onDrop={handleDrop}
     >
       <div className="page-header">
+        <GlassRefraction variant="chrome" strength={.92} animatedStrength />
         <div className="page-title-block">
           <h1 className="page-title" ref={pageHeading} tabIndex={-1}>{t(libraryOpen ? 'seedArchive.title' : 'downloads.title')}</h1>
           {!libraryOpen && downloads.length > 0 && (
@@ -952,6 +1021,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
             { key: 'file', label: t('downloads.addTorrent'), onSelect: handleAddTorrentFile, disabled: isAddingTorrent || showFileSelector || showAddLink },
             { key: 'direct', label: t(PUBLIC_BROWSER_SHARING_ENABLED ? 'direct.title' : 'direct.lanTitle'), onSelect: () => setDirectFile({}) },
             ...(PUBLIC_BROWSER_SHARING_ENABLED ? [{ key: 'browser-access', label: t('direct.browserTitle'), onSelect: () => setDirectFile({ accessOnly: true }) }] : []),
+            ...(onPublicShare ? [{ key: 'havvn', label: t('publicShares.title'), onSelect: () => setShowPublicShares(true) }] : []),
             { key: 'compact', label: t('downloads.compactView'), onSelect: () => handleChangeViewMode('compact') },
             { key: 'detailed', label: t('downloads.detailedView'), onSelect: () => handleChangeViewMode('detailed') },
             { key: 'pause', label: t('downloads.pauseAll'), onSelect: () => { void handlePauseAll(); } },
@@ -965,6 +1035,10 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
           </>}
         </div>
       </div>
+      {onPublicShare && (showPublicShares || publicShare) && (
+        <PublicSharesPanel share={publicShare ?? null} onShare={onPublicShare}
+          onClose={() => { onPublicShare(null); setShowPublicShares(false); }} />
+      )}
       {showCompletionActions && <Modal title={t('downloads.onDone')} icon="power" onClose={() => setShowCompletionActions(false)}><div className="downloads-completion-actions">{onDoneAvailable.map(action => <Button key={action} variant={action === onDoneAction ? 'primary' : 'secondary'} onClick={() => { setShowCompletionActions(false); void handleSelectOnDone(action); }}>{onDoneLabel(action)}</Button>)}</div></Modal>}
       {helpId && <DownloadHelpModal key={helpId} id={helpId} onClose={() => setHelpId(null)} onOpenEvents={onOpenEvents} canOpenSettings={!!onOpenSetting} onAction={async action => {
         if (action === 'resume' || action === 'retry') { await runRowCommand(helpId, action); return; }
@@ -984,17 +1058,16 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       <div className="page-content">
         {libraryOpen && seedingLibrary ? <SeedingLibraryPanel library={seedingLibrary} hidden={downloads.filter(download => hiddenIds.has(download.id))}
           onShow={id => changeSeedingVisibility(id, false)} onPause={handlePause} onResume={handleResume} onRestored={handleSeedRestored} /> : <>
-        <DownloadViewsBar config={viewConfig} onApply={applyViewConfig} />
-        {/* Modern Search, Filter & Sort Controls */}
-        {visibleDownloads.length > 0 && (
-          <div className="modern-controls">
-            {/* Search Bar with Results Count */}
+        <DownloadViewsBar config={viewConfig} onApply={applyViewConfig}
+          search={(visibleDownloads.length > 0 || searchQuery) ? (
             <div className="modern-search-wrapper">
               <div className="modern-search-box">
-                <Icon name="search" size={18} />
+                <Icon name="search" size={16} />
                 <input
                   ref={searchInputRef}
                   type="text"
+                  aria-label={t('downloads.searchInList')}
+                  aria-keyshortcuts="Control+F"
                   placeholder={t('downloads.searchPlaceholder')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -1002,8 +1075,10 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
                 />
                 {searchQuery && (
                   <button
+                    type="button"
                     className="modern-search-clear"
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }}
+                    aria-label={t('downloads.clearSearch')}
                     title={t('downloads.clearSearch')}
                   >
                     <Icon name="x" size={16} />
@@ -1011,78 +1086,30 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
                 )}
               </div>
 
-              {/* Results Count */}
-              {(searchQuery || filterMode !== 'all' || conditions.category !== undefined || conditions.path || conditions.minBytes !== undefined || conditions.maxBytes !== undefined) && (
-                <div className="results-count">
-                  <Icon name="info" size={14} />
-                  <span>{sortedDownloads.length} {t('downloads.resultsLabel')}</span>
-                </div>
-              )}
             </div>
-
-            {/* Sort Options */}
-            <div className="sort-options-section">
-              <span className="section-label">
-                <Icon name="arrow-down" size={14} />
-                {t('downloads.sortBy')}
-              </span>
-              <div className="sort-chips">
-                <button
-                  className={`sort-chip ${sortMode === 'added' ? 'active' : ''}`}
-                  onClick={() => handleHeaderSort('added')}
-                >
-                  <span>{t('downloads.sortAdded')}</span>
-                  {sortMode === 'added' && (
-                    <Icon name={sortDirection === 'asc' ? 'arrow-up' : 'arrow-down'} size={14} />
-                  )}
-                </button>
-                <button
-                  className={`sort-chip ${sortMode === 'name' ? 'active' : ''}`}
-                  onClick={() => handleHeaderSort('name')}
-                >
-                  <span>{t('downloads.sortName')}</span>
-                  {sortMode === 'name' && (
-                    <Icon name={sortDirection === 'asc' ? 'arrow-up' : 'arrow-down'} size={14} />
-                  )}
-                </button>
-                <button
-                  className={`sort-chip ${sortMode === 'progress' ? 'active' : ''}`}
-                  onClick={() => handleHeaderSort('progress')}
-                >
-                  <span>{t('downloads.sortProgress')}</span>
-                  {sortMode === 'progress' && (
-                    <Icon name={sortDirection === 'asc' ? 'arrow-up' : 'arrow-down'} size={14} />
-                  )}
-                </button>
-                <button
-                  className={`sort-chip ${sortMode === 'speed' ? 'active' : ''}`}
-                  onClick={() => handleHeaderSort('speed')}
-                >
-                  <span>{t('downloads.sortSpeed')}</span>
-                  {sortMode === 'speed' && (
-                    <Icon name={sortDirection === 'asc' ? 'arrow-up' : 'arrow-down'} size={14} />
-                  )}
-                </button>
-              </div>
-
-              {/* Filter chips own conditions; this action resets only sorting. */}
-              {(sortMode !== 'added' || sortDirection !== 'desc') && (
-                <button
-                  className="clear-filters-btn"
-                  onClick={() => {
-                    setSortMode('added');
-                    setSortDirection('desc');
-                    scrollParentRef.current?.scrollTo({ top: 0 });
-                  }}
-                  title={t('downloads.resetSort')}
-                >
-                  <Icon name="x" size={14} />
-                  <span>{t('downloads.resetSort')}</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+          ) : undefined}
+          sort={downloads.length > 0 && <DropdownMenu portal menuClassName="dropdown-menu download-sort-menu"
+            renderTrigger={({ open, toggle }) => (
+              <Button type="button" className="download-sort-trigger" variant="secondary" size="sm"
+                aria-haspopup="menu" aria-expanded={open} onClick={toggle}
+                aria-label={`${t('downloads.sortBy')} ${t(sortFields[sortMode])}, ${t(sortDirection === 'asc' ? 'downloads.sortAscending' : 'downloads.sortDescending')}`}
+                data-sort-by={sortMode} data-sort-direction={sortDirection}>
+                {t(sortFields[sortMode])}
+                <Icon name={sortDirection === 'asc' ? 'arrow-up' : 'arrow-down'} size={14} />
+              </Button>
+            )}
+            items={[
+              ...sortOptions.map(mode => ({ key: mode, label: t(sortFields[mode]), checked: mode === sortMode,
+                icon: <Icon name="check" size={14} />,
+                onSelect: () => { if (mode !== sortMode) changeSort(mode, 'desc'); } })),
+              { key: 'direction', label: t(sortDirection === 'asc' ? 'downloads.sortDescending' : 'downloads.sortAscending'),
+                icon: <Icon name={sortDirection === 'asc' ? 'arrow-down' : 'arrow-up'} size={14} />,
+                onSelect: () => changeSort(sortMode, sortDirection === 'asc' ? 'desc' : 'asc') },
+              ...(sortMode === 'added' && sortDirection === 'desc' ? [] : [{ key: 'reset', label: t('downloads.resetSort'),
+                onSelect: () => changeSort('added', 'desc') }]),
+            ]} />}
+          resultCount={activeDownloadConditions(conditions).length ? sortedDownloads.length : undefined}
+        />
 
         {/* Bulk Actions Bar */}
         {batchResult && <div className="download-batch-result" role="status">
@@ -1193,7 +1220,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
             action={activeDownloadConditions(conditions).length ? { label: t('views.clearFilters'), onClick: () => applyViewConfig({ ...viewConfig, conditions: clearDownloadCondition(conditions) }) } : undefined}
           />
         ) : (
-          <div ref={scrollParentRef} className="downloads-scroll">
+          <div ref={scrollParentRef} className="downloads-scroll" data-scrolling={rowVirtualizer.isScrolling || undefined}>
             <div
               className={`downloads-list downloads-list-${viewMode} downloads-list-virtual`}
               style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}
@@ -1205,6 +1232,9 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
                     key={vItem.key}
                     data-index={vItem.index}
                     data-download-id={download.id}
+                    data-revealed={revealedDownload?.id === download.id || undefined}
+                    role="group"
+                    aria-label={download.name}
                     tabIndex={-1}
                     ref={rowVirtualizer.measureElement}
                     className="downloads-vrow"
@@ -1224,6 +1254,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
                       isSelected={selectedIds.has(download.id)}
                       onSelect={handleSelectItem}
                       onContextMenu={handleContextMenu}
+                      menuOpen={contextMenu?.downloadId === download.id && 'trigger' in contextMenu}
                       onPause={handlePause}
                       onResume={handleResume}
                       onRemove={handleRemove}
@@ -1254,13 +1285,18 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
         {showSearch && (
           <TorrentSearchModal
             onClose={() => setShowSearch(false)}
+            onShowDownload={onShowAddedDownload && (id => {
+              setShowSearch(false);
+              onShowAddedDownload(id);
+            })}
             onAdd={async (request) => {
               const download = await window.api.addDownload(request);
               firstSteps.downloadAdded(download.id);
               // De-dupe by id, as the file-selector path does: a re-add of a
               // previously failed download returns the EXISTING record.
               setDownloads((prev) => [download, ...prev.filter((d) => d.id !== download.id)]);
-              addToast(`${t('downloads.downloadAddedWith')} ${request.name || ''}`.trim(), 'success');
+              if (!onShowAddedDownload) addToast(`${t('downloads.downloadAddedWith')} ${request.name || ''}`.trim(), 'success');
+              return download;
             }}
           />
         )}
@@ -1272,7 +1308,17 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
           if (result.unavailable) addToast(t(`undo.error.${result.unavailable}`), 'warning');
           if (result.archiveUnavailable) addToast(t('seedArchive.saveFailed'), 'warning');
         }} />}
-        {showAddLink && <AddDownloadsModal initialFiles={initialSources} onClose={() => setShowAddLink(false)} onConfirm={startSources} />}
+        {showAddLink && (
+          <AddDownloadsModal initialFiles={initialSources} draft={addDraft?.current}
+            onOpenHavvn={onOpenHavvn ? async draft => {
+              const previous = addDraft?.current ?? null;
+              if (addDraft) addDraft.current = draft;
+              if (await onOpenHavvn()) setShowAddLink(false);
+              else if (addDraft?.current === draft) addDraft.current = previous;
+            } : undefined}
+            onClose={() => { if (addDraft) addDraft.current = null; setShowAddLink(false); }}
+            onConfirm={sources => { if (addDraft) addDraft.current = null; startSources(sources); }} />
+        )}
         {showFileSelector && pendingTorrent && (
           <TorrentFileSelector
             key={pendingTorrent.path || pendingTorrent.magnetUri}
@@ -1295,8 +1341,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       {contextMenu && (
         <ContextMenu
           autoFocus
-          x={contextMenu.x}
-          y={contextMenu.y}
+          anchor={contextMenu}
           items={[
             { label: t('downloads.help'), icon: 'info', onClick: () => { setHelpId(contextMenu.downloadId); setContextMenu(null); } },
             { label: t('automation.from.download'), icon: 'sliders', onClick: () => { const download = downloadsById.get(contextMenu.downloadId); if (download) setAutomation(automationDraft({ download }, crypto.randomUUID())); setContextMenu(null); } },
