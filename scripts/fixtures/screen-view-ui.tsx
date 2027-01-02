@@ -15,7 +15,11 @@ const extra = document.createElement('style');
 extra.textContent = 'html,body,#root{height:100%;margin:0}#fixture-home{height:100%;display:flex;flex-direction:column;padding:16px;box-sizing:border-box}#fixture-home[hidden]{display:none}*{animation:none!important;transition:none!important}';
 document.head.append(extra);
 const canvas = document.createElement('canvas'); canvas.width = 960; canvas.height = 540;
+const benchmark = new URLSearchParams(location.search).has('measure-living');
+const fps = benchmark ? 30 : 20;
+if (benchmark) { canvas.width = 1920; canvas.height = 1080; }
 const ctx = canvas.getContext('2d')!;
+ctx.scale(canvas.width / 960, canvas.height / 540);
 let frame = 0;
 let bright = false;
 setInterval(() => {
@@ -26,8 +30,8 @@ setInterval(() => {
   for (let i = 0; i < 4; i++) { ctx.fillStyle = ['#ff681e', '#9ca36b', '#4d83b8', '#786bb4'][i]; ctx.fillRect(72 + i * 205, 215, 180, 155); }
   ctx.fillStyle = bright ? '#252a36' : '#eeeeef'; ctx.fillText(`Frame ${frame}`, 72, 450);
   ctx.fillStyle = '#ff681e'; ctx.fillRect(72, 482, frame % 790, 4);
-}, 50);
-const stream = canvas.captureStream(20), listeners = new Set<(value: any) => void>();
+}, 1000 / fps);
+const stream = canvas.captureStream(fps), listeners = new Set<(value: any) => void>();
 const peers = new Map<string, { pc: RTCPeerConnection; ice: RTCIceCandidateInit[] }>();
 const fixture: any = { starts: 0, stops: 0, closed: 0, detached: false, settings: { height: 1080, fps: 30, bitrateKbps: 0 },
   playback: [], configured: [], failConfigure: false, holdConfigure: false, child: null, originalVideo: null };
@@ -78,9 +82,9 @@ function Harness({ self }: { self: boolean }) {
   </div>{detached && <p id="files-ready">Общие файлы доступны, пока демонстрация открыта отдельно.</p>}</>;
 }
 fixture.mount = (self = true) => flushSync(() => root.render(<I18nProvider><Harness self={self} /></I18nProvider>));
-fixture.lens = (quality: 'full' | 'light') => {
+fixture.lens = (quality: 'full' | 'light', background: 'aurora' | 'living' = 'aurora') => {
   for (const [key, value] of Object.entries(aero.dark)) document.documentElement.style.setProperty(key, value);
-  paintAppearance({ ...APPEARANCE_PRESETS.lens, quality, background: 'aurora', motion: true });
+  paintAppearance({ ...APPEARANCE_PRESETS.lens, quality, background, motion: true });
   fixture.stopAppearanceMotion ??= installAppearanceMotion(document);
 };
 fixture.setBright = (value: boolean) => { bright = value; };

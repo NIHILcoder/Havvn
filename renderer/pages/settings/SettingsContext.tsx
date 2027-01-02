@@ -14,8 +14,6 @@ import {
 import { parseTrackers } from '../../../shared/trackers';
 import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../../utils/i18nContext';
-import { getActiveTheme, applyThemeObject } from '../../utils/theme-library';
-import { restoreThemePrefs } from '../../utils/theme-prefs';
 import { useThemeEditor } from '../../components/ThemeEditorContext';
 import { TRANSFER_SECTIONS, type TransferSection, type SettingsTransferStatus } from '../../../shared/interface-preferences';
 import { useSettingsExportOperation } from '../../state/settings-export';
@@ -23,14 +21,9 @@ import { useEngineCapabilities } from '../../utils/useEngineCapabilities';
 import { isOperationActive } from '../../../shared/operations';
 import { WORKING_PROFILE_EVENT } from '../../utils/working-profiles';
 
-export type Theme = 'light' | 'dark' | 'system';
-
 // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
 function useSettingsController() {
   const { t, language } = useTranslation();
-  // While the theme editor is open it OWNS :root (its live draft preview). Settings
-  // must not re-apply the saved active theme over it, or an unsaved change — e.g. a
-  // Roundness value being previewed — gets wiped when you open Settings.
   const { open: themeEditorOpen } = useThemeEditor();
 
   const [activeCategory, setActiveCategory] = useState('general');
@@ -74,7 +67,6 @@ function useSettingsController() {
 
   // General
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
-  const [theme, setTheme] = useState<Theme>('system');
   const [engine, setEngineState] = useState<'native' | 'webtorrent'>('native');
   const [runningEngine, setRunningEngine] = useState<'native' | 'webtorrent' | null>(null);
   const { capabilities: engineCapabilities, failed: engineCapabilitiesFailed } = useEngineCapabilities();
@@ -194,16 +186,6 @@ function useSettingsController() {
   useEffect(() => {
     loadSettings();
     loadStats();
-    const savedTheme = (localStorage.getItem('theme') as Theme) || 'system';
-    setTheme(savedTheme);
-    applyTheme(savedTheme);
-    // Re-layer an active custom theme + the accent/font quick prefs so opening
-    // Settings doesn't reset data-theme to the base (App.tsx already applied
-    // them at boot; this keeps them when the lazy Settings tree mounts).
-    const activeCustom = getActiveTheme();
-    // Skip when the theme editor is open — it already owns :root with its live draft.
-    if (!themeEditorOpen) { if (activeCustom) applyThemeObject(activeCustom); else restoreThemePrefs(); }
-
     window.api.getAutoLaunch().then(setAutoLaunch).catch(console.error);
     window.api.isDefaultClient().then(setIsDefaultClient).catch(console.error);
     window.api.getAppVersion().then(setAppVersion).catch(console.error);
@@ -313,26 +295,6 @@ function useSettingsController() {
     defaultSeedRatioLimit, defaultSeedTimeLimitMinutes,
     proxyHost, proxyPort, proxyType, proxyUsername, proxyPassword, schedulerConfig, schedules,
   ]);
-
-  const applyTheme = (selectedTheme: Theme) => {
-    if (selectedTheme === 'system') {
-      const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.setAttribute('data-theme', systemPrefersDark ? 'dark' : 'light');
-    } else {
-      document.documentElement.setAttribute('data-theme', selectedTheme);
-    }
-  };
-
-  const handleThemeChange = (newTheme: Theme) => {
-    setTheme(newTheme);
-    localStorage.setItem('theme', newTheme);
-    applyTheme(newTheme); // data-theme baseline for the chosen dark/light/system
-    // The dark/light selector now switches MODE, not theme: an active custom
-    // theme stays active and re-applies its matching variant on top.
-    const active = getActiveTheme();
-    // Defer to the theme editor's live preview while it's open (don't clobber an unsaved draft).
-    if (!themeEditorOpen) { if (active) applyThemeObject(active); else restoreThemePrefs(); }
-  };
 
   const loadSettings = async () => {
     setLoading(true);
@@ -875,7 +837,6 @@ function useSettingsController() {
 
   useEffect(() => {
     const refresh = () => {
-      const mode = localStorage.getItem('theme'); setTheme(mode === 'light' || mode === 'dark' ? mode : 'system');
       if (!hasChanges && !themeEditorOpen) void loadSettings();
     };
     window.addEventListener(WORKING_PROFILE_EVENT, refresh);
@@ -911,7 +872,6 @@ function useSettingsController() {
     appVersion, updateStatus, handleCheckForUpdates, handleDownloadUpdate,
     // general
     defaultDownloadDir, setDefaultDownloadDir, handleSelectDirectory,
-    theme, handleThemeChange,
     engine, runningEngine, selectEngine, engineRestartPending,
     engineCapabilities, engineCapabilitiesFailed,
     // notifications

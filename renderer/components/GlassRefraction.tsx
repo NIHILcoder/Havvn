@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { installLensMenuHighlight } from '../utils/lensMenuHighlight';
 import { trackLensVideoTone } from '../utils/lensVideoTone';
 import { lensCorners, type LensCorners } from '../utils/lensCorners';
+import { observePanelIntersection } from '../utils/panel-intersection';
 
 const MAX_DISPLACEMENT = 50;
 const MAX_SCROLL_BOOST = .45;
@@ -95,43 +96,47 @@ function bevelMap(doc: Document, width: number, height: number, radii: LensCorne
   const scale = height <= 192 ? 1 : Math.min(1, Math.sqrt((768 * 192) / (width * height)));
   canvas.width = Math.max(1, Math.min(768, Math.floor(width * scale)));
   canvas.height = Math.max(1, Math.min(768, Math.floor(height * scale)));
-  const context = canvas.getContext('2d');
-  if (!context) return;
-  paintDisplacementMap(context, width, height, radii, panel);
-  const url = canvas.toDataURL();
-  if (bevelMaps.size >= 16) bevelMaps.delete(bevelMaps.keys().next().value!);
-  bevelMaps.set(geometry, url);
-  return url;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    paintDisplacementMap(context, width, height, radii, panel);
+    const url = canvas.toDataURL();
+    if (bevelMaps.size >= 16) bevelMaps.delete(bevelMaps.keys().next().value!);
+    bevelMaps.set(geometry, url);
+    return url;
+  } finally {
+    // The filter keeps only the encoded map. Release the scratch pixels before
+    // allocating the next map during resize or repeated panel opens.
+    canvas.width = canvas.height = 0;
+  }
 }
 
 /** CSS exposes the probe only for full Lens panels. Offscreen rows never
  * mount an SVG filter, even when the virtualizer keeps their controls alive. */
-export const PanelRefraction = React.memo(function PanelRefraction({ thumb = false }: { thumb?: boolean }) {
+export const PanelRefraction = React.memo(function PanelRefraction({ thumb = false, separateRim = false }: {
+  thumb?: boolean;
+  separateRim?: boolean;
+}) {
   const probe = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const element = probe.current;
-    const host = element?.ownerDocument.defaultView;
-    if (!element || !host?.IntersectionObserver) return;
-    const observer = new host.IntersectionObserver(entries => {
-      setVisible(entries[entries.length - 1].isIntersecting);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
+    if (element) return observePanelIntersection(element, setVisible);
   }, []);
   return <>
     <span ref={probe} className="glass-panel-probe" aria-hidden="true" />
-    {visible && <GlassRefraction variant={thumb ? 'thumb' : 'panel'} />}
+    {visible && <GlassRefraction variant={thumb ? 'thumb' : 'panel'} separateRim={separateRim} />}
   </>;
 });
 
 /** Supplies a backdrop filter in the surface's own document, including popouts. */
-export function GlassRefraction({ variant: requested = 'adaptive', strength = 1, animatedStrength = false, scrollBackdrop, toneVideo }: {
+export function GlassRefraction({ variant: requested = 'adaptive', strength = 1, animatedStrength = false, scrollBackdrop, toneVideo, separateRim = false }: {
   variant?: 'adaptive' | 'panel' | 'thumb' | 'chrome';
   strength?: number;
   animatedStrength?: boolean;
   scrollBackdrop?: React.RefObject<HTMLElement | null>;
   toneVideo?: HTMLVideoElement;
+  separateRim?: boolean;
 }) {
   const id = `havvn-lens-${useId()}`;
   const box = useRef<HTMLSpanElement>(null);
@@ -239,7 +244,12 @@ export function GlassRefraction({ variant: requested = 'adaptive', strength = 1,
       // The box is display:none when the surface should use its CSS fallback.
       if (!element.offsetWidth || !element.offsetHeight) { setRimBottom(0); reset(); return; }
       const { material, appBackground } = doc.documentElement.dataset;
-      if (requested === 'chrome') setLiving(appBackground === 'living');
+      if (requested === 'chrome' && (appBackground === 'living') !== living) {
+        // Keep the CSS face until the matching filter can be installed.
+        reset();
+        setLiving(appBackground === 'living');
+        return;
+      }
       setRimBottom(material === 'lens' && appBackground && appBackground !== 'none' ? element.offsetHeight : 0);
       updateScale();
       updateMap();
@@ -252,7 +262,7 @@ export function GlassRefraction({ variant: requested = 'adaptive', strength = 1,
     observer.observe(element);
     const stopHighlight = surface.matches('.glass-lens-menu') ? installLensMenuHighlight(surface) : undefined;
     return () => { stopHighlight?.(); observer.disconnect(); if (frame) host.cancelAnimationFrame(frame); reset(); };
-  }, [id, maximumStrength, requested, variant]);
+  }, [id, living, maximumStrength, requested, variant]);
 
   useEffect(() => {
     const surface = box.current?.parentElement;
@@ -321,7 +331,8 @@ export function GlassRefraction({ variant: requested = 'adaptive', strength = 1,
     <feColorMatrix in="samples" values="3 -1.5 -1.5 0 0  -1.5 3 -1.5 0 0  -1.5 -1.5 3 0 0  0 0 0 1 0" result="spectrum" />
   </>;
 
-  return (
+  const panelRim = panel && spectrum && <span className="glass-panel-rim" aria-hidden="true" style={{ backdropFilter: `url("#${id}-rim")` }} />;
+  return <>
     <span ref={box} className="glass-refraction" data-panel-glass={panel ? '' : undefined} aria-hidden="true">
       <svg width="0" height="0" focusable="false">
         <defs>
@@ -375,7 +386,8 @@ export function GlassRefraction({ variant: requested = 'adaptive', strength = 1,
           </filter>}
         </defs>
       </svg>
-      {panel && spectrum && <span className="glass-panel-rim" style={{ backdropFilter: `url("#${id}-rim")` }} />}
+      {!separateRim && panelRim}
     </span>
-  );
+    {separateRim && panelRim}
+  </>;
 }

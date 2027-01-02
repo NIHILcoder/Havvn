@@ -2,7 +2,7 @@
  * Havvn Main App Component
  */
 
-import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense, lazy, startTransition } from 'react';
 import { HostToaster } from './utils/hostToast';
 import { TitleBar, PageId, FilterMode, RoomPresence, VoiceCallInfo, OnlinePerson } from './layout';
 import { CompletionPending, RoomSummary, RoomState } from '../shared/types';
@@ -100,13 +100,20 @@ const AppContent: React.FC = () => {
     try { return localStorage.getItem('startPage') === 'rooms' ? 'rooms' : 'downloads'; }
     catch { return 'downloads'; }
   });
-  const pageRef = useRef(currentPage); pageRef.current = currentPage;
+  const pageRef = useRef(currentPage);
+  useLayoutEffect(() => { pageRef.current = currentPage; }, [currentPage]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const seedingLibrary = useSeedingLibrary();
   const setCurrentPage = useCallback((page: PageId) => {
-    if (pageRef.current !== page) {
-      void pageLeave.run(() => { setLibraryOpen(false); setCurrentPageNow(page); });
-    } else if (page === 'downloads') setLibraryOpen(false);
+    if (pageRef.current === page) {
+      if (page === 'downloads') setLibraryOpen(false);
+      return;
+    }
+    void pageLeave.run(() => {
+      const navigate = () => { setLibraryOpen(false); setCurrentPageNow(page); };
+      if (page === 'rooms' || page === 'downloads') startTransition(navigate);
+      else navigate();
+    });
   }, []);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   // Torrent/magnet handed to us by the OS — passed to DownloadsPage to open the add dialog
@@ -566,7 +573,7 @@ const AppContent: React.FC = () => {
           activeRoomId={currentPage === 'rooms' ? activeRoomId : null}
         />}
 
-        <main className="main-content">
+        <main className="main-content" data-workspace-glass={currentPage === 'downloads' || currentPage === 'rooms' ? '' : undefined}>
           {settingsRecovery && <AlertBanner onDismiss={() => setSettingsRecovery(false)} dismissLabel={t('app.banner.dismiss')}>
             {t('settings.transfer.recoveryDesc')}{' '}
             <button type="button" onClick={() => setCurrentPage('settings')}>{t('settings.transfer.openSettings')}</button>

@@ -70,6 +70,7 @@ const RSSPage: React.FC = () => {
   const itemsRequest = useRef(0);
   useEffect(() => () => { itemsRequest.current += 1; }, []);
   const [itemSearch, setItemSearch] = useState('');
+  const itemSearchInput = useRef<HTMLInputElement>(null);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [downloadingGuids, setDownloadingGuids] = useState<Set<string>>(new Set());
@@ -622,16 +623,20 @@ const RSSPage: React.FC = () => {
                 <div className="items-search">
                   <Icon name="search" size={14} />
                   <input
+                    ref={itemSearchInput}
                     type="text"
                     className="items-search-input"
                     placeholder={t('rss.searchItems')}
+                    aria-label={t('rss.searchItems')}
                     value={itemSearch}
                     onChange={e => setItemSearch(e.target.value)}
                   />
                   {itemSearch && (
                     <button
+                      type="button"
                       className="items-search-clear"
-                      onClick={() => setItemSearch('')}
+                      onClick={() => { setItemSearch(''); itemSearchInput.current?.focus(); }}
+                      aria-label={t('rss.searchClear')}
                       title={t('rss.searchClear')}
                     >
                       <Icon name="x" size={13} />

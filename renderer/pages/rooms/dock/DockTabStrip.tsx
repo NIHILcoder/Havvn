@@ -80,6 +80,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { LensSelection } from '../../../components/LensSelection';
 import { useHostWindow, resolveHostWindow, portalTargetFor } from '../../../utils/hostWindow';
 import { useAnnounce } from '../../../utils/liveAnnouncer';
 import { DockTabMenu } from './DockTabMenu';
@@ -411,7 +412,7 @@ interface DockTabButtonProps {
   onTabDrag?: (e: React.DragEvent<HTMLButtonElement>) => void;
   onTabDragEnd?: (e: React.DragEvent<HTMLButtonElement>) => void;
   /** Opens the "Move to" menu at a point in the tab's own window. */
-  onOpenMenu?: (id: string, x: number, y: number) => void;
+  onOpenMenu?: (id: string, x: number, y: number, fromTab?: boolean) => void;
   /** Marks the tab while its menu is open (CSS keeps the ⋮ hint visible). */
   menuOpen?: boolean;
 }
@@ -466,7 +467,7 @@ export const DockTabButton = React.forwardRef<HTMLButtonElement, DockTabButtonPr
           e.preventDefault();
           e.stopPropagation();
           const r = hint.getBoundingClientRect();
-          onOpenMenu(tab.id, r.left, r.bottom + 2);
+          onOpenMenu(tab.id, r.left, r.bottom + 2, true);
           return;
         }
         if (!selected) onSelect(tab.id);
@@ -506,25 +507,25 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
 
   // The ONLY state in this component. Opening a menu is an interaction (once), not
   // a pointer move (~60Hz) — see the performance note in the file header.
-  const [menu, setMenu] = useState<{ panel: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ panel: string; x: number; y: number; fromTab: boolean; open: boolean } | null>(null);
 
   // Mirrored in a ref so closeMenu can stay identity-stable (it is a dependency of
   // the menu's own effects) and so the focus restore below is not a side effect
   // inside a state updater, which StrictMode is free to run twice.
   const openPanelRef = useRef<string | null>(null);
-  const openMenu = useCallback((panel: string, x: number, y: number) => {
+  const openMenu = useCallback((panel: string, x: number, y: number, fromTab = false) => {
     openPanelRef.current = panel;
-    setMenu({ panel, x, y });
+    setMenu({ panel, x, y, fromTab, open: true });
   }, []);
   const closeMenu = useCallback(() => {
     const panel = openPanelRef.current;
     openPanelRef.current = null;
-    setMenu(null);
+    setMenu(current => current?.open ? { ...current, open: false } : current);
     // Return focus to the tab the menu belongs to: a menu that closes onto <body>
     // strands a keyboard user exactly as a move without focus would. Skipped when
     // the tab has left this strip — the destination's focusPanelId owns that case.
     const el = panel ? btnRefs.current[panel] : null;
-    if (el && el.isConnected) el.focus();
+    if (el?.isConnected) el.focus({ preventScroll: true });
   }, []);
 
   // Tab rects, measured once per drag per strip PER LAYOUT. `dragover` fires ~60Hz
@@ -669,7 +670,7 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
       // Anchored at the tab's bottom-left, the keyboard equivalent of a right-click
       // at the pointer — so the menu appears attached to the thing it acts on.
       const r = el.getBoundingClientRect();
-      openMenu(id, r.left, r.bottom + 2);
+      openMenu(id, r.left, r.bottom + 2, true);
       return;
     }
     const idx = nextDockTabIndex(e, activeIndex, tabs.length);
@@ -698,12 +699,20 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
     el.focus();
   }, [focusWant]);
 
+  useEffect(() => {
+    if (menu && !tabs.some(tab => tab.id === menu.panel)) {
+      openPanelRef.current = null;
+      setMenu(null);
+    }
+  }, [menu, tabs]);
+
   // ── the menu ──────────────────────────────────────────────────────────────
   const menuNode = ((): React.ReactNode => {
-    if (!dock || !menu) return null;
+    if (!dock || !menu || !tabs.some(tab => tab.id === menu.panel)) return null;
     const { targets, actions } = buildDockMenuItems(dock, menu.panel, move);
     return (
       <DockTabMenu
+        key={menu.panel}
         idPrefix={`${idPrefix}-menu-${menu.panel}`}
         ariaLabel={dock.labels.tabMenu}
         groupLabel={dock.labels.moveTo}
@@ -711,7 +720,10 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
         actions={actions}
         x={menu.x}
         y={menu.y}
+        trigger={menu.fromTab ? btnRefs.current[menu.panel] : null}
+        open={menu.open}
         onClose={closeMenu}
+        onExited={() => setMenu(current => current === menu ? null : current)}
       />
     );
   })();
@@ -740,7 +752,7 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
           onTabDrag={dock ? onTabDrag : undefined}
           onTabDragEnd={dock ? onTabDragEnd : undefined}
           onOpenMenu={dock ? openMenu : undefined}
-          menuOpen={menu?.panel === tab.id}
+          menuOpen={menu?.open && menu.panel === tab.id}
         />
       ))}
       {/*
@@ -751,6 +763,7 @@ export const DockTabStrip: React.FC<DockTabStripProps> = ({
         Resolved inside the `menuNode &&` short-circuit so a closed menu never
         dereferences a body (undefined under the DOM-less test renderer).
       */}
+      {tabs.length > 1 && <LensSelection value={activeId} tabOrder={JSON.stringify(tabs.map(tab => tab.id))} />}
       {menu && menuNode && createPortal(menuNode, portalTargetFor(btnRefs.current[menu.panel], host))}
     </div>
   );

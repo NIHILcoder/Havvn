@@ -85,14 +85,16 @@ window.perfRoomTick = () => {
   window.perfEmit('onRoomUpdate', room);
 };
 window.perfNavigate = page => document.dispatchEvent(new KeyboardEvent('keydown', { code: page === 'rooms' ? 'Digit2' : 'Digit1', ctrlKey: true, bubbles: true }));
-if (!idle) {
+if (!idle && !window.__heavyInput) {
   let expected = performance.now() + 25;
   setInterval(() => { const now = performance.now(); perf.lag.push(Math.max(0, now - expected)); expected = now + 25; }, 25);
 }
-window.perfAppearance = preset => {
+window.perfAppearance = (preset, overrides) => {
   const appearance = require('../renderer/utils/appearance');
+  const prefs = { ...require('../shared/appearance').APPEARANCE_PRESETS[preset], ...overrides };
+  if (overrides) localStorage.setItem('havvn.appearance.v1', JSON.stringify(prefs));
   appearance.applyThemeGlass(undefined);
-  appearance.paintAppearance(require('../shared/appearance').APPEARANCE_PRESETS[preset]);
+  appearance.paintAppearance(prefs);
 };
 window.perfReset = () => { perf.renders = {}; perf.commits = []; perf.lag = []; perf.calls = {}; perf.tickMs = []; perf.boundary = null; };
 // Explicit fixture state: the profiler disables native background throttling.

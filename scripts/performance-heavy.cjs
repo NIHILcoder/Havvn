@@ -41,7 +41,7 @@ if (!process.versions.electron) {
     if (metrics.sourceSnapshot(root).sha256 !== source.sha256) throw Error('Sources changed during build');
     const results = [];
     for (let index = 1; index <= runs; index++) {
-      const file = path.join(output, `run-${index}.json`), env = { ...process.env, HAVVN_HEAVY: JSON.stringify({ scratch, file, index, cycles, cycleHoldMs, sections, budgetMs, verify, syncWork: process.argv.includes('--with-sync-work'), nodeExecutable: process.execPath, document: state, source: source.sha256, bundleHash }) }; delete env.ELECTRON_RUN_AS_NODE;
+      const file = path.join(output, `run-${index}.json`), env = { ...process.env, HAVVN_HEAVY: JSON.stringify({ scratch, file, index, cycles, cycleHoldMs, sections, budgetMs, verify, lens: process.argv.includes('--lens'), syncWork: process.argv.includes('--with-sync-work'), nodeExecutable: process.execPath, document: state, source: source.sha256, bundleHash }) }; delete env.ELECTRON_RUN_AS_NODE;
       await new Promise((resolve, reject) => {
         const child = cp.spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' }), timeout = setTimeout(() => child.kill(), budgetMs);
         child.on('error', reject); child.on('exit', code => { clearTimeout(timeout); code === 0 ? resolve() : reject(Error('Heavy UI run failed: ' + code)); });
@@ -66,26 +66,41 @@ if (!process.versions.electron) {
   app.whenReady().then(async () => {
     let powerScheme = null; try { powerScheme = cp.execFileSync('powercfg', ['/getactivescheme'], { windowsHide: true, encoding: 'utf8' }).match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/i)?.[0] ?? null; } catch { /* unavailable */ }
     const gpu = await app.getGPUInfo('basic').catch(() => null);
-    const conditions = { electron: process.versions.electron, chrome: process.versions.chrome, os: os.release(), cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, ram: os.totalmem(), onBattery: powerMonitor.isOnBatteryPower(), powerScheme, gpu: gpu?.gpuDevice?.map(device => ({ vendor: device.vendorId, device: device.deviceId, driver: device.driverVersion })) ?? null, viewport: [1200, 850], mode: 'unminified production React; actual UI; synthetic API; isolated hidden windows; forced GC retention diagnostic', effects: 'minimal; reduced motion', fixture: { downloads: 100, files: 1000, messages: 200, documentLines: 2002 }, cycles: input.cycles, cycleHoldMs: input.cycleHoldMs ?? 0, concurrentFilePreparation: input.syncWork ? '4x16MiB production snapshot queue during real video' : 'none' };
-    const rows = [], errors = [], save = () => write(input.file, { index: input.index, source: input.source, bundleHash: input.bundleHash, conditions, rows, errors });
+    const conditions = { electron: process.versions.electron, chrome: process.versions.chrome, os: os.release(), cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, ram: os.totalmem(), onBattery: powerMonitor.isOnBatteryPower(), powerScheme, gpu: gpu?.gpuDevice?.map(device => ({ vendor: device.vendorId, device: device.deviceId, driver: device.driverVersion })) ?? null, viewport: [1200, 850], mode: 'unminified production React; actual UI; synthetic API; isolated hidden windows; forced GC retention diagnostic', effects: input.lens ? 'full Lens; static living background' : 'minimal; reduced motion', fixture: { downloads: 100, files: 1000, messages: 200, documentLines: 2002 }, cycles: input.cycles, cycleHoldMs: input.cycleHoldMs ?? 0, concurrentFilePreparation: input.syncWork ? '4x16MiB production snapshot queue during real video' : 'none' };
+    const rows = [], errors = [], fixtureDiagnostics = [];
+    const save = () => write(input.file, { index: input.index, source: input.source, bundleHash: input.bundleHash, conditions, rows, errors, fixtureDiagnostics });
     for (const section of input.sections ?? ['rooms', 'documents', 'player', 'theme']) {
       console.log('Measuring heavy section: ' + section);
       const html = path.join(input.scratch, 'case.html'); fs.writeFileSync(html, '<html lang="en"><meta charset="utf-8"><div id="root"></div><script>window.__heavyInput=' + JSON.stringify({ document: input.document }) + '</script><script src="./bundle.js"></script></html>');
       const win = new BrowserWindow({ show: false, width: 1200, height: 850, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
       win.webContents.session.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(file|data|blob):/.test(details.url) }));
-      win.webContents.on('console-message', event => { if (event.level === 'error') { errors.push(event.message); console.error(event.message); } });
+      win.webContents.on('console-message', event => {
+        if (event.level !== 'error') return;
+        // Electron's own security-warning scanner attempts to parse every
+        // synthetic file resource name as an absolute URL. Record that internal
+        // diagnostic separately. The fixture still blocks external requests.
+        if (event.sourceId === 'node:electron/js2c/sandbox_bundle'
+            && event.message === "Uncaught (in promise) TypeError: Failed to construct 'URL': Invalid URL") {
+          fixtureDiagnostics.push({ section, message: event.message });
+          return;
+        }
+        errors.push(event.message);
+        console.error(event.sourceId, event.message);
+      });
       const run = code => win.webContents.executeJavaScript(code), until = async code => { const end = Date.now() + 15000; while (!await run(code)) { if (Date.now() > end) { save(); throw Error(section + ' UI deadline: ' + code + '; ' + await run('document.body.innerText.slice(0,1000)')); } await wait(20); } };
       win.webContents.debugger.attach('1.3'); const cdp = (method, args) => win.webContents.debugger.sendCommand(method, args);
-      const at = performance.now(); await win.loadFile(html); await until('!!window.perfResult&&!!document.querySelector(".download-item")'); await wait(300);
+      const at = performance.now();
+      await win.loadFile(html);
+      await until('!!window.perfResult&&!!document.querySelector(".download-item")'); await wait(300);
       const startupMs = performance.now() - at, startupModules = await run('window.__heavyModules||[]');
-      await run('perfAppearance("minimal")');
+      await run(input.lens ? 'perfAppearance("lens", { background: "living", motion: false })' : 'perfAppearance("minimal")');
       if (section === 'documents') { await run('perfNavigate("rooms")'); await until('!!document.querySelector("[data-editor-open]")'); }
       const closed = section === 'rooms' ? '!document.querySelector(".rooms-page")' : section === 'documents' ? '!document.querySelector(".room-workarea-modal")' : section === 'player' ? '!document.querySelector("video")' : '!document.querySelector(".ted")';
       const open = async () => {
         if (section === 'rooms') { await run('perfNavigate("rooms")'); await until('!!document.querySelector(".room-file")'); }
         if (section === 'documents') { await run('document.querySelector("[data-editor-open]").click()'); await until('!!document.querySelector("[data-docs-open]")'); await run('document.querySelector("[data-docs-open]").click()'); await until('!!document.querySelector("[data-docs-document]")'); await run('document.querySelector("[data-docs-document]").click()'); await until('!!document.querySelector(".cm-content")'); }
         if (section === 'player') { await run('document.querySelector(".download-item button[title=Watch]").click()'); await until('document.querySelector("video")?.readyState>=3'); await run('document.querySelector("video").play()'); }
-        if (section === 'theme') { await run('window.__heavyOpenTheme()'); await until('!!document.querySelector(".ted")'); await run('document.querySelector(".te-new").click()'); await until('!!document.querySelector(".ted-fields")'); }
+        if (section === 'theme') { await run('window.__heavyOpenTheme("edit")'); await until('!!document.querySelector(".ted .te-new")'); await run('document.querySelector(".te-new").click()'); await until('!!document.querySelector(".ted-fields")'); }
         await run('new Promise(resolve=>setTimeout(()=>setTimeout(resolve,0),0))');
       };
       const close = async () => {
@@ -95,8 +110,19 @@ if (!process.versions.electron) {
         if (section === 'theme') await run('document.querySelector(".ted button[title=Close]").click()');
         await until(closed);
       };
-      const snapshot = async () => { await wait(400); const media = await run('(()=>{const el=window.__heavyClosedVideo?.deref();return el?{paused:el.paused,src:el.getAttribute("src"),readyState:el.readyState,networkState:el.networkState}:null})()'); await cdp('HeapProfiler.collectGarbage'); await wait(60); await cdp('HeapProfiler.collectGarbage'); await wait(40); return { media, heap: await cdp('Runtime.getHeapUsage'), dom: await cdp('Memory.getDOMCounters'), ui: await run('perfResult()'), sessions: await run('window.__heavySessions') }; };
+      const processMemory = () => app.getAppMetrics().map(({ type, pid, memory }) => ({
+        type, pid, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null,
+      }));
+      const snapshot = async () => {
+        await wait(400);
+        const residentBeforeGc = processMemory();
+        const media = await run('(()=>{const el=window.__heavyClosedVideo?.deref();return el?{paused:el.paused,src:el.getAttribute("src"),readyState:el.readyState,networkState:el.networkState}:null})()');
+        await cdp('HeapProfiler.collectGarbage'); await wait(60);
+        await cdp('HeapProfiler.collectGarbage'); await wait(40);
+        return { residentBeforeGc, media, heap: await cdp('Runtime.getHeapUsage'), dom: await cdp('Memory.getDOMCounters'), ui: await run('perfResult()'), sessions: await run('window.__heavySessions') };
+      };
       const first = performance.now(); await open(); const coldOpenMs = performance.now() - first;
+      const coldOpenMemory = processMemory();
       let concurrentSync = null;
       if (section === 'player') {
         const from = await run('document.querySelector("video").currentTime'); await wait(200);
@@ -125,16 +151,21 @@ if (!process.versions.electron) {
       for (let i = 0; i < input.cycles; i++) {
         const began = performance.now(); await open(); const openMs = performance.now() - began;
         if (input.cycleHoldMs) await wait(input.cycleHoldMs);
-        const closing = performance.now(); await close();
-        const after = await snapshot(); cycles.push({ openMs, closeMs: performance.now() - closing, ...after });
+        const openMemory = processMemory();
+        const closing = performance.now(); await close(); const closeMs = performance.now() - closing;
+        const after = await snapshot(); cycles.push({ openMs, closeMs, openMemory, ...after });
         assert.deepEqual(after.ui.subscriptions, warmed.ui.subscriptions, 'Subscriptions return after ' + section);
         assert.equal(after.sessions.active, 0, 'Document sessions released');
+        if (section === 'player' && after.media) {
+          assert(after.media.paused && after.media.src === null && after.media.readyState === 0,
+            'Closed video releases its source while Chromium retains the detached element');
+        }
         if (input.cycleHoldMs && (i + 1) % 10 === 0) console.log(section + ': ' + (i + 1) + '/' + input.cycles + ' cycles, subscriptions and sessions released');
       }
       const beforeIdle = await run('perfResult().calls'); await wait(850); const afterIdle = await run('perfResult().calls');
       if (section === 'documents') assert.equal(afterIdle['rooms.documents.poll'], beforeIdle['rooms.documents.poll'], 'Closed editor stops polling');
       if (section === 'theme') assert(await run('!document.documentElement.dataset.teDock'), 'Theme editor releases dock reservation');
-      const row = { section, startupMs, startupModules, coldOpenMs, warmed, cycles, concurrentSync, modules: await run('window.__heavyModules||[]'), resources: await cdp('Page.getResourceTree') }; row.retention = heavy.retention(row); rows.push(row); save();
+      const row = { section, startupMs, startupModules, coldOpenMs, coldOpenMemory, warmed, cycles, concurrentSync, modules: await run('window.__heavyModules||[]'), resources: await cdp('Page.getResourceTree') }; row.retention = heavy.retention(row); rows.push(row); save();
       if (input.verify) {
         assert.equal(startupModules.length, 0, 'Heavy modules stay out of startup');
         assert(row.retention.growthMiB < 2 && row.retention.slopeMiBPerCycle < .25, section + ' retained heap grows after warming');

@@ -97,6 +97,18 @@ module.exports = async function checkLibrary({ app, win, run, wait, root }) {
   await run(`paint({quality:'light'});void 0`);
   await wait(`!count('.watch-history-page feDisplacementMap')`);
   assert.equal(await run('calls.length'), 0);
+  if (process.argv.includes('--interface-audit')) {
+    const { themes, applyAuditTheme } = require('./interface-audit-theme.cjs');
+    for (const palette of themes) {
+      await applyAuditTheme(run, palette);
+      if (palette.profile) await wait("document.documentElement.hasAttribute('data-app-video-ready')");
+      for (const width of [1120, 400]) {
+        win.setContentSize(width,780);
+        await capture(`audit-${palette.name}-${width}-library`);
+        assert.ok(await run(`viewport.scrollWidth<=viewport.clientWidth+1`));
+      }
+    }
+  }
   await run('stopMotion();reactRoot.unmount()');
   console.log('PASS library lens, actions, keyboard, 120 items, idle, narrow and light modes', out);
 };

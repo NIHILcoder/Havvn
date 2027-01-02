@@ -6,23 +6,58 @@ html .search-query-input {
   min-width: 0;
 }
 html .search-query-input > .search-input { border: 0; clip-path: none; background: transparent; min-height: 36px; }
-html :is(.input,.input-compact,.stg-text,.form-input,.field-input,.search-input,.modern-search-input,.number-input > input):focus-visible {
-  outline: 2px solid var(--color-border-focus);
-  outline-offset: -2px;
-  box-shadow: none;
+:is(input:where(:not([type]), [type="text"], [type="search"], [type="password"], [type="email"],
+  [type="url"], [type="tel"], [type="number"], [type="date"], [type="time"], [type="datetime-local"]),
+  textarea, .cm-textfield) {
+  html &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    html[data-material]:not([data-material="solid"]) & {
+      background: var(--ap-field-face);
+      border-radius: var(--ap-radius-inputs, 12px);
+      clip-path: none;
+
+      &::placeholder { color: var(--color-text-secondary); }
+    }
+  }
 }
-html :is(.search-box, .modern-search-box, .search-query-input, .refine-wrap, .min-seeds,
+:is(.search-box, .modern-search-box, .search-query-input, .refine-wrap, .min-seeds,
   .stg-num, .hd-search, .server-console-input, .rooms-lobby-search, .room-file-search,
   .room-chat-search, .tcm-file-search, .tsm-input-wrap, .items-search, .media-library-search label) {
-  &:has(input:focus-visible) {
+  &:has(> input:focus-visible, > .number-input > input:focus-visible) {
     border-color: var(--color-border-focus);
     outline: 2px solid var(--color-border-focus);
     outline-offset: -2px;
     box-shadow: none;
   }
-  & input:focus-visible {
+  & > input:focus-visible, & > .number-input > input:focus-visible {
     outline: none;
     box-shadow: none;
+  }
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    html[data-material]:not([data-material="solid"]) & {
+      background: var(--ap-field-face);
+      border-radius: var(--ap-radius-inputs, 14px);
+      clip-path: none;
+
+      & > input, & > .number-input > input {
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+      }
+    }
+  }
+}
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-material="lens"][data-glass-scopes~="panels"] .room-chat-compose-row:has(> .room-chat-input) {
+    & > .room-chat-input:focus-visible { outline: none; }
+    &:has(> .room-chat-input:focus-visible) {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: -2px;
+    }
   }
 }
 html .custom-select-trigger:focus-visible { outline: none; border-color: var(--color-border-focus); box-shadow: inset 0 0 0 1px var(--color-border-focus); }

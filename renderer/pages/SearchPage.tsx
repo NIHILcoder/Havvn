@@ -246,6 +246,7 @@ const SearchPage: React.FC<{ onShowDownload?: (id: string) => void }> = ({ onSho
   const [history, setHistory] = useState<string[]>(loadHistory);
 
   const searchContentRef = useRef<HTMLDivElement>(null);
+  const refineInput = useRef<HTMLInputElement>(null);
   const scrollParentRef = useRef<HTMLDivElement>(null);
   const scrollPosition = useRef(restored?.scrollTop ?? 0);
   const latestSession = useRef<SearchSession>(null!);
@@ -939,6 +940,7 @@ const SearchPage: React.FC<{ onShowDownload?: (id: string) => void }> = ({ onSho
                 <div className="refine-wrap">
                   <Icon name="filter" size={14} />
                   <input
+                    ref={refineInput}
                     type="text"
                     className="refine-input"
                     aria-label={t('search.refine')}
@@ -947,7 +949,8 @@ const SearchPage: React.FC<{ onShowDownload?: (id: string) => void }> = ({ onSho
                     onChange={e => setRefine(e.target.value)}
                   />
                   {refine && (
-                    <button type="button" className="refine-clear" aria-label={t('downloads.clearSearch')} onClick={() => setRefine('')}>
+                    <button type="button" className="refine-clear" aria-label={t('downloads.clearSearch')}
+                      onClick={() => { setRefine(''); refineInput.current?.focus(); }}>
                       <Icon name="x" size={12} />
                     </button>
                   )}

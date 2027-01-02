@@ -565,16 +565,8 @@
 .player-track-notice .player-sub-item { white-space: normal; }
 .player-header { position: relative; }
 .player-track-menu { position: static; }
-.player-track-menu > .player-sub-panel { right: 12px; top: calc(100% + 4px); width: 320px; min-width: 0; max-width: calc(100% - 24px); }
 .player-header { gap: 8px; }
 .player-title { flex: 1; }
-.player-track-menu { anchor-scope: --player-trigger; }
-.player-track-menu > button { anchor-name: --player-trigger; }
-.player-track-menu > .player-sub-panel {
-  position-anchor: --player-trigger;
-  right: clamp(12px, anchor(right), 100% - 332px);
-  max-height: min(320px, 52vh);
-}
 .player-menu-title {
   font-size: 13px;
   color: var(--color-text-primary);
@@ -594,7 +586,6 @@
   .player-title-icon { display: none; }
   .player-header { flex-wrap: wrap; }
   .player-title { flex-basis: 100%; }
-  .player-track-menu > .player-sub-panel { max-height: 42vh; }
 }
 html[data-material="lens"][data-glass-scopes~="player"] .player-modal {
   & .player-header { background: linear-gradient(120deg, color-mix(in srgb, var(--ap-surface-glint) 5%, transparent), transparent); }

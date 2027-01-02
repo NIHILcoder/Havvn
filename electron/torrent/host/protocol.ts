@@ -17,6 +17,7 @@ export interface InitMsg {
   env: HostEnv;
   blocks?: import('../../../shared/effective-settings').TransferBlock[];
   economy?: boolean;
+  ipBlocklist?: Array<[number, number]>;
 }
 export interface ResourcePolicyMsg { kind: 'resource-policy'; economy: boolean }
 export interface TransferPolicyMsg { kind: 'transfer-policy'; blocks: import('../../../shared/effective-settings').TransferBlock[] }

@@ -495,14 +495,7 @@
 .room-lan button:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   html[data-material="lens"][data-glass-scopes~="panels"] {
-    & .dock-panel-lan {
-      background: var(--ap-workspace-fill);
-      border-radius: var(--ap-radius-panels, 22px);
-      box-shadow: inset 0 1px var(--ap-rim);
-      overflow-y: auto;
-      scrollbar-width: thin;
-    }
-    & .dock-panel-lan::before, & .dock-panel-lan::after { content: none; }
+    & .dock-panel-lan { overflow-y: auto; scrollbar-width: thin; }
     & .room-lan-self { border-radius: 18px; padding: 10px; }
     & .room-lan-self .room-lan-ip { border-radius: 12px; max-width: 100%; min-height: 34px; }
     & .room-lan :is(.room-lan-btn, .room-lan-join, .room-lan-gear, .room-lan-tool) { border-radius: 99px; min-height: 32px; }

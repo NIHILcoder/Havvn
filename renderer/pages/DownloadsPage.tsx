@@ -4,7 +4,7 @@
  * Main downloads management page with compact/detailed view modes.
  */
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useStore } from 'zustand';
 import { CompletionAction, type DownloadDefaults } from '../../shared/types';
@@ -15,19 +15,12 @@ import {
   Icon,
   ToastContainer,
   EmptyState,
-  FilePreview,
   ContextMenu,
   DropdownMenu,
-  TorrentFileSelector,
-  TorrentSearchModal,
-  TorrentControlModal,
   StreamPlayerModal,
-  ShareLinkModal,
-  ShareToRoomModal,
   useConfirm,
 } from '../components';
 import './DownloadsPage.css';
-import { AutomationDraftModal } from '../components/AutomationDraftModal';
 import { GlassRefraction } from '../components/GlassRefraction';
 import type { ContextMenuAnchor } from '../components/ContextMenu';
 import { automationDraft, type AutomationDraft } from '../../shared/automation-draft';
@@ -45,8 +38,7 @@ import { isModalOpen } from '../components/Modal';
 import { compileDownloadView, type DownloadViewConditions, type DownloadViewConfig } from '../../shared/download-views';
 import { useDownloadViews } from '../utils/download-views';
 import { firstSteps } from '../utils/first-steps';
-import { AddDownloadsModal, type AddDownloadsDraft } from '../components/AddDownloadsModal';
-import { DownloadDeletionModal } from '../components/DownloadDeletionModal';
+import type { AddDownloadsDraft } from '../components/AddDownloadsModal';
 import { ADD_QUEUE_LIMIT, sourceIdentity, type DownloadSource } from '../../shared/download-source-queue';
 import { runDownloadBatch, downloadBatchState, type BatchAction } from '../state/download-batch';
 import { pageLeave } from '../state/page-leave';
@@ -64,8 +56,17 @@ import type { SeedRestoreResult } from '../../shared/seeding-library';
 
 import { isRoomPublicationPath } from '../../shared/room-publications';
 import type { PublicShare } from '../../shared/public-shares';
-import { PublicSharesPanel } from './PublicSharesPanel';
 
+const AddDownloadsModal = lazy(() => import('../components/AddDownloadsModal').then(module => ({ default: module.AddDownloadsModal })));
+const AutomationDraftModal = lazy(() => import('../components/AutomationDraftModal').then(module => ({ default: module.AutomationDraftModal })));
+const DownloadDeletionModal = lazy(() => import('../components/DownloadDeletionModal').then(module => ({ default: module.DownloadDeletionModal })));
+const FilePreview = lazy(() => import('../components/FilePreview').then(module => ({ default: module.FilePreview })));
+const PublicSharesPanel = lazy(() => import('./PublicSharesPanel').then(module => ({ default: module.PublicSharesPanel })));
+const ShareLinkModal = lazy(() => import('../components/ShareLinkModal').then(module => ({ default: module.ShareLinkModal })));
+const ShareToRoomModal = lazy(() => import('../components/RoomShareModals').then(module => ({ default: module.ShareToRoomModal })));
+const TorrentControlModal = lazy(() => import('../components/TorrentControlModal'));
+const TorrentFileSelector = lazy(() => import('../components/TorrentFileSelector').then(module => ({ default: module.TorrentFileSelector })));
+const TorrentSearchModal = lazy(() => import('../components/TorrentSearchModal').then(module => ({ default: module.TorrentSearchModal })));
 
 interface DownloadsPageProps {
   seedingLibrary?: ReturnType<typeof useSeedingLibrary>;
@@ -981,14 +982,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       .forEach(rowVirtualizer.measureElement);
   }, [viewMode, rowVirtualizer]);
 
-  if (loading || (seedingLibrary?.available && !seedingLibrary.failed && !seedingLibrary.state)) {
-    return (
-      <div className="page-loading">
-        <span className="spinner spinner-lg" />
-        <p>{t('downloads.loadingDownloads')}</p>
-      </div>
-    );
-  }
+  const pageLoading = loading || (seedingLibrary?.available && !seedingLibrary.failed && !seedingLibrary.state);
 
   return (
     <div
@@ -998,7 +992,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className="page-header">
+      <div className="page-header workspace-glass-toolbar">
         <GlassRefraction variant="chrome" strength={.92} animatedStrength />
         <div className="page-title-block">
           <h1 className="page-title" ref={pageHeading} tabIndex={-1}>{t(libraryOpen ? 'seedArchive.title' : 'downloads.title')}</h1>
@@ -1006,7 +1000,7 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
             <DownloadSubtitle />
           )}
         </div>
-        <div className="page-actions">
+        <div className="page-actions" ref={node => { if (node) node.inert = !!pageLoading; }}>
           {libraryOpen ? (
             <Button variant="secondary" size="sm" icon={<Icon name="arrow-left" size={16} />} onClick={() => setLibraryOpen(false)}>
               {t('seedArchive.back')}
@@ -1036,8 +1030,10 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
         </div>
       </div>
       {onPublicShare && (showPublicShares || publicShare) && (
-        <PublicSharesPanel share={publicShare ?? null} onShare={onPublicShare}
-          onClose={() => { onPublicShare(null); setShowPublicShares(false); }} />
+        <Suspense fallback={null}>
+          <PublicSharesPanel share={publicShare ?? null} onShare={onPublicShare}
+            onClose={() => { onPublicShare(null); setShowPublicShares(false); }} />
+        </Suspense>
       )}
       {showCompletionActions && <Modal title={t('downloads.onDone')} icon="power" onClose={() => setShowCompletionActions(false)}><div className="downloads-completion-actions">{onDoneAvailable.map(action => <Button key={action} variant={action === onDoneAction ? 'primary' : 'secondary'} onClick={() => { setShowCompletionActions(false); void handleSelectOnDone(action); }}>{onDoneLabel(action)}</Button>)}</div></Modal>}
       {helpId && <DownloadHelpModal key={helpId} id={helpId} onClose={() => setHelpId(null)} onOpenEvents={onOpenEvents} canOpenSettings={!!onOpenSetting} onAction={async action => {
@@ -1055,7 +1051,12 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
         else setShowSpeedLimits(true);
       }} />}
       {showSpeedLimits && <Modal title={t('effective.title')} icon="gauge" size="lg" onClose={() => setShowSpeedLimits(false)}><EffectiveLimits compact /></Modal>}
-      <div className="page-content">
+      {pageLoading ? (
+        <div className="page-loading" role="status">
+          <span className="spinner spinner-lg" />
+          <p>{t('downloads.loadingDownloads')}</p>
+        </div>
+      ) : <div className="page-content">
         {libraryOpen && seedingLibrary ? <SeedingLibraryPanel library={seedingLibrary} hidden={downloads.filter(download => hiddenIds.has(download.id))}
           onShow={id => changeSeedingVisibility(id, false)} onPause={handlePause} onResume={handleResume} onRestored={handleSeedRestored} /> : <>
         <DownloadViewsBar config={viewConfig} onApply={applyViewConfig}
@@ -1274,70 +1275,74 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
         )}
         </>}
 
-        {previewId && (
-          <FilePreview
-            downloadId={previewId}
-            onClose={() => setPreviewId(null)}
-          />
-        )}
+        <Suspense fallback={null}>
+          {previewId && (
+            <FilePreview
+              downloadId={previewId}
+              onClose={() => setPreviewId(null)}
+            />
+          )}
 
-        {/* Search torrents without leaving the add flow */}
-        {showSearch && (
-          <TorrentSearchModal
-            onClose={() => setShowSearch(false)}
-            onShowDownload={onShowAddedDownload && (id => {
-              setShowSearch(false);
-              onShowAddedDownload(id);
-            })}
-            onAdd={async (request) => {
-              const download = await window.api.addDownload(request);
-              firstSteps.downloadAdded(download.id);
-              // De-dupe by id, as the file-selector path does: a re-add of a
-              // previously failed download returns the EXISTING record.
-              setDownloads((prev) => [download, ...prev.filter((d) => d.id !== download.id)]);
-              if (!onShowAddedDownload) addToast(`${t('downloads.downloadAddedWith')} ${request.name || ''}`.trim(), 'success');
-              return download;
-            }}
-          />
-        )}
+          {/* Search torrents without leaving the add flow */}
+          {showSearch && (
+            <TorrentSearchModal
+              onClose={() => setShowSearch(false)}
+              onShowDownload={onShowAddedDownload && (id => {
+                setShowSearch(false);
+                onShowAddedDownload(id);
+              })}
+              onAdd={async (request) => {
+                const download = await window.api.addDownload(request);
+                firstSteps.downloadAdded(download.id);
+                // De-dupe by id, as the file-selector path does: a re-add of a
+                // previously failed download returns the EXISTING record.
+                setDownloads((prev) => [download, ...prev.filter((d) => d.id !== download.id)]);
+                if (!onShowAddedDownload) addToast(`${t('downloads.downloadAddedWith')} ${request.name || ''}`.trim(), 'success');
+                return download;
+              }}
+            />
+          )}
 
-        {/* Torrent File Selector */}
-        {deletionId && <DownloadDeletionModal id={deletionId} onClose={() => setDeletionId(null)} onRemoved={(result, deleted) => {
-          setDownloads(prev => prev.filter(download => download.id !== deletionId)); setDeletionId(null);
-          addToast(t(deleted ? 'downloads.removedWithFiles' : 'downloads.removedKeepFiles'), 'success');
-          if (result.unavailable) addToast(t(`undo.error.${result.unavailable}`), 'warning');
-          if (result.archiveUnavailable) addToast(t('seedArchive.saveFailed'), 'warning');
-        }} />}
-        {showAddLink && (
-          <AddDownloadsModal initialFiles={initialSources} draft={addDraft?.current}
-            onOpenHavvn={onOpenHavvn ? async draft => {
-              const previous = addDraft?.current ?? null;
-              if (addDraft) addDraft.current = draft;
-              if (await onOpenHavvn()) setShowAddLink(false);
-              else if (addDraft?.current === draft) addDraft.current = previous;
-            } : undefined}
-            onClose={() => { if (addDraft) addDraft.current = null; setShowAddLink(false); }}
-            onConfirm={sources => { if (addDraft) addDraft.current = null; startSources(sources); }} />
-        )}
-        {showFileSelector && pendingTorrent && (
-          <TorrentFileSelector
-            key={pendingTorrent.path || pendingTorrent.magnetUri}
-            queueNote={queueProgress.total > 1 ? t('downloads.queue.position').replace('{current}', String(queueProgress.position)).replace('{total}', String(queueProgress.total)) : undefined}
-            onSkip={queueProgress.total > 1 ? advanceSource : undefined}
-            torrentPath={pendingTorrent.path}
-            magnetUri={pendingTorrent.magnetUri}
-            onConfirm={handleFileSelectionConfirm}
-            allowCategory
-            onCancel={handleFileSelectorCancel}
-          />
-        )}
-      </div>
+          {/* Torrent File Selector */}
+          {deletionId && <DownloadDeletionModal id={deletionId} onClose={() => setDeletionId(null)} onRemoved={(result, deleted) => {
+            setDownloads(prev => prev.filter(download => download.id !== deletionId)); setDeletionId(null);
+            addToast(t(deleted ? 'downloads.removedWithFiles' : 'downloads.removedKeepFiles'), 'success');
+            if (result.unavailable) addToast(t(`undo.error.${result.unavailable}`), 'warning');
+            if (result.archiveUnavailable) addToast(t('seedArchive.saveFailed'), 'warning');
+          }} />}
+          {showAddLink && (
+            <AddDownloadsModal initialFiles={initialSources} draft={addDraft?.current}
+              onOpenHavvn={onOpenHavvn ? async draft => {
+                const previous = addDraft?.current ?? null;
+                if (addDraft) addDraft.current = draft;
+                if (await onOpenHavvn()) setShowAddLink(false);
+                else if (addDraft?.current === draft) addDraft.current = previous;
+              } : undefined}
+              onClose={() => { if (addDraft) addDraft.current = null; setShowAddLink(false); }}
+              onConfirm={sources => { if (addDraft) addDraft.current = null; startSources(sources); }} />
+          )}
+          {showFileSelector && pendingTorrent && (
+            <TorrentFileSelector
+              key={pendingTorrent.path || pendingTorrent.magnetUri}
+              queueNote={queueProgress.total > 1 ? t('downloads.queue.position').replace('{current}', String(queueProgress.position)).replace('{total}', String(queueProgress.total)) : undefined}
+              onSkip={queueProgress.total > 1 ? advanceSource : undefined}
+              torrentPath={pendingTorrent.path}
+              magnetUri={pendingTorrent.magnetUri}
+              onConfirm={handleFileSelectionConfirm}
+              allowCategory
+              onCancel={handleFileSelectorCancel}
+            />
+          )}
+        </Suspense>
+      </div>}
 
       {/* Toast Notifications */}
       <ToastContainer toasts={toasts} onClose={removeToast} />
 
       {/* Context Menu */}
-      {automation && <AutomationDraftModal draft={automation} onClose={() => setAutomation(null)} />}
+      {automation && <Suspense fallback={null}>
+        <AutomationDraftModal draft={automation} onClose={() => setAutomation(null)} />
+      </Suspense>}
       {contextMenu && (
         <ContextMenu
           autoFocus
@@ -1483,14 +1488,16 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       )}
 
       {/* Torrent Control Modal */}
-      {controlModalDownload && (
-        <TorrentControlModal
-          key={controlModalDownload.id}
-          download={controlModalDownload}
-          onClose={() => setControlModalId(null)}
-          onUpdate={loadDownloads}
-        />
-      )}
+      <Suspense fallback={null}>
+        {controlModalDownload && (
+          <TorrentControlModal
+            key={controlModalDownload.id}
+            download={controlModalDownload}
+            onClose={() => setControlModalId(null)}
+            onUpdate={loadDownloads}
+          />
+        )}
+      </Suspense>
 
       {/* In-app stream player */}
       {streamModalDownload && (
@@ -1502,32 +1509,34 @@ const DownloadsPage: React.FC<DownloadsPageProps> = ({
       )}
 
       {/* Share link */}
-      {directFile && <DirectShareModal accessOnly={directFile.accessOnly} downloadId={directFile.downloadId} onClose={() => setDirectFile(null)}
-        onPeerLink={directFile.downloadId ? () => { setShareModalId(directFile.downloadId!); setDirectFile(null); } : undefined} />}
-      {PUBLIC_BROWSER_SHARING_ENABLED && shareModalDownload && (
-        <ShareLinkModal
-          downloadId={shareModalDownload.id}
-          downloadName={shareModalDownload.name}
-          onClose={() => setShareModalId(null)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {directFile && <DirectShareModal accessOnly={directFile.accessOnly} downloadId={directFile.downloadId} onClose={() => setDirectFile(null)}
+          onPeerLink={directFile.downloadId ? () => { setShareModalId(directFile.downloadId!); setDirectFile(null); } : undefined} />}
+        {PUBLIC_BROWSER_SHARING_ENABLED && shareModalDownload && (
+          <ShareLinkModal
+            downloadId={shareModalDownload.id}
+            downloadName={shareModalDownload.name}
+            onClose={() => setShareModalId(null)}
+          />
+        )}
 
-      {/* Share to room (Phase-5 cross-link) */}
-      {shareRoomDownload && (
-        <ShareToRoomModal
-          downloadId={shareRoomDownload.id}
-          downloadName={shareRoomDownload.name}
-          canShare={
-            (shareRoomProgress ?? shareRoomDownload.progress) >= 1 ||
-            ['completed', 'seeding'].includes(shareRoomDownload.status)
-          }
-          onClose={() => setShareRoomId(null)}
-          onShareLink={() => {
-            setDirectFile({ downloadId: shareRoomDownload.id });
-            setShareRoomId(null);
-          }}
-        />
-      )}
+        {/* Share to room (Phase-5 cross-link) */}
+        {shareRoomDownload && (
+          <ShareToRoomModal
+            downloadId={shareRoomDownload.id}
+            downloadName={shareRoomDownload.name}
+            canShare={
+              (shareRoomProgress ?? shareRoomDownload.progress) >= 1 ||
+              ['completed', 'seeding'].includes(shareRoomDownload.status)
+            }
+            onClose={() => setShareRoomId(null)}
+            onShareLink={() => {
+              setDirectFile({ downloadId: shareRoomDownload.id });
+              setShareRoomId(null);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

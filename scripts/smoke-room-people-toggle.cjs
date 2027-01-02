@@ -18,7 +18,8 @@ if (!process.versions.electron) {
     win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, width: voiceReview ? 240 : 420, height: 600, webPreferences: { backgroundThrottling: false } } }));
     const errors = []; win.webContents.on('console-message', d => { if (d.level === 'error') { errors.push(d.message); console.error('Renderer:', d.message); } });
     const css = require('./smoke-ui-fonts.cjs')(root) + ['renderer/styles/variables.css', 'renderer/styles/base.css', 'renderer/styles/components.css', 'renderer/pages/RoomsPage.css', 'renderer/pages/rooms/dock/DockZone.css', 'renderer/pages/rooms/dock/DockTabStrip.css', 'renderer/pages/rooms/dock/DockTabMenu.css', 'renderer/pages/rooms/RoomWorkspaceGlass.css', 'renderer/pages/rooms/RoomWatch.css', 'renderer/components/Modal.css', 'renderer/components/Select.css', 'renderer/components/NumberInput.css', 'renderer/components/ProfileCard.css', 'renderer/styles/appearance-scenes.css', 'renderer/styles/appearance.css',
-      ...(tabsReview || voiceReview ? ['renderer/pages/rooms/RoomLobby.css', 'renderer/components/Tabs.css'] : [])]
+      ...(tabsReview || voiceReview ? ['renderer/pages/rooms/RoomLobby.css', 'renderer/components/Tabs.css'] : []),
+      ...(tabsReview ? ['renderer/pages/rooms/dock/DockSoloHandle.css'] : [])]
       .map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(out, 'people.html');
     fs.writeFileSync(html, `<html data-theme="dark"><style>${css}\n#root{container:room / inline-size;height:100dvh;padding:20px}*{transition:none!important;animation:none!important}</style><div id=root></div></html>`);
@@ -29,9 +30,12 @@ if (!process.versions.electron) {
       var dict=JSON.parse(fs.readFileSync(path.join(root,'renderer/i18n/ru.json'),'utf8')),t=k=>dict[k]||k,cache={},notes=[],mounts={},unmounts={},announcements=[],popups={};
       var allowed=true, confirms=[], memberActions=[];
       var toast=Object.assign(v=>notes.push(v),{error:v=>notes.push(v),success:v=>notes.push(v)});
-      function fixturePanel(id){return function Panel(){React.useEffect(()=>{mounts[id]=(mounts[id]||0)+1;return()=>{unmounts[id]=(unmounts[id]||0)+1;};},[]);
-        if (${tabsReview} && (id==='chat'||id==='files')) return React.createElement('div',{'data-fixture-body':id,className:'room-files-empty room-files-empty-compact'},
-          t(id==='chat'?'rooms.chatEmpty':'rooms.sync.noFiles'));
+      function fixturePanel(id){return function Panel({soloHandle}){React.useEffect(()=>{mounts[id]=(mounts[id]||0)+1;return()=>{unmounts[id]=(unmounts[id]||0)+1;};},[]);
+        if (${tabsReview} && id==='chat') return React.createElement('div',{className:'room-section room-chat-section'},
+          soloHandle,
+          React.createElement('div',{'data-fixture-body':id,className:'room-chat'},t('rooms.chatEmpty')));
+        if (${tabsReview} && id==='files') return React.createElement('div',{'data-fixture-body':id,className:'room-files-empty room-files-empty-compact'},
+          t('rooms.sync.noFiles'));
         return React.createElement('div',{'data-fixture-body':id},id);};}
       function WindowHost({frameName,children,onRealm}){var child=popups[frameName];React.useLayoutEffect(()=>{onRealm(child);return()=>onRealm(null);},[frameName]);return dom.createPortal(children,child.document.body);}
       function load(p){if(cache[p])return cache[p].exports;var m={exports:{}};cache[p]=m;var source=fs.readFileSync(p,'utf8');

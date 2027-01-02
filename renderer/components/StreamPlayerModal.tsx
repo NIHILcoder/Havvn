@@ -120,6 +120,7 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
   // Custom Ember controls: the media element remounts per stream URL, so it is
   // captured via a callback ref; the stage wrapper is the fullscreen target.
   const [mediaEl, setMediaEl] = useState<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const cancelMediaRestore = useRef<(() => void) | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [preferences, setPreferences] = useState(loadPlayerPreferences);
   const [choiceRevision, setChoiceRevision] = useState(0);
@@ -271,8 +272,7 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
   useEffect(() => { activeIndexRef.current = activeIndex; }, [activeIndex]);
   useEffect(() => {
     return () => {
-      // The modal removes the element without pausing — exit PiP explicitly so
-      // closing never strands a floating frame on Chromium's auto-close timing.
+      // Exit PiP explicitly so closing never strands a floating frame.
       if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
       const idx = activeIndexRef.current;
       if (historyPlayback) void window.api.historyPlayback.stop(downloadId);
@@ -347,6 +347,18 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
       window.removeEventListener('pagehide', flush); save(true);
     };
   }, [mediaEl, posKeyBase, files, downloadId, downloadName, transcoded]);
+
+  useEffect(() => {
+    if (!mediaEl) return;
+    return () => {
+      // The position effect above flushes before the source is reset. A
+      // connected element can still be active during a Strict Mode replay.
+      if (mediaEl.isConnected) return;
+      mediaEl.pause();
+      mediaEl.removeAttribute('src');
+      mediaEl.load();
+    };
+  }, [mediaEl]);
 
   const selectFile = useCallback((index: number) => {
     if (index === activeIndex) return;
@@ -654,6 +666,8 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
    * would be a bug wearing the same clothes as the fix.
    */
   const attachMedia = useCallback((el: HTMLMediaElement | null) => {
+    cancelMediaRestore.current?.();
+    cancelMediaRestore.current = null;
     setMediaEl(el);
     const offset = timelineOffsetRef.current;
     if (el && streamIndexRef.current !== null) mediaPositions.current.set(el, { index: streamIndexRef.current, offset });
@@ -664,6 +678,7 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
     mediaResumeTargets.current.set(el, want);
     el.autoplay = !want.paused;
     const apply = () => {
+      cancelMediaRestore.current = null;
       // Seeking before metadata is ignored by the element, so wait for it when the
       // fresh copy has not read the stream yet.
       const relativeTime = Math.max(0, want.time - offset);
@@ -678,7 +693,10 @@ export const StreamPlayerModal: React.FC<StreamPlayerModalProps> = ({ downloadId
       else void el.play().catch(() => { /* autoplay refused — the controls still work */ });
     };
     if (el.readyState >= 1) apply();
-    else el.addEventListener('loadedmetadata', apply, { once: true });
+    else {
+      el.addEventListener('loadedmetadata', apply, { once: true });
+      cancelMediaRestore.current = () => el.removeEventListener('loadedmetadata', apply);
+    }
   }, []);
 
   /** Detach / bring home. Playback is captured HERE, before React tears the old

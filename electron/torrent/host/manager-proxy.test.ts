@@ -1,15 +1,18 @@
 import { EventEmitter } from 'node:events';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { AppSettings } from '../../../shared/types';
+import type { AppSettings, Download, PrivacyConfig } from '../../../shared/types';
 
-interface FakeMessage { kind: string; id?: number; method?: string; args?: unknown[]; result?: unknown; blocks?: string[] }
+interface FakeMessage { kind: string; id?: number; method?: string; args?: unknown[]; result?: unknown; blocks?: string[]; ipBlocklist?: Array<[number, number]> }
 interface FakeChild extends EventEmitter {
   postMessage: ReturnType<typeof vi.fn<(message: FakeMessage) => void>>;
   kill: () => void;
   bootSettings: AppSettings;
   init: FakeMessage;
 }
-const f = vi.hoisted(() => ({ children: [] as FakeChild[], base: {} as AppSettings, engine: 'native' as 'native' | 'webtorrent' }));
+const f = vi.hoisted(() => ({
+  children: [] as FakeChild[], base: {} as AppSettings, engine: 'native' as 'native' | 'webtorrent',
+  downloads: [] as Download[], privacy: {} as Partial<PrivacyConfig>,
+}));
 vi.mock('electron', () => ({ utilityProcess: { fork: () => {
   const child = new EventEmitter() as FakeChild;
   child.postMessage = vi.fn((message: FakeMessage) => {
@@ -20,7 +23,10 @@ vi.mock('electron', () => ({ utilityProcess: { fork: () => {
   child.kill = () => queueMicrotask(() => child.emit('exit', 0));
   f.children.push(child); queueMicrotask(() => child.emit('spawn')); return child;
 } } }));
-vi.mock('../../db/store', () => ({ getSettings: async () => ({ ...f.base }), getCategories: async () => [], getScheduler: async () => ({ enabled: false, schedules: [] }) }));
+vi.mock('../../db/store', () => ({
+  getSettings: async () => ({ ...f.base }), getAllDownloads: async () => f.downloads, getPrivacyConfig: async () => f.privacy,
+  getCategories: async () => [], getScheduler: async () => ({ enabled: false, schedules: [] }),
+}));
 vi.mock('../../services/automation-runtime', () => ({ getAutomationRules: () => ({ prepare: async (request: Record<string, unknown>) => ({ request: { ...request, paused: true }, receipt: undefined }) }) }));
 vi.mock('../../services/download-defaults', () => ({ prepareDownloadDefaults: async (request: Record<string, unknown>) => ({ ...request, savePath: 'D:/resolved' }) }));
 vi.mock('../../utils', () => ({ logger: { child: () => ({ info: vi.fn(), warn: vi.fn() }) } }));
@@ -31,6 +37,47 @@ beforeEach(() => {
   vi.resetModules(); f.children = []; f.base = { maxDownKbps: 1000, maxUpKbps: 0, altDownKbps: 0, altUpKbps: 0,
     altSpeedEnabled: false, maxConnectionsGlobal: 200, adaptiveUpload: false, dohEnabled: false, networkProfilesEnabled: true } as AppSettings;
   f.engine = 'native';
+  f.downloads = [];
+  f.privacy = {};
+});
+it('keeps an empty library idle through startup and starts one host on demand', async () => {
+  const { getTorrentManager } = await import('./manager-proxy');
+  const proxy = getTorrentManager();
+  f.base.altSpeedEnabled = true;
+  expect(await proxy.getDownloads()).toEqual([]);
+  expect(await proxy.initializeForStartup()).toBe(false);
+  expect(proxy.isAltSpeedEnabled()).toBe(true);
+  await proxy.refreshEffectiveSettings();
+  await proxy.applyIpBlocklist([[100, 125]]);
+  expect(await proxy.getDownloads()).toEqual([]);
+  expect(f.children).toHaveLength(0);
+
+  const onListening = vi.fn();
+  proxy.onListening(onListening);
+  await Promise.all([proxy.getRunningTransport(), proxy.getNetworkHealth()]);
+  expect(f.children).toHaveLength(1);
+  const [child] = f.children;
+  expect(child.init.ipBlocklist).toEqual([[100, 125]]);
+  expect(child.bootSettings.altSpeedEnabled).toBe(true);
+  const state = { kind: 'event', event: 'state', payload: { listeningPort: 48123, ffmpeg: null, altSpeedEnabled: true } };
+  child.emit('message', state);
+  child.emit('message', state);
+  expect(onListening).toHaveBeenCalledTimes(1);
+  expect(proxy.getListeningPort()).toBe(48123);
+  f.downloads = [{ id: 'existing', status: 'seeding' } as Download];
+  expect(await proxy.getDownloads()).toEqual(f.downloads);
+  expect(child.postMessage.mock.calls.some(([msg]) => msg.method === 'getDownloads')).toBe(false);
+  await proxy.destroy();
+});
+it.each(['saved download', 'VPN binding', 'VPN kill switch'])('starts the host at launch with a %s', async reason => {
+  if (reason === 'saved download') f.downloads = [{ id: 'existing', status: 'seeding' } as Download];
+  else if (reason === 'VPN binding') f.privacy.vpnBindEngine = true;
+  else f.privacy.vpnKillSwitch = true;
+  const { getTorrentManager } = await import('./manager-proxy');
+  const proxy = getTorrentManager();
+  expect(await proxy.initializeForStartup()).toBe(true);
+  expect(f.children).toHaveLength(1);
+  await proxy.destroy();
 });
 it('reports boot capabilities without spawning a host or applying a pending settings choice', async () => {
   const { getTorrentManager } = await import('./manager-proxy'); const proxy = getTorrentManager();

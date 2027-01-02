@@ -68,7 +68,7 @@ if (!process.versions.electron) {
     const win = new BrowserWindow({ show: false, width: 1050, height: 720, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false } });
     const rendererErrors = [];
     win.webContents.on('console-message', event => { console.log('[renderer]', event.message); if (event.level === 'error') rendererErrors.push(event.message); });
-    win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, webPreferences: { offscreen: true, backgroundThrottling: false } } }));
+    win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, ...(playerLens ? { width: 460, height: 690, useContentSize: true } : {}), webPreferences: { offscreen: !playerLens, backgroundThrottling: false } } }));
     await win.loadFile(page);
     const run = async code => { try { return await win.webContents.executeJavaScript(code); } catch(error) { console.error('Failed renderer step:', code); throw error; } };
     const wait = async expression => {
@@ -82,6 +82,11 @@ if (!process.versions.electron) {
       var React=require(path.join(root,'node_modules/react')),ReactDOM=require(path.join(root,'node_modules/react-dom/client')),portal=require(path.join(root,'node_modules/react-dom')).createPortal;
       var dict=JSON.parse(fs.readFileSync(path.join(root,'renderer/i18n/ru.json'),'utf8')),translate=k=>dict[k]||k,cache={},ipc=require('electron').ipcRenderer;
       var calls=[],subscribers=[],toasts=[],successes=[];
+      var testRealPopout=${process.argv.includes('--rim-review')};
+      if(testRealPopout){
+        const open=window.open.bind(window);
+        window.open=(...args)=>{window.testPopout=open(...args);return window.testPopout;};
+      }
       Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});
       var unavailable=()=>{throw Error('Normal torrent API must not run in history')};
       window.api={getDownloads:()=>ipc.invoke('test:downloads'),getTorrentFiles:unavailable,getStreamUrl:unavailable,
@@ -95,7 +100,7 @@ if (!process.versions.electron) {
       function load(p){if(cache[p])return cache[p].exports;const m={exports:{}};cache[p]=m;
         const source=ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
         new Function('require','module','exports',source)(s=>{if(s.endsWith('.css'))return{};if(s.includes('i18nContext'))return{useTranslation:()=>({t:translate,language:'ru'})};
-          if(s.endsWith('/popout'))return{usePopout};if(s.includes('dockWindowChrome'))return{useDockWindowMaximized:()=>false};
+          if(!testRealPopout&&s.endsWith('/popout'))return{usePopout};if(s.includes('dockWindowChrome'))return{useDockWindowMaximized:()=>false};
           if(s.endsWith('ConfirmDialog'))return{useConfirm:()=>({confirm:async()=>true})};if(s==='./QRCode')return{QRCode:()=>null};if(s.includes('WindowControls'))return{WindowControls:()=>null};
           if(s==='react-hot-toast')return{__esModule:true,default:Object.assign(()=>{},{error:message=>toasts.push(message),success:message=>successes.push(message)})};
           if(s.startsWith('.')){const q=path.resolve(path.dirname(p),s);for(const ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q)}return require(path.join(root,'node_modules',s));},m,m.exports);return m.exports;}
@@ -232,7 +237,7 @@ if (!process.versions.electron) {
     assert.equal(await run(`calls.at(-1)[1]`), 1); // path wins over the stale index
     assert.ok((await run(`calls.at(-1)[2].startTime`)) >= 6.8);
     await run(`current().play()`); await run(`playerExternal().click()`);
-    await wait(`!!document.querySelector('.external-player-backdrop')&&current().paused`);
+    await wait(`!!document.querySelector('.external-player-backdrop')&&current()?.paused===true`);
     await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
     await wait(`!document.querySelector('.external-player-backdrop')&&current()?.paused===false`);
     await run(`document.querySelector('.player-close').click()`);

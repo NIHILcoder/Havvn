@@ -112,7 +112,7 @@ const DownloadViewsBar: React.FC<{
   const viewActionsLabel = changed ? `${t("views.actions")} · ${t("views.modified")}` : t("views.actions");
   return (
     <div className="download-views" ref={root}>
-      <div className="download-views-toolbar">
+      <div className="download-views-toolbar workspace-glass-toolbar">
         <GlassRefraction variant="chrome" strength={.8} />
         {search}
         <div className="download-list-controls">

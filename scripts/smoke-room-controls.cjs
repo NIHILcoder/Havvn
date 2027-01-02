@@ -37,8 +37,8 @@ if (!process.versions.electron) {
           if(s.endsWith('.css'))return {};
           if(s.includes('i18nContext'))return {useTranslation:()=>({t,language:'ru'})};
           if(s.includes('hostToast'))return {useHostToast:()=>toast};
-          if(s==='../../components')return Object.assign({},...['Avatar','Button','Icon','Modal','Select','Toggle','DropdownMenu'].map(n=>load(path.join(root,'renderer/components/'+n+'.tsx'))));
-          if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
+          if(s==='../../components')return Object.assign({},...['Avatar','Button','Icon','Select','Toggle','DropdownMenu','Modal'].map(n=>load(path.join(root,'renderer/components/'+n+'.tsx'))));
+          if(s.startsWith('.')){var q=path.resolve(path.dirname(p),s);if(s.endsWith('.json'))return require(q);for(var ext of ['.tsx','.ts'])if(fs.existsSync(q+ext))return load(q+ext);throw Error(q);}
           return require(s.startsWith('node:')?s:path.join(root,'node_modules',s));
         },m,m.exports);return m.exports;
       }

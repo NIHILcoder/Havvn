@@ -21,6 +21,7 @@ export const SettingsNav: React.FC<{
 }> = ({ active, onSelect, onSelectSetting }) => {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const query = normalizeSettingsSearch(q);
   const results = searchSettings(SETTINGS_SEARCH_ENTRIES, query, t);
@@ -38,7 +39,7 @@ export const SettingsNav: React.FC<{
   useEffect(() => {
     const reveal = () => navigation.current?.querySelector('[aria-current="page"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const compact = window.matchMedia('(max-width: 768px)');
+    const compact = window.matchMedia('(max-width: 860px)');
     compact.addEventListener('change', reveal);
     return () => compact.removeEventListener('change', reveal);
   }, []);
@@ -53,6 +54,7 @@ export const SettingsNav: React.FC<{
       <div className="stg-nav-search">
         <Icon name="search" size={14} />
         <input
+          ref={searchInput}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={event => {
@@ -71,7 +73,7 @@ export const SettingsNav: React.FC<{
           aria-label={t('settings.searchPlaceholder')}
         />
         {q && (
-          <button className="stg-nav-clear" onClick={() => setQ('')} aria-label={t('settings.clearSearch')}>
+          <button type="button" className="stg-nav-clear" onClick={() => { setQ(''); searchInput.current?.focus(); }} aria-label={t('settings.clearSearch')}>
             <Icon name="x" size={13} />
           </button>
         )}

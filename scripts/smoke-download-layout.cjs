@@ -11,6 +11,9 @@ if (!process.versions.electron) {
   const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
   const root = path.resolve(__dirname, '..'), probe = process.argv.includes('--probe');
   const benchmark = process.argv.includes('--lens-performance');
+  const workspaceGlass = process.argv.includes('--workspace-glass');
+  const inspectButtonMenu = require('./fixtures/button-menu-motion.cjs');
+  const { readMenuGlassFrame } = inspectButtonMenu;
   const out = path.join(root, 'dist/download-layout'); fs.mkdirSync(out, { recursive: true });
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'havvn-download-layout-'));
   app.setPath('userData', path.join(temp, 'profile'));
@@ -30,10 +33,17 @@ if (!process.versions.electron) {
       'renderer/layout/SidebarFavorites.css', 'renderer/components/Tabs.css',
       'renderer/components/Toast.css', 'renderer/components/DownloadUndoNotice.css', 'renderer/styles/focus.css',
       'renderer/components/SpeedGraph.css', 'renderer/components/FirstStepsGuide.css', 'renderer/components/ContextMenu.css',
+      ...(workspaceGlass ? [
+        'renderer/pages/RoomsPage.css', 'renderer/pages/rooms/RoomWatch.css', 'renderer/pages/rooms/RoomLobby.css',
+        'renderer/pages/rooms/RoomLanPanel.css', 'renderer/pages/rooms/dock/DockZone.css',
+        'renderer/pages/rooms/dock/DockTabStrip.css', 'renderer/pages/rooms/RoomWorkspaceGlass.css',
+        'renderer/pages/rooms/RoomContentTabs.css', 'renderer/components/Toggle.css',
+        'renderer/pages/rooms/RoomServerPanel.css',
+      ] : []),
     ].map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(temp, 'layout.html');
     fs.writeFileSync(html, `<html data-theme="dark" data-material="glass"><meta charset="utf-8"><style>${css}
-      #root{height:100dvh}${benchmark ? '' : 'html:not([data-check-page-entry]) *:not(.lens-selection){animation:none!important;transition:none!important}'}</style><div id="root"></div></html>`);
+      #root{height:100dvh}${benchmark || workspaceGlass ? '' : 'html:not([data-check-page-entry]) *:not(.lens-selection){animation:none!important;transition:none!important}'}</style><div id="root"></div></html>`);
     await win.loadFile(html);
     const run = async code => {
       const source = typeof code === 'function' ? '(' + code.toString() + ')()' : code;
@@ -139,21 +149,21 @@ if (!process.versions.electron) {
           dom.flushSync(() => button.click());
           window.rowMenuTrigger=button;
           const rect=button.getBoundingClientRect();
-          return {x:(rect.left+rect.right)/2, top:rect.top, bottom:rect.bottom};
+          return rect.toJSON();
         })()`);
         const entry = await run(`(() => {
-          const menu=document.querySelector('.context-menu[data-menu-trigger]'), bridge=document.querySelector('.glass-menu-bridge');
+          const menu=document.querySelector('.context-menu[data-menu-trigger]');
           const motion=menu.getAnimations().find(a=>a.effect.getKeyframes().some(k=>'--ap-menu-thickness' in k));
-          const neck=bridge.getAnimations()[0];
-          for (const animation of [motion,neck]) { animation.pause(); animation.currentTime=63; }
-          const left=parseFloat(menu.style.left), top=parseFloat(menu.style.top), joint=bridge.getBoundingClientRect();
+          motion.pause(); motion.currentTime=0;
+          const source=(${readMenuGlassFrame.toString()})(menu);
+          motion.currentTime=63;
+          const left=parseFloat(menu.style.left), top=parseFloat(menu.style.top);
           return {left,right:left+menu.offsetWidth,top,bottom:top+menu.offsetHeight,
-            x:(joint.left+joint.right)/2, y:${above} ? joint.bottom : joint.top,
-            bridgeWidth:joint.width, active:rowMenuTrigger.getAttribute('aria-expanded'),
-            edge:rowMenuTrigger.getBoundingClientRect()[${JSON.stringify(above ? 'top' : 'bottom')}]};
+            source, morph:menu.dataset.glassReveal, active:rowMenuTrigger.getAttribute('aria-expanded')};
         })()`);
         check('Row menu expands from its button, with a gap at '+width+' px',
-          entry.active === 'true' && Math.abs(entry.x-anchor.x)<1.5 && Math.abs(entry.y-entry.edge)<1 && entry.bridgeWidth>8 &&
+          entry.active === 'true' && entry.morph==='button' &&
+          ['left','right','top','bottom'].every(edge=>Math.abs(entry.source[edge]-anchor[edge])<2) &&
           entry.left>=7 && entry.right<=width-7 && entry.top>=7 && entry.bottom<=height-7 &&
           Math.abs((above ? anchor.top-entry.bottom : entry.top-anchor.bottom)-12)<1.5,entry);
         await capture('row-menu-opening-'+width);
@@ -173,8 +183,50 @@ if (!process.versions.electron) {
           focusedElement:document.activeElement?.outerHTML.slice(0,160)})`);
         check('Escape closes the menu and restores focus', !closed.present && closed.focus && closed.expanded==='false', closed);
       }
+      await inspectButtonMenu(run, '.downloads-page .page-actions .dropdown-wrapper > button', '[data-button-menu="dropdown"]');
+      await capture('downloads-toolbar-menu-opening-520');
+      if (process.argv.includes('--row-menu-motion-gif')) {
+        await inspectButtonMenu.recordButtonMenu({ run, selector: '[data-button-menu="dropdown"]',
+          folder: path.join(out, 'downloads-menu-flow-frames'), file: path.join(out, 'downloads-menu-flow.gif'),
+          capture: async () => {
+            await pause(50);
+            return win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
+          } });
+        await run(`(() => {
+          const menu=document.querySelector('[data-button-menu="dropdown"]');
+          const motion=menu.getAnimations().find(a=>a.effect.getKeyframes().some(k=>'--ap-menu-thickness' in k));
+          motion.currentTime=motion.effect.getTiming().duration*.23;
+        })()`);
+      }
+      const reversal = await run(`(() => {
+        const trigger=document.querySelector('.downloads-page .page-actions .dropdown-wrapper > button');
+        const menu=document.querySelector('[data-button-menu="dropdown"]');
+        const thickness=()=>Number(getComputedStyle(menu).getPropertyValue('--ap-menu-thickness'));
+        const anim=()=>menu.getAnimations().find(a=>a.effect.getKeyframes().some(k=>'--ap-menu-thickness' in k));
+        const beforeClose=thickness();
+        dom.flushSync(()=>trigger.click());
+        const closing=anim();closing.pause();closing.currentTime=0;
+        const closeStarts=thickness();
+        closing.currentTime=closing.effect.getTiming().duration*.25;
+        const beforeReopen=thickness();
+        dom.flushSync(()=>trigger.click());
+        const opening=anim();opening.pause();opening.currentTime=0;
+        const reopenStarts=thickness();
+        dom.flushSync(()=>trigger.click());
+        return {beforeClose,closeStarts,beforeReopen,reopenStarts};
+      })()`);
+      check('Rapid close and reopen preserve the current shape', Math.abs(reversal.beforeClose-reversal.closeStarts)<.01 &&
+        Math.abs(reversal.beforeReopen-reversal.reopenStarts)<.01,reversal);
+      await pause(260);
       assert.deepEqual(errors, []);
-      console.log('Downloads row menu: ' + checks.length + ' checks passed');
+      console.log('Downloads row and toolbar menus: ' + checks.length + ' checks passed');
+      clearTimeout(deadline); win.destroy(); app.exit(0);
+      return;
+    }
+    if (workspaceGlass) {
+      await require('./fixtures/workspace-glass.cjs')({ win, run, pause, capture, check });
+      assert.deepEqual(errors, []);
+      console.log('Downloads and rooms glass: ' + checks.length + ' checks passed');
       clearTimeout(deadline); win.destroy(); app.exit(0);
       return;
     }
@@ -272,13 +324,15 @@ if (!process.versions.electron) {
       await checkCardOptics('Lens filters follow visible compact rows');
       check('Transient download rows stop requesting optical plates', await run(() => {
         const list = document.querySelector('.downloads-scroll');
-        const probe = list.querySelector('.download-item[data-lens-tone] > .glass-panel-probe');
-        const visible = () => getComputedStyle(probe).display !== 'none';
+        const row = list.querySelector('.download-item[data-lens-tone]');
+        const layers = [...row.querySelectorAll(':scope > :is(.glass-panel-probe, .glass-panel-rim)')];
+        if (layers.length !== 2) return false;
+        const visible = layer => getComputedStyle(layer).display !== 'none';
         return ['data-filtering', 'data-scrolling'].every(attribute => {
           list.setAttribute(attribute, '');
-          const hidden = !visible();
+          const hidden = !layers.some(visible);
           list.removeAttribute(attribute);
-          return hidden && visible();
+          return hidden && layers.every(visible);
         });
       }));
       const rim = await run(() => {
@@ -352,21 +406,63 @@ if (!process.versions.electron) {
       await checkCardOptics('Card optics survive wallpaper switches');
       check('Returning to living wallpaper releases tone samplers', await livingChrome());
       await run(`var drift = document.getAnimations().find(a => a.animationName === 'ap-background-drift');
-        if (drift) { drift.pause(); drift.currentTime=12000; }
-        var rimOffsets = [...document.querySelectorAll('.download-item feOffset')];
-        var originalOffsets = rimOffsets.map(el => el.getAttribute('dx'));`);
-      const sampleRim = async enabled => {
-        await run(`rimOffsets.forEach((el,i) => el.setAttribute('dx', ${enabled} ? originalOffsets[i] : '0'))`);
-        await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
-        await pause(150);
-        return (await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toBitmap();
+        if (drift) { drift.pause(); drift.currentTime=12000; }`);
+      const measureRim = async () => {
+        const regions = await run(`(() => {
+          window.rimOffsets=[...document.querySelectorAll('.download-item .glass-refraction feOffset')].map(node=>[node,node.getAttribute('dx')]);
+          const viewport=document.querySelector('.downloads-scroll').getBoundingClientRect();
+          return [...document.querySelectorAll('.download-item .glass-panel-rim')].flatMap(element=>{
+            const rect=element.getBoundingClientRect();
+            if (rect.top-16<viewport.top || rect.bottom>viewport.bottom || rect.width<90) return [];
+            const box={x:Math.ceil(rect.left)+35,y:Math.ceil(rect.top),width:Math.floor(rect.width)-70,height:4};
+            return [{rim:box,face:{...box,y:box.y-16}}];
+          });
+        })()`);
+        assert.ok(regions.length > 0);
+        const sample = async enabled => {
+          await run(`rimOffsets.forEach(([element,shift])=>element.setAttribute('dx',${enabled} ? shift : '0'))`);
+          await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
+          await pause(150);
+          return win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
+        };
+        const plain = await sample(false), split = await sample(true);
+        const stats = { edgePixels:0, strongEdgePixels:0, strongFacePixels:0, maxEdgeChange:0 };
+        for (const {rim, face} of regions) {
+          for (const [region, isRim] of [[rim,true], [face,false]]) {
+            const before=plain.crop(region).toBitmap(), after=split.crop(region).toBitmap();
+            assert.equal(before.length, after.length);
+            for (let index=0;index<before.length;index+=4) {
+              const delta=Math.abs((after[index+2]-after[index])-(before[index+2]-before[index]));
+              if (isRim) {
+                if (delta>=2) stats.edgePixels++;
+                if (delta>=7) stats.strongEdgePixels++;
+                stats.maxEdgeChange=Math.max(delta,stats.maxEdgeChange);
+              } else if (delta>=7) stats.strongFacePixels++;
+            }
+          }
+        }
+        return stats;
       };
-      const plain = await sampleRim(false), split = await sampleRim(true);
-      let changed = 0;
-      for (let i=0; i<plain.length; i+=4) {
-        if (Math.abs((split[i+2]-split[i])-(plain[i+2]-plain[i])) > 6) changed++;
-      }
-      check('Panel rim splits the colours of the living background', changed > 50, { changed });
+      const livingRim = await measureRim();
+      check('Soft living wallpaper has a subtle spectral rim', livingRim.edgePixels > 50 && livingRim.strongFacePixels < 10, livingRim);
+      await run(`(() => {
+        const stripes=document.createElement('canvas');stripes.width=1280;stripes.height=860;
+        const context=stripes.getContext('2d');
+        context.fillStyle='#fff';context.fillRect(0,0,stripes.width,stripes.height);
+        context.fillStyle='#050505';
+        for (let x=0;x<stripes.width;x+=80) context.fillRect(x,0,40,stripes.height);
+        cardAppearance.paintAppearance({...cardLens,background:'image',backgroundDim:0,wallpaper:stripes.toDataURL()});
+      })()`);
+      await geometry('Sharp wallpaper');
+      const sharpRim=await measureRim();
+      check('A sharp wallpaper edge produces locally stronger dispersion', sharpRim.strongEdgePixels>50 &&
+        sharpRim.maxEdgeChange>livingRim.maxEdgeChange && sharpRim.strongFacePixels<10,{livingRim,sharpRim});
+      console.log('Download rim spectrum:', JSON.stringify({livingRim,sharpRim}));
+      await run(`cardAppearance.paintAppearance({...cardLens,background:'none'})`);
+      for (let attempt=0;attempt<20 && await run("!!document.querySelector('.download-item .glass-panel-rim')");attempt++) await pause(40);
+      check('Turning the wallpaper off removes the spectral rim', await run("!document.querySelector('.download-item .glass-panel-rim')"));
+      await run('cardAppearance.paintAppearance(cardLens)');
+      await geometry('Restore living wallpaper after the rim checks');
       check('Opposite reflection trails the key light and stops at rest', await run(`(() => {
         const lights=load(path.join(fixtureRoot,'renderer/utils/lensReflections.ts')).createLensReflections(document);
         const plate=document.querySelector('.download-item [data-panel-glass]');
@@ -706,8 +802,14 @@ if (!process.versions.electron) {
       await pause(180);
       check('Ctrl+F focuses the glass search and the query still filters downloads', await run(() => {
         const input = document.querySelector('.modern-search-input');
-        return document.activeElement === input && getComputedStyle(input.parentElement).outlineStyle === 'solid' &&
-          getComputedStyle(input).outlineStyle === 'none' && getComputedStyle(input).boxShadow === 'none' &&
+        const sample = document.body.appendChild(document.createElement('span'));
+        sample.style.backgroundColor = 'var(--ap-field-face)';
+        const expected = getComputedStyle(sample).backgroundColor;
+        sample.remove();
+        const box = getComputedStyle(input.parentElement), inner = getComputedStyle(input);
+        return document.activeElement === input && box.outlineStyle === 'solid' &&
+          box.backgroundColor === expected && inner.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          inner.outlineStyle === 'none' && inner.boxShadow === 'none' &&
           layout().rows.length > 0 && layout().rows.every(row => row.name.includes('Архив проекта'));
       }));
       await run(`
@@ -776,14 +878,17 @@ if (!process.versions.electron) {
         return Math.abs(sort.top - view.getBoundingClientRect().top) < 2 && label.scrollWidth <= label.clientWidth + 1;
       }));
       await capture('lens-download-tools-narrow');
-      check('Picker bridge spans the gap below the trigger',await run(() => {
+      check('Picker expands from the trigger',await run(`(() => {
         const button=document.querySelector('.download-views-select .custom-select-trigger');
         dom.flushSync(()=>button.click());
-        const bridge=document.querySelector('.glass-menu-bridge');
+        const menu=document.querySelector('.download-views-select .custom-select-dropdown');
+        const motion=menu.getAnimations().find(a=>a.effect.getKeyframes().some(k=>'--ap-menu-thickness' in k));
+        motion.currentTime=0;
         const rect=button.getBoundingClientRect();
-        return bridge && Math.abs(bridge.offsetTop-rect.bottom)<1 &&
-          bridge.offsetLeft>=rect.left && bridge.offsetLeft+bridge.offsetWidth<=rect.right+1;
-      }));
+        const plate=(${readMenuGlassFrame.toString()})(menu);
+        return menu.dataset.glassReveal==='button' && Math.abs(plate.top-rect.top)<2 &&
+          Math.abs((plate.left+plate.right-rect.left-rect.right)/2)<2;
+      })()`));
       await pause(270);
       check('The saved-view picker escapes the narrow glass strip', await run(() => {
         const menu = document.querySelector('.download-views-select .custom-select-dropdown:popover-open');
@@ -803,8 +908,8 @@ if (!process.versions.electron) {
         await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
         await pause(50);
       }
-      check('Closing the portal clears the bridge',await run("!document.querySelector('[data-glass-portal],.glass-menu-bridge')"));
-      const up=await run(() => {
+      check('Closing clears the menu portal',await run("!document.querySelector('[data-glass-portal]')"));
+      const up=await run(`(() => {
         const host=document.body.appendChild(document.createElement('div'));
         host.style.cssText='position:fixed;bottom:8px;left:25px;width:200px';
         const root=createRoot(host);
@@ -813,19 +918,18 @@ if (!process.versions.electron) {
           options:[{value:'a',label:'One'},{value:'b',label:'Two'}]})));
         const button=host.querySelector('button');
         dom.flushSync(()=>button.click());
-        const bridge=document.querySelector('.glass-menu-bridge');
         const menu=host.querySelector('.glass-lens-menu');
         const reveal=menu.getAnimations().find(a=>a.effect.getKeyframes().some(k=>'--ap-menu-thickness' in k));
+        reveal.currentTime=0;
+        const first=(${readMenuGlassFrame.toString()})(menu), arrow=button.getBoundingClientRect();
         reveal.currentTime=47;
-        bridge.getAnimations()[0].currentTime=47;
-        const neck=bridge.getBoundingClientRect();
-        const menuBottom=menu.getBoundingClientRect().bottom;
-        const top=button.getBoundingClientRect().top;
+        const middle=(${readMenuGlassFrame.toString()})(menu);
+        const opensUp=menu.classList.contains('drop-up');
         root.unmount();host.remove();
-        return {edge:neck.bottom,top,attached:neck.top<menuBottom && menuBottom<top-6,
-          removed:!document.querySelector('.glass-menu-bridge')};
-      });
-      check('An upward picker joins its top edge and unmounts cleanly',Math.abs(up.edge-up.top)<1 && up.attached && up.removed,up);
+        return {fromTrigger:Math.abs(first.top-arrow.top)<2, rises:opensUp && middle.top<first.top,
+          removed:!menu.isConnected && reveal.playState==='idle'};
+      })()`);
+      check('An upward picker expands from its button and unmounts cleanly',up.fromTrigger && up.rises && up.removed,up);
       await run(`
         var tabsHost=document.body.appendChild(document.createElement('div'));
         tabsHost.style.cssText='position:fixed;left:8px;top:8px;width:460px';

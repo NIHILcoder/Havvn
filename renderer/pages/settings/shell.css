@@ -86,7 +86,7 @@
 .stg-save-hint { margin: 6px 0 0; color: var(--color-text-secondary); font-size: 11px; line-height: 1.4; }
 .stg-save-actions { display: flex; gap: 10px; }
 
-@media (max-width: 768px) {
+@media (max-width: 860px) {
   .stg-page { flex-direction: column; }
   .stg-scroll { padding: 18px 16px; }
   .stg-head { padding: 12px 16px; }

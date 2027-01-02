@@ -46,7 +46,7 @@
   padding: 8px 28px 8px 31px;
   outline: none;
 }
-.stg-nav-search input:focus { border-color: var(--color-border-focus); outline: none; box-shadow: none; }
+.stg-nav-search input:focus { border-color: var(--color-border-focus); }
 .stg-nav-search input::placeholder { color: var(--color-text-secondary); }
 .stg-nav-clear {
   position: absolute;
@@ -116,7 +116,7 @@
 .stg-nav-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stg-nav-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--color-accent-primary); flex: none; }
 
-@media (max-width: 768px) {
+@media (max-width: 860px) {
   .stg-nav { width: 100%; min-width: 0; border-right: none; border-bottom: 1px solid var(--color-border-subtle); }
   .stg-nav-head { display: none; }
   .stg-nav-list { display: flex; flex: none; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 8px 14px; }

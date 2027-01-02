@@ -23,6 +23,7 @@ import { GlassRefraction } from './GlassRefraction';
 import { Icon, IconName } from './Icon';
 import { useHostWindow } from '../utils/hostWindow';
 import { useLensMenuReveal } from '../utils/useLensMenuReveal';
+import { fitButtonMenu } from '../utils/buttonMenuPosition';
 import './ContextMenu.css';
 
 export interface ContextMenuItem {
@@ -81,18 +82,9 @@ export function placeContextMenuByTrigger(
   viewportW: number,
   viewportH: number,
 ): ReturnType<typeof clampContextMenuPos> {
-  const belowTop = trigger.bottom + TRIGGER_GAP;
-  const aboveBottom = trigger.top - TRIGGER_GAP;
-  const below = viewportH - PAD - belowTop;
-  const above = aboveBottom - PAD;
-  const opensUp = menuH > below && above > below;
-  const maxHeight = Math.floor(opensUp ? above : below);
-  if (maxHeight < 1) return clampContextMenuPos(trigger.right - menuW, trigger.bottom, menuW, menuH, viewportW, viewportH);
-  return {
-    x: Math.max(PAD, Math.min(trigger.right, viewportW - PAD) - menuW),
-    y: opensUp ? aboveBottom - Math.min(menuH, maxHeight) : belowTop,
-    maxHeight,
-  };
+  const position = fitButtonMenu(trigger, menuW, menuH, viewportW, viewportH, TRIGGER_GAP);
+  const { x, y, maxHeight } = position;
+  return maxHeight ? { x, y, maxHeight } : clampContextMenuPos(trigger.right - menuW, trigger.bottom, menuW, menuH, viewportW, viewportH);
 }
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({

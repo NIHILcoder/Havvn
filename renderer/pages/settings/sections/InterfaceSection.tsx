@@ -7,17 +7,11 @@
 import React, { useEffect, useState } from 'react';
 import { useSettings } from '../SettingsContext';
 import { SettingsCard, SettingRow } from '../controls';
-import { Select, ThemeSelector, Toggle, Button, Icon } from '../../../components';
+import { Select, Toggle, Button, Icon } from '../../../components';
 import { useThemeEditor } from '../../../components/ThemeEditorContext';
-import { ColorPicker } from '../../../components/ColorPicker';
 import { useTranslation } from '../../../utils/i18nContext';
 import { setSpeedUnits, getSpeedUnits, SpeedUnits } from '../../../utils/format-helpers';
-import {
-  currentAccent, setAccentPref, hasAccentOverride,
-  currentFontId, setFontPref,
-} from '../../../utils/theme-prefs';
-import { FONT_OPTIONS } from '../../../../shared/theme';
-import { AppearancePanel } from './AppearancePanel';
+import { APPEARANCE_PROFILES_EVENT } from '../../../utils/appearance-profiles';
 import { NavigationPanel } from './NavigationPanel';
 import { WORKING_PROFILE_EVENT } from '../../../utils/working-profiles';
 import { WorkingProfilesPanel } from './WorkingProfilesPanel';
@@ -47,20 +41,21 @@ export const InterfaceSection: React.FC<{ getCommands?: () => readonly Command[]
   const [compact, setCompact] = useState<boolean>(() => readPref('density') === 'compact');
   const [startPage, setStartPage] = useState<string>(() => (readPref('startPage') === 'rooms' ? 'rooms' : 'downloads'));
   const [speedUnits, setSpeedUnitsState] = useState<SpeedUnits>(getSpeedUnits);
-  const [accent, setAccent] = useState<string>(currentAccent);
-  const [accentOn, setAccentOn] = useState<boolean>(hasAccentOverride);
-  const [fontId, setFontId] = useState<string>(currentFontId);
   const { openEditor, open: themeEditorOpen } = useThemeEditor();
   useEffect(() => {
     const sync = () => {
       setUiScale(readScale()); setSpeedUnitsState(getSpeedUnits());
       setStartPage(readPref('startPage') === 'rooms' ? 'rooms' : 'downloads');
       setCompact(readPref('density') === 'compact'); setReduceMotion(readPref('reduceMotion') === '1');
-      setAccent(currentAccent()); setAccentOn(hasAccentOverride()); setFontId(currentFontId());
     };
     window.addEventListener(WORKING_PROFILE_EVENT, sync);
+    window.addEventListener(APPEARANCE_PROFILES_EVENT, sync);
     window.addEventListener('storage', sync);
-    return () => { window.removeEventListener(WORKING_PROFILE_EVENT, sync); window.removeEventListener('storage', sync); };
+    return () => {
+      window.removeEventListener(WORKING_PROFILE_EVENT, sync);
+      window.removeEventListener(APPEARANCE_PROFILES_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
   const applyScale = (scale: number) => {
@@ -95,26 +90,18 @@ export const InterfaceSection: React.FC<{ getCommands?: () => readonly Command[]
     writePref('density', on ? 'compact' : 'normal');
   };
 
-  const handleAccent = (hex: string) => {
-    setAccent(hex);
-    setAccentOn(true);
-    setAccentPref(hex);
-  };
-
-  const handleAccentReset = () => {
-    setAccentPref(null);
-    setAccentOn(false);
-    setAccent(currentAccent()); // reads back the base theme's own accent
-  };
-
-  const handleFont = (id: string) => {
-    setFontId(id);
-    setFontPref(id);
-  };
-
   return (
     <>
       <SettingsCard title={t('settings.iface.appearance')} icon="sun">
+        <SettingRow
+          label={t('settings.theme')}
+          description={t('settings.theme.desc')}
+          control={
+            <Button variant="secondary" size="sm" icon={<Icon name="sun" size={15} />} onClick={() => openEditor()}>
+              {t('settings.theme.openEditor')}
+            </Button>
+          }
+        />
         <SettingRow
           label={t('settings.iface.scale')}
           description={t('settings.iface.scale.desc')}
@@ -132,52 +119,6 @@ export const InterfaceSection: React.FC<{ getCommands?: () => readonly Command[]
                 </button>
               ))}
             </div>
-          }
-        />
-        <SettingRow
-          label={t('settings.theme')}
-          description={t('settings.theme.desc')}
-          stack
-          control={<ThemeSelector currentTheme={ctx.theme} onThemeChange={ctx.handleThemeChange} />}
-        />
-        <SettingRow
-          label={t('settings.iface.accent')}
-          description={t('settings.iface.accent.desc')}
-          control={
-            <div className="accent-picker">
-              <ColorPicker
-                value={accent}
-                onChange={handleAccent}
-                label={t('settings.iface.accent')}
-              />
-              {accentOn && (
-                <button type="button" className="accent-reset" onClick={handleAccentReset}>
-                  {t('settings.iface.accent.reset')}
-                </button>
-              )}
-            </div>
-          }
-        />
-        <SettingRow
-          label={t('settings.iface.font')}
-          description={t('settings.iface.font.desc')}
-          control={
-            <div style={{ width: 170 }}>
-              <Select
-                options={FONT_OPTIONS.map((o) => ({ value: o.id, label: o.label, icon: 'type' }))}
-                value={fontId}
-                onChange={handleFont}
-              />
-            </div>
-          }
-        />
-        <SettingRow
-          label={t('settings.theme.customThemes')}
-          description={t('settings.theme.customThemes.desc')}
-          control={
-            <Button variant="secondary" size="sm" icon={<Icon name="sun" size={15} />} onClick={() => openEditor()}>
-              {t('settings.theme.openEditor')}
-            </Button>
           }
         />
         <SettingRow
@@ -257,11 +198,6 @@ export const InterfaceSection: React.FC<{ getCommands?: () => readonly Command[]
           }
         />
       </SettingsCard>
-      <AppearancePanel profilesLocked={themeEditorOpen} onProfileApplied={mode => {
-        ctx.handleThemeChange(mode);
-        setAccent(currentAccent()); setAccentOn(hasAccentOverride()); setFontId(currentFontId());
-        setReduceMotion(readPref('reduceMotion') === '1'); setCompact(readPref('density') === 'compact');
-      }} />
       {ctx.settings && <SettingsCard title={t('working.title')} icon="layers" description={t('working.description')}>
         <WorkingProfilesPanel settings={ctx.settings} locked={themeEditorOpen || ctx.hasChanges || ctx.transferBusy || ctx.saving || ctx.transferStatus.recoveryNeeded}
           lockReason={ctx.transferStatus.recoveryNeeded ? t('settings.transfer.recoveryDesc') : undefined} />

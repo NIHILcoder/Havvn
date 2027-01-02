@@ -25,6 +25,11 @@ import { createPortal } from 'react-dom';
 import { APPEARANCE_MIRROR_ATTRS, getThemeGlass } from '../../shared/appearance';
 import { installAppearanceMotion, readAppearance, readEffectiveAppearance } from '../utils/appearance';
 import { GlassControls } from './GlassControls';
+import { AppearancePanel } from '../pages/settings/sections/AppearancePanel';
+import { SettingRow } from '../pages/settings/controls';
+import { Select } from './Select';
+import type { ThemeEditorStartTab } from './ThemeEditorContext';
+import { currentAccent, currentFontId as currentFontOverride, hasAccentOverride, setAccentPref, setFontPref } from '../utils/theme-prefs';
 import { Button } from './Button';
 import Icon from './Icon';
 import { IS_MAC } from '../layout/WindowControls';
@@ -177,7 +182,21 @@ const SIDE_KEY = 'havvn.themeEditor.side';
 const WIDTH_KEY = 'havvn.themeEditor.width';
 
 type DockSide = 'left' | 'right';
-type EditorTab = 'edit' | 'glass' | 'preview';
+type EditorTab = ThemeEditorStartTab | 'preview';
+const EDITOR_TABS = [
+  ['appearance', 'settings.theme.tab.appearance'], ['glass', 'appearance.glassTab'],
+  ['edit', 'settings.theme.tab.edit'], ['preview', 'settings.theme.tab.preview'],
+] as const;
+const DISPLAY_MODES = ['dark', 'light', 'system'] as const;
+type DisplayMode = typeof DISPLAY_MODES[number];
+const readDisplayMode = (): DisplayMode => {
+  const mode = localStorage.getItem('theme');
+  return mode === 'dark' || mode === 'light' ? mode : 'system';
+};
+const applyCommittedTheme = () => {
+  const active = getActiveTheme();
+  if (active) applyThemeObject(active); else revertToBase();
+};
 type PreviewPage = 'overview' | 'downloads' | 'rooms' | 'chat' | 'forms';
 
 const readPref = (key: string): string | null => {
@@ -237,7 +256,7 @@ function hexOf(value: string): string {
 
 const emptyTheme = (name: string): Theme => ({ id: genThemeId(), name, dark: {}, light: {}, glass: getThemeGlass(readEffectiveAppearance()) });
 
-interface ThemeEditorProps { onClose: () => void; initialTab?: 'edit' | 'glass'; }
+interface ThemeEditorProps { onClose: () => void; initialTab?: ThemeEditorStartTab; }
 
 export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 'edit' }) => {
   const { t } = useTranslation();
@@ -260,6 +279,11 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
     return () => { if (opener?.isConnected) opener.focus(); };
   }, []);
   const [busy, setBusy] = useState(false);
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [displayMode, setDisplayMode] = useState(readDisplayMode);
+  const [accent, setQuickAccent] = useState(currentAccent);
+  const [accentOn, setAccentOn] = useState(hasAccentOverride);
+  const [fontId, setFontId] = useState(currentFontOverride);
 
   // Dock chrome.
   const [side, setSide] = useState<DockSide>(initialSide);
@@ -297,12 +321,15 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
 
   // Live preview: apply the draft's edited variant to the running app (and thus
   // to every sample rendered in this same document).
-  useEffect(() => { if (draft) previewTheme(draft, variant); }, [draft, variant]);
-  useEffect(() => setTab(initialTab), [initialTab]);
-  useEffect(() => () => {
-    const active = getActiveTheme();
-    if (active) applyThemeObject(active); else revertToBase();
-  }, []);
+  useLayoutEffect(() => {
+    if (tab !== 'appearance' && draft) previewTheme(draft, variant);
+    else applyCommittedTheme();
+  }, [draft, variant, tab]);
+  useEffect(() => {
+    setTab(initialTab);
+    if (initialTab === 'glass') setDraft(current => current ?? emptyTheme(t('settings.theme.newName')));
+  }, [initialTab]);
+  useEffect(() => applyCommittedTheme, []);
 
   // Reserve the dock's width on the shell (push-layout) via <html> data + var,
   // read by the .app-container rules in layout.css. Collapsed → no reservation.
@@ -330,6 +357,34 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
 
   /** Load a different draft (or none) and drop the edit history. */
   const loadDraft = (next: Theme | null) => { setDraft(next); resetHistory(); };
+  const draftDirty = undoStack.length > 0;
+  const editorBusy = busy || appearanceBusy;
+  const selectTab = (next: EditorTab) => {
+    if (editorBusy) return;
+    if (next === 'glass' && !draft) loadDraft(emptyTheme(t('settings.theme.newName')));
+    setTab(next);
+  };
+  const discardChanges = () => {
+    const active = getActiveTheme();
+    loadDraft(active ? structuredClone(active) : tab === 'glass' ? emptyTheme(t('settings.theme.newName')) : null);
+    setVariant(resolvedMode());
+    setStatus(null);
+  };
+  const profileApplied = (mode: DisplayMode) => {
+    setDisplayMode(mode);
+    setLibrary(loadLibrary());
+    discardChanges();
+    setQuickAccent(currentAccent());
+    setAccentOn(hasAccentOverride());
+    setFontId(currentFontOverride());
+  };
+  const changeDisplayMode = (mode: DisplayMode) => {
+    localStorage.setItem('theme', mode);
+    applyCommittedTheme();
+    setDisplayMode(mode);
+    setVariant(resolvedMode());
+    setQuickAccent(currentAccent());
+  };
 
   /**
    * Mutate the current draft as ONE undoable step. Rapid edits sharing a
@@ -376,6 +431,11 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
       return;
     }
     if (!(e.ctrlKey || e.metaKey)) return;
+    if (e.key.toLowerCase() === 's' && !e.defaultPrevented && !isModalOpen()) {
+      e.preventDefault(); e.stopPropagation();
+      if (draftDirty && !editorBusy) save();
+      return;
+    }
     const target = e.target as HTMLElement;
     const el = target as HTMLInputElement;
     const typing = target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && el.type === 'text');
@@ -697,8 +757,8 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
   // Discard an unsaved preview on close by re-applying the actually-active theme
   // in the app's real mode.
   const handleClose = () => {
-    const active = getActiveTheme();
-    if (active) applyThemeObject(active); else revertToBase();
+    if (editorBusy) return;
+    applyCommittedTheme();
     onClose();
   };
 
@@ -978,27 +1038,64 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
               <Icon name="minimize" size={16} />
             </button>
           )}
-          {(!popout || IS_MAC) && <button type="button" title={t('common.close')} aria-label={t('common.close')} onClick={handleClose} disabled={busy}>
+          {(!popout || IS_MAC) && <button type="button" title={t('common.close')} aria-label={t('common.close')} onClick={handleClose} disabled={editorBusy}>
             <Icon name="x" size={16} />
           </button>}
         </div>
-        {popout && <PopoutWindowControls frameName={THEME_EDITOR_FRAME} onClose={handleClose} closeDisabled={busy} />}
+        {popout && <PopoutWindowControls frameName={THEME_EDITOR_FRAME} onClose={handleClose} closeDisabled={editorBusy} />}
       </header>
 
       <div className="ted-tabs" role="tablist" aria-label={t('settings.theme.editorTitle')} onKeyDown={moveTabFocus}>
-        <button id={`${tabId}-edit`} aria-controls={`${tabId}-panel`} tabIndex={tab === 'edit' ? 0 : -1} type="button" role="tab" aria-selected={tab === 'edit'} className={tab === 'edit' ? 'active' : ''} onClick={() => setTab('edit')}>
-          {t('settings.theme.tab.edit')}
-        </button>
-        <button id={`${tabId}-preview`} aria-controls={`${tabId}-panel`} tabIndex={tab === 'preview' ? 0 : -1} type="button" role="tab" aria-selected={tab === 'preview'} className={tab === 'preview' ? 'active' : ''} onClick={() => setTab('preview')}>
-          {t('settings.theme.tab.preview')}
-        </button>
-        <button id={`${tabId}-glass`} aria-controls={`${tabId}-panel`} tabIndex={tab === 'glass' ? 0 : -1} type="button" role="tab" aria-selected={tab === 'glass'} className={tab === 'glass' ? 'active' : ''} onClick={() => setTab('glass')}>
-          {t('appearance.glassTab')}
-        </button>
+        {EDITOR_TABS.map(([id, title]) => (
+          <button key={id} id={`${tabId}-${id}`} aria-controls={`${tabId}-panel`} tabIndex={tab === id ? 0 : -1}
+            type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''}
+            disabled={editorBusy && tab !== id} onClick={() => selectTab(id)}>{t(title)}</button>
+        ))}
         <LensSelection value={tab} />
       </div>
 
-      {tab === 'glass' ? (
+      {tab === 'appearance' ? (
+        <div id={`${tabId}-panel`} role="tabpanel" aria-labelledby={`${tabId}-${tab}`} className="ted-body ted-appearance">
+          {draftDirty && <p className="ap-hint">{t('appearance.editorHint')}</p>}
+          <div className="iface-seg ted-display-mode" role="group" aria-label={t('settings.theme')}>
+            {DISPLAY_MODES.map(mode => <button key={mode} type="button" className={displayMode === mode ? 'active' : ''}
+              aria-pressed={displayMode === mode} disabled={draftDirty || editorBusy}
+              onClick={() => changeDisplayMode(mode)}>{t(mode === 'system' ? 'settings.system' : `theme.${mode}`)}</button>)}
+          </div>
+          {library.length > 0 && <div className="ted-saved-theme">
+            <Select ariaLabel={t('settings.theme')} disabled={draftDirty || editorBusy} value={activeId ?? ''}
+              options={[{ value: '', label: t('settings.theme.useDefault') }, ...library.map(theme => ({
+                value: theme.id, label: theme.name,
+              }))]} onChange={id => {
+                const theme = library.find(item => item.id === id);
+                if (theme) apply(theme); else useDefault();
+                setQuickAccent(currentAccent());
+              }} />
+          </div>}
+          <AppearancePanel onProfileApplied={profileApplied} onBusyChange={setAppearanceBusy} profilesLocked={draftDirty} />
+          <details className="ap-disclosure ted-quick-overrides">
+            <summary><Icon name="chevron-right" size={16} /><span>{t('settings.theme.quickOverrides')}</span></summary>
+            <div className="ap-disclosure-body">
+              <SettingRow stack label={t('settings.iface.accent')} description={t('settings.iface.accent.desc')} control={
+                <div className="accent-picker">
+                  <ColorPicker value={accent} disabled={editorBusy}
+                    label={t('settings.iface.accent')} onChange={value => {
+                      setAccentPref(value); setQuickAccent(value); setAccentOn(true);
+                    }} />
+                  {accentOn && <button type="button" className="accent-reset" disabled={editorBusy} onClick={() => {
+                    setAccentPref(null); applyCommittedTheme(); setQuickAccent(currentAccent()); setAccentOn(false);
+                  }}>{t('settings.iface.accent.reset')}</button>}
+                </div>
+              } />
+              <SettingRow stack label={t('settings.iface.font')} description={t('settings.iface.font.desc')} control={
+                <Select ariaLabel={t('settings.iface.font')} disabled={editorBusy}
+                  options={FONT_OPTIONS.map(option => ({ value: option.id, label: option.label, icon: 'type' }))}
+                  value={fontId} onChange={id => { setFontPref(id); applyCommittedTheme(); setFontId(id); }} />
+              } />
+            </div>
+          </details>
+        </div>
+      ) : tab === 'glass' ? (
         <div id={`${tabId}-panel`} role="tabpanel" aria-labelledby={`${tabId}-${tab}`} className="ted-body ted-glass">
           <p className="ap-hint">{t('appearance.themeGlassHint')}</p>
           {draft ? <>
@@ -1023,13 +1120,6 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
             <button type="button" className="te-new" onClick={createNew}>
               <Icon name="plus" size={15} /> {t('settings.theme.new')}
             </button>
-            <div className={`te-row te-row-default ${!activeId ? 'te-row--sel' : ''}`}>
-              <button type="button" className="te-row-main" onClick={useDefault} title={t('settings.theme.useDefault')}>
-                <span className="te-swatch-dot" style={{ background: 'var(--color-accent-primary)' }} />
-                <span className="te-row-name">{t('settings.theme.useDefault')}</span>
-                {!activeId && <span className="te-badge">{t('settings.theme.active')}</span>}
-              </button>
-            </div>
             {library.length === 0 && <p className="te-empty">{t('settings.theme.empty')}</p>}
             {library.map((theme) => (
               <div key={theme.id} className={`te-row ${draft?.id === theme.id ? 'te-row--sel' : ''}`}>
@@ -1039,7 +1129,6 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
                   {activeId === theme.id && <span className="te-badge">{t('settings.theme.active')}</span>}
                 </button>
                 <div className="te-row-actions">
-                  <button type="button" title={t('settings.theme.applyAction')} onClick={() => apply(theme)}><Icon name="check-circle" size={14} /></button>
                   <button type="button" title={t('settings.theme.duplicate')} onClick={() => duplicate(theme)}><Icon name="copy" size={14} /></button>
                   <button type="button" title={t('settings.theme.export')} onClick={() => exportTheme(theme)}><Icon name="download" size={14} /></button>
                   <button type="button" title={t('settings.theme.delete')} onClick={() => remove(theme)}><Icon name="trash" size={14} /></button>
@@ -1201,18 +1290,21 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({ onClose, initialTab = 
         </div>
       )}
 
-      <footer className="ted-foot">
+      {(tab !== 'appearance' || draftDirty || status) && <footer className="ted-foot">
         {status && <span className={`te-status te-status--${status.kind}`} role="status" aria-atomic="true">{status.kind === 'err' ? <ErrorMessage error={status.text} /> : status.text}</span>}
-        <Button variant="ghost" size="sm" icon={<Icon name="upload" size={15} />} onClick={importTheme} disabled={busy}>
+        {draftDirty && <Button variant="ghost" size="sm" onClick={discardChanges} disabled={editorBusy}>
+          {t('settings.theme.discard')}
+        </Button>}
+        {tab !== 'appearance' && <Button variant="ghost" size="sm" icon={<Icon name="upload" size={15} />} onClick={importTheme} disabled={editorBusy}>
           {t('settings.theme.import')}
-        </Button>
-        <Button variant="ghost" size="sm" icon={<Icon name="download" size={15} />} onClick={exportDraft} disabled={!draft || busy}>
+        </Button>}
+        {tab !== 'appearance' && <Button variant="ghost" size="sm" icon={<Icon name="download" size={15} />} onClick={exportDraft} disabled={!draft || editorBusy}>
           {t('settings.theme.export')}
-        </Button>
-        <Button variant="primary" size="sm" icon={<Icon name="check" size={15} />} onClick={save} disabled={!draft}>
+        </Button>}
+        {(tab !== 'appearance' || draftDirty) && <Button variant="primary" size="sm" icon={<Icon name="check" size={15} />} onClick={save} disabled={!draft || editorBusy}>
           {t('settings.theme.save')}
-        </Button>
-      </footer>
+        </Button>}
+      </footer>}
     </aside>
   );
 

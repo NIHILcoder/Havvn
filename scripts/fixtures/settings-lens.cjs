@@ -94,7 +94,7 @@ exports.check = async ({ win, run, wait, pause, output }) => {
     const r=testPane.getBoundingClientRect();
     window.testLight=document.head.appendChild(document.createElement('style'));
     testLight.textContent='html body::before{inset:0!important;animation:none!important;background:linear-gradient(to right,#080808 '+r.left+'px,#080808 '+(r.left+r.width*.45)+'px,white '+(r.left+r.width*.55)+'px)!important}';
-    return {x:Math.ceil(r.left), y:Math.ceil(r.top), width:Math.floor(r.width)-2, height:24};
+    return {x:Math.ceil(r.left), y:Math.ceil(r.top), width:Math.floor(r.width)-2, height:29};
   })()`);
   const readLip = async () => {
     await pause(180);
@@ -105,36 +105,44 @@ exports.check = async ({ win, run, wait, pause, output }) => {
       const offset=4*(Math.floor(y*height/strip.height)*width+Math.floor(fraction*width));
       return (pixels[offset]+pixels[offset+1]+pixels[offset+2])/3;
     };
-    return [luminance(.25,2),luminance(.75,2),luminance(.75,18)];
+    return [luminance(.25,2),luminance(.75,2),luminance(.75,26)];
   };
   const lit = await readLip();
-  await run("testPane.style.setProperty('--pane-lip','transparent')");
+  await run("testPane.style.setProperty('--ap-workspace-face','var(--ap-workspace-fill)')");
   const plain = await readLip();
-  await run("testPane.style.removeProperty('--pane-lip');testLight.remove();delete window.testLight;delete window.testPane");
-  assert.ok(lit[0]>plain[0]+3 && lit[1]<plain[1]-3 && Math.abs(lit[2]-plain[2])<2,
-    'Local highlights lift the dark edge and shade the bright one without changing the body '+JSON.stringify({lit,plain}));
+  await run("testPane.style.removeProperty('--ap-workspace-face');testLight.remove();delete window.testLight;delete window.testPane");
+  assert.ok(Math.abs(lit[0]-plain[0])>2 && Math.abs(lit[1]-plain[1])>2 && Math.abs(lit[2]-plain[2])<2,
+    'The workspace bevel changes both ends of the rim without changing the body '+JSON.stringify({lit,plain}));
   await run(`nav('interface');true;`);
-  await wait('!!q(".ap-lens-modes")');
-  await run(`function centerModes(){q('.ap-lens-modes').scrollIntoView({block:'center',behavior:'instant'})}
-    centerModes();q('.ap-lens-modes button').click();true;`);
+  await wait('!!btn("settings.theme.openEditor")');
+  await run(`btn('settings.theme.openEditor').click();true;`);
+  await wait('!!q(".ted-appearance")');
+  await run(`function openBackgroundPicker(){
+    const select=row('appearance.background').querySelector('[role=combobox]');
+    select.scrollIntoView({block:'center',behavior:'instant'}); select.click();
+  }
+  openBackgroundPicker();true;`);
+  await wait('!!q(".custom-select-list [data-scene=none]")');
+  await run(`q('.custom-select-list [data-scene=none]').click();true;`);
   await wait('document.documentElement.dataset.appBackground==="none" && !q(".stg-glass .glass-panel-rim")');
-  await run(`q('.ap-lens-modes button:last-child').click();true;`);
-  await wait('!!q(".stg-nav-selection .glass-panel-rim") && !!q(".ap-lens-modes button:last-child[aria-pressed=true]")');
+  await run('openBackgroundPicker();true;');
+  await wait('!!q(".custom-select-list [data-scene=living]")');
+  await run(`q('.custom-select-list [data-scene=living]').click();true;`);
+  await wait('!!q(".stg-nav-selection .glass-panel-rim")');
   await capture('appearance-lens');
-  await run(`row('appearance.background').querySelector('[role=combobox]').click();true;`);
+  await run('openBackgroundPicker();true;');
   await wait('!!q(".custom-select-list .ap-background-swatch")');
   await capture('background-picker');
   await run(`q('.custom-select-list [data-scene=sunset]').click();true;`);
   await wait('document.documentElement.dataset.appBackground==="sunset"');
   await resize(540,760);
   await wait('!!q(".stg-nav-selection[data-lens-tone]")');
-  await run('centerModes();true;');
-  assert.equal(await run('q(".stg-scroll").scrollWidth<=q(".stg-scroll").clientWidth+1'),true);
+  assert.equal(await run('q(".ted-appearance").scrollWidth<=q(".ted-appearance").clientWidth+1'),true);
   await capture('appearance-small');
   await resize(1340,900);
-  await run(`btn('appearance.editGlass').click();true;`);
+  await run(`btn('appearance.glassTab',q('.ted-tabs')).click();true;`);
   await wait('!!q(".ted .ap-preview-surface[data-lens-tone]")');
-  await run(`centerModes();q('.ap-preview').scrollIntoView({block:'center',behavior:'instant'});true;`);
+  await run(`q('.ap-preview').scrollIntoView({block:'center',behavior:'instant'});true;`);
   await wait('!!q(".ap-presets [aria-pressed=true]")');
   await capture('editor-lens');
   await idle('full');

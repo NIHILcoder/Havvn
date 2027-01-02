@@ -53,6 +53,9 @@
  */
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { useHostWindow, resolveHostWindow } from '../../../utils/hostWindow';
+import { GlassRefraction } from '../../../components/GlassRefraction';
+import { useButtonMenuPosition } from '../../../utils/buttonMenuPosition';
+import { useLensMenuReveal } from '../../../utils/useLensMenuReveal';
 import './DockTabMenu.css';
 
 export interface DockMenuItem {
@@ -88,7 +91,10 @@ export interface DockTabMenuProps {
   /** Anchor point in the OWNING window's client coordinates. */
   x: number;
   y: number;
+  trigger?: HTMLElement | null;
+  open?: boolean;
   onClose: () => void;
+  onExited?: () => void;
   /** Namespaces the header id so several menus could coexist. */
   idPrefix?: string;
 }
@@ -156,10 +162,15 @@ export const DockTabMenu: React.FC<DockTabMenuProps> = ({
   actions = [],
   x,
   y,
+  trigger,
+  open = true,
   onClose,
+  onExited,
   idPrefix = 'dock-tab-menu',
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const tabRef = useRef<HTMLElement | null>(null);
+  tabRef.current = trigger ?? null;
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const host = useHostWindow();
   const items: DockMenuItem[] = [...targets, ...actions];
@@ -169,26 +180,34 @@ export const DockTabMenu: React.FC<DockTabMenuProps> = ({
   // Prefer the first item that can actually be chosen; if every destination is
   // refused, land on the first item anyway so the reason is reachable.
   useEffect(() => {
+    if (!open) return;
     const first = items.findIndex((it) => !it.refusal);
     (itemRefs.current[first >= 0 ? first : 0])?.focus();
     // Only on open: re-running on every items change would steal focus mid-menu.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [open]);
 
   // Clamp AFTER layout, in the menu's own window: the rect and the viewport must
   // come from the same window or the menu is clamped against a box it is not in.
   useLayoutEffect(() => {
     const el = menuRef.current;
-    if (!el) return;
+    if (!open || !el || trigger) return;
     const win = resolveHostWindow(el, host).window;
     const pos = clampDockMenuPos(x, y, el.offsetWidth, el.offsetHeight, win.innerWidth, win.innerHeight);
     el.style.left = `${pos.x}px`;
     el.style.top = `${pos.y}px`;
-  }, [x, y, host, items.length]);
+  }, [open, x, y, host, items.length, trigger]);
+  useButtonMenuPosition(menuRef, tabRef, open && !!trigger, { contentKey: items.length });
+  const present = useLensMenuReveal(menuRef, trigger ? tabRef : { x, y }, open);
+
+  useEffect(() => {
+    if (!present) onExited?.();
+  }, [present, onExited]);
 
   // Dismissal. Both listeners bind to the menu's OWN document, so a menu opened in
   // a torn-off window is dismissed by clicks and Escape in THAT window.
   useEffect(() => {
+    if (!open) return;
     const doc = menuRef.current?.ownerDocument ?? host.document;
     const onMouseDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose();
@@ -205,7 +224,7 @@ export const DockTabMenu: React.FC<DockTabMenuProps> = ({
       doc.removeEventListener('mousedown', onMouseDown);
       doc.removeEventListener('keydown', onKeyDown);
     };
-  }, [onClose, host]);
+  }, [open, onClose, host]);
 
   const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Tab') { onClose(); return; } // moving on closes; focus goes back to the tab
@@ -248,23 +267,29 @@ export const DockTabMenu: React.FC<DockTabMenuProps> = ({
     );
   };
 
-  return (
+  return present ? (
     <div
       ref={menuRef}
-      className="dock-tab-menu"
+      className="dock-tab-menu glass-lens-menu"
+      data-button-menu={trigger ? 'dock' : undefined}
+      data-glass-portal=""
       role="menu"
       aria-label={ariaLabel}
-      style={{ left: x, top: y }}
+      aria-hidden={!open || undefined}
+      style={trigger ? undefined : { left: x, top: y }}
       onKeyDown={onMenuKeyDown}
     >
-      <div className="dock-tab-menu-header" id={headerId} role="presentation">{groupLabel}</div>
+      <GlassRefraction strength={1.1} animatedStrength />
+      <div className="glass-menu-ink">
+        <div className="dock-tab-menu-header" id={headerId} role="presentation">{groupLabel}</div>
       <div role="group" aria-labelledby={headerId}>
         {targets.map((item, i) => renderItem(item, i, 'menuitemradio'))}
       </div>
       {actions.length > 0 && <div className="dock-tab-menu-sep" role="separator" />}
-      {actions.map((item, i) => renderItem(item, targets.length + i, 'menuitem'))}
+        {actions.map((item, i) => renderItem(item, targets.length + i, 'menuitem'))}
+      </div>
     </div>
-  );
+  ) : null;
 };
 
 export default DockTabMenu;

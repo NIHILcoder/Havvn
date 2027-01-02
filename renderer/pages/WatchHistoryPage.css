@@ -187,7 +187,7 @@ html[data-material="lens"][data-glass-scopes~="panels"] .watch-history-page {
   & .media-library-tools > .glass-refraction { --ap-tone-density: max(75%, var(--ap-opacity)); }
   & .watch-history-tabs { border-radius: 16px; box-shadow: inset 0 1px 2px #02091733; }
   & .watch-history-tabs button { border-radius: 12px; }
-  & .media-library-search label { border-radius: var(--ap-radius-inputs, 14px); background: color-mix(in srgb, var(--color-bg-primary) 48%, transparent); }
+  & .media-library-search label { border-radius: var(--ap-radius-inputs, 14px); background: var(--ap-field-face); }
   & :is(.watch-history-header, .media-library-search) .btn { clip-path: none; border-radius: var(--ap-radius-buttons, 12px); }
   & .media-play {
     border-radius: var(--ap-radius-buttons, 24px);

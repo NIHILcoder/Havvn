@@ -528,19 +528,26 @@ let lanRelayEnabled = true;
 // Mic level meter for the settings UI (independent of any call).
 const micTester = new MicTester();
 const speakerTester = new SpeakerTester();
-// Tell the UI to refresh its device lists when hardware comes/goes.
-try {
-  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
-    try { ipcRenderer.send('room-voice-devices'); } catch { /* ignore */ }
-    // A device returning lets an active call retry its preferred (previously absent) mic.
-    for (const r of rooms.values()) { try { r.voice.onDevicesChanged(); } catch { /* ignore */ } }
-  });
-} catch { /* no mediaDevices (insecure context) — device pickers just stay empty */ }
 // Network recovery is limited to calls already active; a kill-switch never auto-joins.
 globalThis.addEventListener?.('online', () => {
   if (netSuspended) return;
   for (const r of rooms.values()) if (!r.kicked) r.voice.onNetworkChanged();
 });
+
+// Chromium starts media services as soon as devicechange is observed. Rooms
+// that only use chat or files should wait until voice features need them.
+let watchingVoiceDevices = false;
+function watchVoiceDevices(): void {
+  const devices = navigator.mediaDevices;
+  if (watchingVoiceDevices || !devices?.addEventListener) return;
+  try {
+    devices.addEventListener('devicechange', () => {
+      try { ipcRenderer.send('room-voice-devices'); } catch { /* ignore */ }
+      for (const room of rooms.values()) { try { room.voice.onDevicesChanged(); } catch { /* ignore */ } }
+    });
+    watchingVoiceDevices = true;
+  } catch { /* The device list is still available on request. */ }
+}
 
 /** Enumerate audio devices IN THIS window (deviceId is salted per-origin, so the
  *  ids the capture pipeline needs must come from here, not the main renderer).
@@ -548,6 +555,7 @@ globalThis.addEventListener?.('online', () => {
  *  must never open a microphone merely to discover those labels. */
 async function listVoiceDevices(): Promise<VoiceDeviceInfo[]> {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
+  watchVoiceDevices();
   const devs = await navigator.mediaDevices.enumerateDevices();
   const audio = (d: MediaDeviceInfo) => d.kind === 'audioinput' || d.kind === 'audiooutput';
   return devs.filter(audio).map((d) => ({ deviceId: d.deviceId, kind: d.kind as VoiceDeviceInfo['kind'], label: d.label || '' }));
@@ -6540,6 +6548,7 @@ ipcRenderer.on('room-cmd', async (_e, msg: any) => {
       for (const [otherId, other] of rooms) {
         if (otherId !== msg.roomId) { cancelScreenCapture(otherId); other.voice.leave(); }
       }
+      watchVoiceDevices();
       const warning = await r.voice.join(); // getUserMedia — rejects (→ toast) if the mic is denied
       // The kill-switch may have tripped DURING getUserMedia (suspend can't tear
       // down a session that wasn't active yet) — re-check and undo, or the mic +

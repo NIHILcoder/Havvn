@@ -10,6 +10,7 @@ if (!process.versions.electron) {
   const root = path.resolve(__dirname, '..'), out = fs.mkdtempSync(path.join(os.tmpdir(), 'havvn-appearance-'));
   const evidence = path.join(root, 'dist/windows11-glass'); fs.mkdirSync(evidence, { recursive: true });
   const recordReview = process.argv.includes('--lens-review') ? require('./fixtures/lens-review-output.cjs') : null;
+  const { readMenuGlassFrame } = require('./fixtures/button-menu-motion.cjs');
   app.setPath('userData', path.join(out, 'profile'));
   const deadline = setTimeout(() => { console.error('Appearance test deadline'); app.exit(1); }, 120000);
   app.whenReady().then(async () => {
@@ -87,7 +88,7 @@ if (!process.versions.electron) {
     };
     assert.equal(await run(`document.documentElement.dataset.material`),'solid');
     assert.equal(await run(`switchFor('appearance.nativeMaterial')===null`),true,'material choice stays hidden while native glass is off');
-    await run(`button(t('appearance.lensWithBackground')).click()`); await wait();
+    await run(`glassPreset('lens').click();appearance.saveAppearance({...appearance.readAppearance(),background:'living'})`); await wait();
     assert.equal(await run(`document.documentElement.dataset.material`),'lens');
     assert.equal(await run(`appearance.readAppearance().background`),'living');
     assert.equal(await run(`getComputedStyle(document.body,'::before').animationName`),'ap-background-drift');
@@ -274,7 +275,7 @@ if (!process.versions.electron) {
       var openDownloads=()=>flush(()=>dialogRoot.render(React.createElement(AddDownloads,{
         onClose:()=>dialogRoot.render(null),onConfirm:()=>{},onOpenHavvn:async()=>{}
       })));
-      var dialogTrigger=button(t('appearance.lensWithBackground'));
+      var dialogTrigger=glassPreset('lens');
       dialogTrigger.focus();
       appearance.paintAppearance({...dialogPrefs,background:'living'});
       openDownloads();
@@ -565,6 +566,35 @@ if (!process.versions.electron) {
     assert.ok(lightNearThreshold.icon.low < 105 && lightNearThreshold.text.low < 105, 'a stabilized light plate keeps the ink visible');
     assert.equal(await showToneFrame('#242630'), '0 0', 'a clearly dark cut must switch the plate back');
 
+    const measureInk = require('./fixtures/lens-ink-contrast.cjs');
+    const brightContrast = [];
+    for (const shift of [0, 37, 83]) {
+      await run(`(async () => {
+        const draw=()=>{
+          lensCtx.setTransform(1,0,0,1,0,0);
+          const sky=lensCtx.createLinearGradient(0,0,580,280);
+          sky.addColorStop(0,'#c7e9fd');sky.addColorStop(.55,'#fff');sky.addColorStop(1,'#ffeecc');
+          lensCtx.fillStyle=sky;lensCtx.fillRect(0,0,580,280);
+          lensCtx.fillStyle='#192532';
+          lensCtx.fillRect(${shift},210,28,70);lensCtx.fillRect(245+${shift},175,23,105);
+          lensCtx.fillStyle='#fff';lensCtx.font='bold 19px sans-serif';lensCtx.textAlign='center';
+          lensCtx.fillText('WHITE SUBTITLES OVER THE VIDEO',290,262);
+          lensTrack.requestFrame();
+        };
+        const frames=setInterval(draw,45);
+        try { await nextLensFrame(draw); await new Promise(resolve=>setTimeout(resolve,330)); }
+        finally { clearInterval(frames); }
+      })()`);
+      assert.equal(await run('lensBar.dataset.lensVideoTone'), 'light');
+      const time = await measureInk({run,capture:captureLens,selector:'.player-stage .pc .pc-time'});
+      const play = await measureInk({run,capture:captureLens,selector:'.player-stage .pc-play svg'});
+      const sample = {shift,time,play};
+      brightContrast.push(sample);
+      assert.ok(time.ratio >= 4.5 && play.ratio >= 3, 'Bright video controls: ' + JSON.stringify(sample));
+    }
+    console.log('Bright video contrast:',JSON.stringify(brightContrast));
+    fs.writeFileSync(path.join(evidence,'lens-contrast-video-detail.png'), (await captureLens({ x:40,y:40,width:580,height:280 })).toPNG());
+
     if (recordReview) {
       await run(`
         function reviewFrame(index){
@@ -662,55 +692,28 @@ if (!process.versions.electron) {
       lensTrigger.focus();flush(()=>lensTrigger.click());
       const menu = document.querySelector('.dropdown-menu.glass-lens-menu');
       const animation = menu?.getAnimations().find(item=>item.effect.getKeyframes().some(frame=>'--ap-menu-thickness' in frame));
-      if (!animation) return null;
-      const bridge=document.querySelector('.glass-menu-bridge');
-      const join=bridge?.getAnimations()[0];
-      if (!join) return null;
-      join.pause();
-      const neck=time=>{
-        join.currentTime=time;
-        return bridge.getBoundingClientRect().width;
-      };
-      const profile=[neck(0),neck(58),neck(135),neck(230)];
-      const passive=bridge.getAttribute('aria-hidden')==='true' && getComputedStyle(bridge).pointerEvents==='none';
+      if (!animation || menu.dataset.glassReveal!=='button') return null;
       const surface=menu.hasAttribute('data-lens-tone') ? menu.querySelector('.glass-refraction') : menu;
+      const readFrame=${readMenuGlassFrame.toString()};
       const readOptics=()=>({thickness:Number(getComputedStyle(menu).getPropertyValue('--ap-menu-thickness')),
         neutral:Number(getComputedStyle(menu.querySelector('feFlood')).floodOpacity)});
       animation.pause();animation.currentTime=0;
       const from=getComputedStyle(surface).translate,shape=getComputedStyle(surface).clipPath;
-      const start=surface.getBoundingClientRect(),button=lensTrigger.getBoundingClientRect();
-      const inset=side=>parseFloat(menu.style.getPropertyValue('--ap-menu-reveal-'+side));
-      const originLeft=start.left+inset('left'),originRight=start.right-inset('right');
-      const originError=Math.max(Math.abs(start.top+inset('top')-button.bottom),
-        Math.abs(start.bottom-inset('bottom')-button.bottom),
-        Math.abs((originLeft+originRight-button.left-button.right)/2));
-      const clearOfButton=[10,20,30,40].every(time=>{
-        animation.currentTime=join.currentTime=time;
-        const neck=bridge.getBoundingClientRect();
-        return surface.getBoundingClientRect().top>=button.bottom-.5 &&
-          Math.abs(neck.top-button.bottom)<.5 && neck.left>=button.left && neck.right<=button.right;
-      });
-      animation.currentTime=0;
+      const start=readFrame(menu),button=lensTrigger.getBoundingClientRect();
+      const originError=Math.max(...['left','right','top','bottom'].map(key=>Math.abs(start[key]-button[key])));
       const thin=readOptics();
-      animation.currentTime=47;
-      join.currentTime=47;
-      const joint=bridge.getBoundingClientRect();
-      const triggerEdge=lensTrigger.getBoundingClientRect().bottom;
-      const menuEdge=surface.getBoundingClientRect().top;
-      const attached=clearOfButton && Math.abs(joint.top-triggerEdge)<.5 && joint.bottom>menuEdge && menuEdge>triggerEdge+4;
-      const stretched=joint.height>bridge.offsetHeight+1;
+      animation.currentTime=58;
+      const grown=readFrame(menu);
       animation.currentTime=90;
       const forming=readOptics();
       animation.finish();
-      return {from,to:getComputedStyle(surface).translate,shape,thin,forming,settled:readOptics(),profile,passive,originError,
-        attached,stretched,triggerEdge,menuEdge,joint:joint.toJSON(),duration:animation.effect.getTiming().duration};
+      return {from,to:getComputedStyle(surface).translate,shape,thin,forming,settled:readOptics(),start,grown,originError,
+        duration:animation.effect.getTiming().duration};
     })()`);
     assert.ok(reveal, 'Lens menu should reveal from its anchor');
-    assert.ok(reveal.originError<1, 'Initial clip starts at the centre of the bottom edge inside a padded wrapper '+JSON.stringify(reveal));
-    const [closed,wide,narrow,released]=reveal.profile;
-    assert.ok(reveal.passive && closed<1 && wide>narrow && narrow>released && released<2,JSON.stringify(reveal));
-    assert.ok(reveal.attached && reveal.stretched, 'the neck must span both moving edges '+JSON.stringify(reveal));
-    assert.equal(await run(`!!document.querySelector('.glass-menu-bridge,[data-glass-fusion]')`),false,'no bridge remains after opening');
+    assert.ok(reveal.originError<2, 'The glass starts at the button inside a padded wrapper '+JSON.stringify(reveal));
+    assert.ok(reveal.start.opacity<.1 && reveal.grown.opacity>.9 && reveal.grown.width>reveal.start.width &&
+      reveal.grown.height>reveal.start.height && reveal.grown.top<reveal.start.bottom,JSON.stringify(reveal));
     assert.notEqual(reveal.from, reveal.to);
     assert.match(reveal.shape, /^inset\(/);
     assert.ok(reveal.thin.thickness < reveal.forming.thickness && reveal.forming.thickness < reveal.settled.thickness);
@@ -738,10 +741,15 @@ if (!process.versions.electron) {
       return {x:Math.floor(rect.left)+22,y:Math.floor(rect.top)+4,width:Math.floor(rect.width)-44,height:8};
     })()`);
     const curved = (await captureLens(menuEdge)).toBitmap();
-    await run(`document.querySelector('.dropdown-menu.glass-lens-menu').style.setProperty('--ap-menu-thickness','.28')`);
+    const neutral = await run(`(() => {
+      const menu=document.querySelector('.dropdown-menu.glass-lens-menu');
+      menu.style.setProperty('--ap-menu-thickness','.28');
+      return Number(getComputedStyle(menu.querySelector('feFlood')).floodOpacity);
+    })()`);
     const flatter = (await captureLens(menuEdge)).toBitmap();
     assert.equal(curved.length, flatter.length);
-    assert.ok(curved.reduce((sum, channel, index) => sum + Math.abs(channel - flatter[index]), 0) > 400, 'menu thickness must change refraction even at a fixed tint and blur');
+    const revealChange = curved.reduce((sum, channel, index) => sum + Math.abs(channel - flatter[index]), 0);
+    assert.ok(neutral > reveal.settled.neutral && revealChange > 400, 'the reveal changes the plate and its optical strength at a fixed tint and blur');
     await run(`(() => {
       const style=document.querySelector('.dropdown-menu.glass-lens-menu').style;
       for (const name of ['--ap-menu-thickness','--ap-menu-opacity','--ap-optical-blur','--ap-lens-rim','--ap-lens-shadow-depth','--ap-tone-density']) style.removeProperty(name);
@@ -756,15 +764,10 @@ if (!process.versions.electron) {
       close.currentTime=close.effect.getTiming().duration;
       const result={inert:menu.inert,pointerEvents:getComputedStyle(menu).pointerEvents,focusReturned:document.activeElement===lensTrigger,
         end:getComputedStyle(plate).translate,duration:close.effect.getTiming().duration};
-      const closingBridge=document.querySelector('.glass-menu-bridge');
-      const bridgeMotion=closingBridge.getAnimations()[0];
-      // Sample between bridge keyframes, where both axes are interpolated.
-      for (const motion of [close,bridgeMotion]) {
-        motion.pause();
-        motion.effect.updateTiming({easing:'linear'});
-        motion.currentTime=motion.effect.getTiming().duration*.61;
-      }
-      const midBridge=closingBridge.getBoundingClientRect();
+      close.pause();
+      close.effect.updateTiming({easing:'linear'});
+      close.currentTime=close.effect.getTiming().duration*.61;
+      const midClip=getComputedStyle(plate).clipPath;
       const midClose=getComputedStyle(plate).translate;
       const midThickness=Number(getComputedStyle(menu).getPropertyValue('--ap-menu-thickness'));
       flush(()=>lensTrigger.click());
@@ -772,11 +775,8 @@ if (!process.versions.electron) {
       result.reopened=!menu.inert && !!reopen;
       result.returnDuration=reopen?.effect.getTiming().duration;
       result.reusedPose=getComputedStyle(plate).translate===midClose;
+      result.reusedClip=getComputedStyle(plate).clipPath===midClip;
       result.reusedThickness=Number(reopen?.effect.getKeyframes()[0]['--ap-menu-thickness'])===midThickness;
-      const joins=document.querySelectorAll('.glass-menu-bridge');
-      const nextBridge=joins[0]?.getBoundingClientRect();
-      result.bridgeError=nextBridge ? Math.max(...['width','height','top'].map(key=>Math.abs(nextBridge[key]-midBridge[key]))) : null;
-      result.reusedBridge=joins.length===1 && midBridge.width>0 && result.bridgeError<.05;
       reopen?.finish();
       return result;
     })()`);
@@ -791,7 +791,7 @@ if (!process.versions.electron) {
       'Reversing a partly closed menu takes less time than a full entrance');
     assert.equal(roundTrip.reusedPose, true);
     assert.equal(roundTrip.reusedThickness, true);
-    assert.equal(roundTrip.reusedBridge, true, JSON.stringify(roundTrip));
+    assert.equal(roundTrip.reusedClip, true, JSON.stringify(roundTrip));
     if (recordReview) {
       await run(`
         flush(()=>lensTrigger.click());
@@ -801,15 +801,13 @@ if (!process.versions.electron) {
         flush(()=>lensTrigger.click());
         var reviewMenu=document.querySelector('.dropdown-menu.glass-lens-menu');
         var reviewMenuMotion=reviewMenu.getAnimations().find(item=>item.effect.getKeyframes().some(frame=>'--ap-menu-thickness' in frame));
-        var reviewBridgeMotion=document.querySelector('.glass-menu-bridge').getAnimations()[0];
-        reviewMenuMotion.pause();reviewBridgeMotion.pause();
+        reviewMenuMotion.pause();
       `);
       await recordReview({
         frames: 22, fps: 14, folder: path.join(out, 'menu-review'), file: path.join(evidence, 'lens-menu-review.gif'),
         capture: async index => {
           await run(`
-            reviewMenuMotion.currentTime=reviewBridgeMotion.currentTime=
-              reviewMenuMotion.effect.getTiming().duration*Math.min(.999,${index}/17);
+            reviewMenuMotion.currentTime=reviewMenuMotion.effect.getTiming().duration*Math.min(.999,${index}/17);
           `);
           return captureLens({ x: 45, y: 80, width: 480, height: 340 });
         },
@@ -1020,26 +1018,25 @@ if (!process.versions.electron) {
     const upward = await run(`(()=>{
       const menu=longMenu(), list=longList(), trigger=longTrigger.getBoundingClientRect();
       const top=parseFloat(menu.style.top), left=parseFloat(menu.style.left);
-      const bridge=document.querySelector('.glass-menu-bridge');
       longTween().pause();
-      longTween().currentTime=55;
+      longTween().currentTime=0;
+      const readFrame=${readMenuGlassFrame.toString()};
+      const origin=readFrame(menu);
       list.dispatchEvent(new Event('scroll'));
+      longTween().currentTime=55;
+      const expanding=readFrame(menu);
       return {up:menu.classList.contains('drop-up') && top+menu.offsetHeight<trigger.top,
         fits:left>=0 && left+menu.offsetWidth<=innerWidth && top>=0,
         scrolling:list.scrollTop>0 && list.scrollHeight>list.clientHeight,
         contained:getComputedStyle(list).overscrollBehaviorY==='contain',
-        joined:!!bridge?.isConnected && Math.abs(bridge.offsetTop+bridge.offsetHeight-trigger.top)<1};
+        rising:menu.dataset.glassReveal==='button' && Math.abs(origin.top-trigger.top)<2 && expanding.top<origin.top};
     })()`);
-    assert.deepEqual(upward,{up:true,fits:true,scrolling:true,contained:true,joined:true},'List scrolling must preserve the upward bridge');
-    await pollForMain(`longMenu()?.hasAttribute('data-lens-tone') && !!document.querySelector('.glass-menu-bridge')`,'native drop-up keeps its bridge after scroll dispatch');
+    assert.deepEqual(upward,{up:true,fits:true,scrolling:true,contained:true,rising:true},'List scrolling preserves the upward reveal');
+    await pollForMain(`longMenu()?.hasAttribute('data-lens-tone') && longTween()?.playState==='paused'`,'native drop-up keeps its reveal after scroll dispatch');
     const upwardMenuClip=await run(`({x:innerWidth-280,y:innerHeight-350,width:280,height:350})`);
-    await run(`(() => {
-      const neck=document.querySelector('.glass-menu-bridge').getAnimations()[0];
-      neck.pause();neck.currentTime=55;
-    })()`);
     fs.writeFileSync(path.join(evidence,'lens-menu-upward-opening.png'), (await captureLens(upwardMenuClip)).toPNG());
     await run(`longTween().finish()`);
-    await pollForMain(`!!longList().querySelector('[data-lens-highlighted]') && !document.querySelector('.glass-menu-bridge')`,'long menu settles on the selected row');
+    await pollForMain(`!!longList().querySelector('[data-lens-highlighted]') && !longTween()`,'long menu settles on the selected row');
     const navigation = await run(`(async()=>{
       const doc=document.documentElement;
       doc.dataset.testTransitions='';
@@ -1068,7 +1065,7 @@ if (!process.versions.electron) {
     fs.writeFileSync(path.join(evidence,'lens-menu-upward.png'), (await captureLens(upwardMenuClip)).toPNG());
     await run(`longKey('Escape')`);
     assert.equal(await run(`longMenu()?.inert && document.activeElement===longTrigger`),true);
-    await pollForMain(`!longMenu() && !document.querySelector('.glass-menu-bridge')`,'Escape releases the long menu and bridge');
+    await pollForMain(`!longMenu()`,'Escape releases the long menu');
     await run(`selectToneRoot.unmount();selectToneHost.remove();if (!document.querySelector('.dropdown-menu.glass-lens-menu')) lensTrigger.click()`); await wait();
     await run(`document.documentElement.dataset.acrylic='active';document.documentElement.dataset.appBackground='none'`); await wait();
     assert.equal(await run(`lensBackdrop(document.querySelector('.titlebar'))`), 'none', 'the frame must leave the native acrylic to DWM');
@@ -1095,7 +1092,7 @@ if (!process.versions.electron) {
     await run(`appearance.saveAppearance({...appearance.readAppearance(),scopes:['header','menus']});document.documentElement.dataset.reduceMotion='true'`); await wait();
     await run(`document.getElementById('lens-menu-trigger').click()`);
     assert.equal(await run(`document.querySelector('.dropdown-menu.glass-lens-menu')?.hasAttribute('data-glass-reveal')`), false);
-    assert.equal(await run(`!!document.querySelector('.glass-menu-bridge')`),false,'reduced motion skips the bridge');
+    assert.equal(await run(`!!document.querySelector('[data-glass-reveal="button"]')`),false,'reduced motion skips the button morph');
     await run(`flush(()=>lensTrigger.click())`);
     assert.equal(await run(`!!document.querySelector('.dropdown-menu.glass-lens-menu')`), false, 'reduced motion removes the menu immediately');
     await run(`delete document.documentElement.dataset.reduceMotion`);
@@ -1315,12 +1312,17 @@ if (!process.versions.electron) {
       var exportedTheme,importedTheme;
       window.api.themes={export:async(theme)=>{exportedTheme=JSON.parse(JSON.stringify(theme));return {success:true};},import:async()=>({success:true,data:importedTheme})};
       function ActualView(){var ctx=ThemeContext.useThemeEditor();return React.createElement('div',{className:'app-container'},React.createElement('aside',{className:'sidebar'},'Navigation'),
-        React.createElement('main',{className:'main-content fixture-main stg-main'},React.createElement(Panel,{onProfileApplied:()=>{},profilesLocked:ctx.open})),
+        React.createElement('main',{className:'main-content fixture-main stg-main'},
+          React.createElement('button',{onClick:()=>ctx.openEditor()},t('settings.theme.openEditor'))),
         ctx.open?React.createElement(Editor,{onClose:ctx.closeEditor,initialTab:ctx.initialTab}):null);}
       flush(()=>mounted.render(React.createElement(ThemeContext.ThemeEditorProvider,null,React.createElement(ActualView))));true;
     `); await wait();
     assert.equal(await run(`!!button(t('appearance.preset.liquid'))`),false,'glass controls must leave Settings');
-    await run(`button(t('appearance.editGlass')).click()`); await wait();
+    const openEditorGlass = async () => {
+      await run(`button(t('settings.theme.openEditor')).click()`); await wait();
+      await run(`button(t('appearance.glassTab')).click()`); await wait();
+    };
+    await openEditorGlass();
     assert.equal(await run(`document.querySelector('[role=tab][aria-selected=true]').textContent.trim()`),await run(`t('appearance.glassTab')`));
     await run(`button(t('appearance.preset.liquid')).click()`); await wait();
     assert.equal(await run(`document.documentElement.dataset.material`),'liquid');
@@ -1332,7 +1334,7 @@ if (!process.versions.electron) {
     assert.equal(await run(`document.documentElement.dataset.material`),'liquid');
     await run(`document.querySelector('.ted [aria-label='+JSON.stringify(t('common.close'))+']').click()`); await wait();
     assert.equal(await run(`document.documentElement.dataset.material`),'solid','cancel restores the active material');
-    await run(`button(t('appearance.editGlass')).click()`); await wait();
+    await openEditorGlass();
     await run(`button(t('appearance.preset.aero')).click();setInput('.ted-glass input[type=text]','Theme Aero')`); await wait();
     await run(`button(t('settings.theme.save')).click()`); await wait();
     assert.equal(await run(`library.getActiveTheme().glass.material`),'liquid');
@@ -1348,7 +1350,7 @@ if (!process.versions.electron) {
     await run(`appearance.saveAppearance({...appearance.readAppearance(),backgroundDim:42});library.bootApplyActiveTheme()`); await wait();
     assert.equal(await run(`document.documentElement.dataset.material`),'liquid','window changes and boot preserve active theme glass');
     assert.equal(await run(`profiles.captureAppearanceProfile('Glass profile').appearance.material`),'liquid');
-    await run(`button(t('appearance.editGlass')).click()`); await wait();
+    await openEditorGlass();
     await run(`importedTheme={...exportedTheme,name:'Imported Glass'};button(t('settings.theme.import')).click()`); await wait();
     assert.equal(await run(`library.loadLibrary().find(t=>t.name==='Imported Glass').glass.material`),'liquid');
     await run(`button(t('appearance.glassTab')).click()`); await wait();
@@ -1359,6 +1361,7 @@ if (!process.versions.electron) {
     await run(`document.querySelector('.ted [aria-label='+JSON.stringify(t('common.close'))+']').click()`); await wait();
     await run(`var solid={id:'solid',name:'Solid',dark:{},light:{},glass:shared.getThemeGlass(shared.DEFAULT_APPEARANCE)};library.saveLibrary([...library.loadLibrary(),solid]);library.activateTheme(solid)`);
     assert.equal(await run(`document.documentElement.dataset.material`),'solid','switching themes changes glass');
+    await run(`flush(()=>mounted.render(React.createElement(View)))`); await wait();
     await captureNativeControls();
     await run(`stop();flush(()=>mounted.unmount())`); assert.deepEqual(errors,[]); win.destroy(); clearTimeout(deadline);
     fs.writeFileSync(path.join(evidence,'acceptance.json'),JSON.stringify({passed:true,os:os.release(),electron:process.versions.electron,nativeSupported:supported,dwmValues,screenshotsUseSyntheticBackgrounds:true,nativeCompositorPixelsCaptured:false},null,2));

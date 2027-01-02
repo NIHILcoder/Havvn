@@ -163,7 +163,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
         className={`download-item download-item-compact download-item-with-tail download-st-${status} ${isSelected ? 'selected' : ''}`}
         onContextMenu={(e) => onContextMenu?.(e, download.id)}
       >
-        <PanelRefraction />
+        <PanelRefraction separateRim />
         {onSelect && (
           <input
             type="checkbox"
@@ -190,7 +190,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
             <Icon name={typeIcon} size={17} />
           </span>
           <div className="trow-name">
-            <div className="trow-title truncate">{download.name}</div>
+            <div className="trow-title truncate" title={download.name}>{download.name}</div>
             <div className="trow-sub">
               {sizeLabel && <span>{sizeLabel}</span>}
               {/* Shown only at widths where the progress column is dropped */}
@@ -321,7 +321,7 @@ export const DownloadItem: React.FC<DownloadItemProps> = ({
       className={`download-item download-item-detailed download-st-${status} ${isSelected ? 'selected' : ''}`}
       onContextMenu={(e) => onContextMenu?.(e, download.id)}
     >
-      <PanelRefraction />
+      <PanelRefraction separateRim />
       {onSelect && (
         <input
           type="checkbox"

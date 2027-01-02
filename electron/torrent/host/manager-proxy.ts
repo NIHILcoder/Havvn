@@ -57,14 +57,17 @@ class TorrentManagerProxy {
   private resolveReady: (() => void) | null = null;
   private rejectReady: ((e: Error) => void) | null = null;
   private restarting: Promise<void> | null = null;
+  private deferredStartup = false;
   private seq = 0;
   private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private statsCbs = new Set<StatsCb>();
   private completeCbs = new Set<CompleteCb>();
+  private listeningCbs = new Set<() => void>();
   private createProgressCbs = new Set<(p: CreateTorrentProgress) => void>();
   // Mirror of host state for the synchronous getters main relies on.
   private lastStats: DownloadStats[] = [];
   private listeningPort = 0;
+  private deferredBlocklist: Parameters<TM['applyIpBlocklist']>[0] | undefined;
   private altSpeed = false;
   private ffmpeg: string | null = null;
   private vpnBind: VpnBindStatus | null = null;
@@ -76,7 +79,13 @@ class TorrentManagerProxy {
   }
   private effective = new EffectiveSettingsController({
     readBase: () => db.getSettings(), readScheduler: () => db.getScheduler(),
-    apply: patch => this.rpc('updateSettings', [patch]),
+    apply: async patch => {
+      if (this.deferredStartup) {
+        this.altSpeed = patch.altSpeedEnabled ?? this.altSpeed;
+        return;
+      }
+      await this.rpc('updateSettings', [patch]);
+    },
   });
 
   refreshEffectiveSettings(): Promise<void> { return this.effective.refresh(); }
@@ -93,6 +102,17 @@ class TorrentManagerProxy {
   // ── Lifecycle ────────────────────────────────────────────────────────────
   initialize(): Promise<void> { return this.ensureReady(); }
 
+  async initializeForStartup(): Promise<boolean> {
+    const [downloads, settings, privacy] = await Promise.all([db.getAllDownloads(), db.getSettings(), db.getPrivacyConfig()]);
+    if (!this.readyPromise && !this.restarting && downloads.length === 0 && !privacy.vpnBindEngine && !privacy.vpnKillSwitch) {
+      this.altSpeed = settings.altSpeedEnabled ?? false;
+      this.deferredStartup = true;
+      return false;
+    }
+    await this.initialize();
+    return true;
+  }
+
   private ensureReady(): Promise<void> {
     // A restart owns the lifecycle for its duration: callers arriving mid-restart
     // wait for the NEW host instead of racing a spawn against the teardown.
@@ -102,6 +122,7 @@ class TorrentManagerProxy {
 
   private ensureSpawned(): Promise<void> {
     if (!this.readyPromise) {
+      this.deferredStartup = false;
       this.readyPromise = new Promise<void>((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
       this.spawn();
     }
@@ -112,8 +133,17 @@ class TorrentManagerProxy {
     const modulePath = path.join(__dirname, 'torrent-host.js');
     const child = utilityProcess.fork(modulePath, [], { stdio: 'pipe' });
     this.child = child;
-    child.on('spawn', () => { try { child.postMessage({ kind: 'init', env: getHostEnv(), blocks: this.effective.getBlocks(), economy: getResourceModeService().peek().economy }); } catch { /* ignore */ } });
-    child.on('message', (m: FromHost) => this.onMessage(m));
+    child.on('spawn', () => {
+      const ipBlocklist = this.deferredBlocklist;
+      this.deferredBlocklist = undefined;
+      try {
+        child.postMessage({
+          kind: 'init', env: getHostEnv(), blocks: this.effective.getBlocks(),
+          economy: getResourceModeService().peek().economy, ipBlocklist,
+        });
+      } catch { /* ignore */ }
+    });
+    child.on('message', (m: FromHost) => { if (this.child === child) this.onMessage(m); });
     child.stdout?.on('data', (d) => log.info('host', { out: String(d).trim() }));
     child.stderr?.on('data', (d) => log.warn('host', { err: String(d).trim() }));
     child.on('exit', (code) => {
@@ -131,6 +161,7 @@ class TorrentManagerProxy {
       // fast (and a later call re-spawns) instead of hanging forever.
       this.rejectReady?.(new Error('torrent host exited before ready'));
       this.child = null;
+      this.listeningPort = 0;
       this.readyPromise = null; // next call re-spawns (crash recovery)
       this.resolveReady = null;
       this.rejectReady = null;
@@ -146,9 +177,7 @@ class TorrentManagerProxy {
     switch (msg.kind) {
       case 'ready':
         this.resolveReady?.(); this.resolveReady = null; this.rejectReady = null;
-        // Every fresh host starts with an empty peer blocklist. Re-push it on
-        // EVERY ready (startup, crash respawn, engine restart) so no spawn path
-        // can forget it — main.ts's startup push stays as the post-loadAll seed.
+        // Catch any updates made while the host was setting up.
         void this.reapplyBlocklist();
         void this.refreshEffectiveSettings().catch(e => log.warn('Failed to re-apply effective settings', { error: String(e) }));
         break;
@@ -199,8 +228,12 @@ class TorrentManagerProxy {
       for (const cb of this.completeCbs) { try { cb(msg.payload as { id: string; name: string }); } catch { /* ignore */ } }
     } else if (msg.event === 'state') {
       const s = msg.payload as { ffmpeg: string | null; listeningPort: number; altSpeedEnabled: boolean; vpnBind?: VpnBindStatus | null };
+      const portChanged = this.listeningPort !== s.listeningPort;
       this.ffmpeg = s.ffmpeg; this.listeningPort = s.listeningPort; this.altSpeed = s.altSpeedEnabled;
       this.vpnBind = s.vpnBind ?? null;
+      if (portChanged && this.listeningPort > 0) {
+        for (const cb of this.listeningCbs) cb();
+      }
     } else if (msg.event === 'create-progress') {
       for (const cb of this.createProgressCbs) { try { cb(msg.payload as CreateTorrentProgress); } catch { /* ignore */ } }
     }
@@ -227,6 +260,7 @@ class TorrentManagerProxy {
       // here — otherwise they would hang forever.
       this.failAll('torrent host stopped');
     }
+    this.listeningPort = 0;
     this.readyPromise = null; this.resolveReady = null; this.rejectReady = null;
   }
 
@@ -263,6 +297,7 @@ class TorrentManagerProxy {
   // ── Event subscriptions (local) ──────────────────────────────────────────
   onStats(cb: StatsCb): () => void { this.statsCbs.add(cb); return () => this.statsCbs.delete(cb); }
   onComplete(cb: CompleteCb): () => void { this.completeCbs.add(cb); return () => this.completeCbs.delete(cb); }
+  onListening(cb: () => void): void { this.listeningCbs.add(cb); }
   onCreateProgress(cb: (p: CreateTorrentProgress) => void): () => void { this.createProgressCbs.add(cb); return () => this.createProgressCbs.delete(cb); }
 
   /** Create a .torrent in the host (off the main thread); progress via onCreateProgress. */
@@ -291,7 +326,16 @@ class TorrentManagerProxy {
   addSeed(...a: Parameters<TM['addSeed']>): Fwd<TM['addSeed']> { return this.rpc('addSeed', a); }
   addTracker(...a: Parameters<TM['addTracker']>): Fwd<TM['addTracker']> { return this.rpc('addTracker', a); }
   removeTracker(...a: Parameters<TM['removeTracker']>): Fwd<TM['removeTracker']> { return this.rpc('removeTracker', a); }
-  getDownloads(...a: Parameters<TM['getDownloads']>): Fwd<TM['getDownloads']> { return this.rpc('getDownloads', a); }
+  async getDownloads(): Fwd<TM['getDownloads']> {
+    if (!this.readyPromise && !this.restarting) {
+      const downloads = await db.getAllDownloads();
+      if (downloads.length === 0 && !this.readyPromise && !this.restarting) return downloads;
+    }
+    // Both engines read this same store through main. Wait for restore, then
+    // avoid serializing the entire list to the host and straight back.
+    await this.ensureReady();
+    return db.getAllDownloads();
+  }
   getExternalMedia(...a: Parameters<TM['getExternalMedia']>): Fwd<TM['getExternalMedia']> { return this.rpc('getExternalMedia', a); }
   readExternalMedia(...a: Parameters<TM['readExternalMedia']>): Fwd<TM['readExternalMedia']> { return this.rpc('readExternalMedia', a); }
   getHistoryFiles(...a: Parameters<TM['getHistoryFiles']>): Fwd<TM['getHistoryFiles']> { return this.rpc('getHistoryFiles', a); }
@@ -338,7 +382,13 @@ class TorrentManagerProxy {
   updateSettings(...a: Parameters<TM['updateSettings']>): Fwd<TM['updateSettings']> { return this.effective.refresh(a[0]); }
   getNetworkHealth(...a: Parameters<TM['getNetworkHealth']>): Fwd<TM['getNetworkHealth']> { return this.rpc('getNetworkHealth', a); }
   getRunningTransport(...a: Parameters<TM['getRunningTransport']>): Fwd<TM['getRunningTransport']> { return this.rpc('getRunningTransport', a); }
-  applyIpBlocklist(...a: Parameters<TM['applyIpBlocklist']>): Promise<void> { return this.rpc('applyIpBlocklist', a); }
+  applyIpBlocklist(...a: Parameters<TM['applyIpBlocklist']>): Promise<void> {
+    if (this.deferredStartup) {
+      this.deferredBlocklist = a[0];
+      return Promise.resolve();
+    }
+    return this.rpc('applyIpBlocklist', a);
+  }
 
   async setAltSpeed(...a: Parameters<TM['setAltSpeed']>): Fwd<TM['setAltSpeed']> {
     const result = await this.rpc<Awaited<ReturnType<TM['setAltSpeed']>>>('setAltSpeed', a);

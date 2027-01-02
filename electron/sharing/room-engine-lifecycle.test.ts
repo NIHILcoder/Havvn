@@ -31,7 +31,7 @@ const restart = extract('function restartTracker(', '\n// ── Kick');
 const close = extract('const closingRooms =', '\n/**\n * Stop seeding a file');
 const screen = extract("    else if (type === 'screenShareStart') {", "    else if (type === 'screenShareStop')")
   .slice("    else if (type === 'screenShareStart') {".length).replace(/}\s*$/, '');
-const devices = extract('async function listVoiceDevices(', '\n}',).concat('\n}');
+const devices = extract('let watchingVoiceDevices =', '\n// Debug handles');
 
 function fixture() {
   const rooms = new Map<string, any>(), clients = new Map<string, any>(), pendingScreenEpochs = new Map<string, number>();
@@ -60,15 +60,20 @@ function fixture() {
     codeIsE2E: () => false, clampStr: String, idMatchesPub: () => false,
     reactsFromRecord: () => new Map(), reactsFromRecordIn: () => new Map(), chatEditsFromRecord: () => new Map(),
     CHAT_REACTION_EMOJI: [], MAX_REACT_MSGS: 500,
-    createVoiceSession: () => ({ suspend, onMemberGone: vi.fn(), isActive: () => true, startShare: share }),
+    createVoiceSession: () => ({ suspend, onMemberGone: vi.fn(), onDevicesChanged: vi.fn(), isActive: () => true, startShare: share }),
     buildState: (r: any) => ({ roomId: r.roomId, members: [{ have: [] }] }), pushState: statePush,
     connectionMonitor, observeConnection: (r: any, event: any) => connectionMonitor(r).observe(event), sampleChannelPath: vi.fn(),
+    announceRoomPresence: vi.fn(), retryWaitingSources: vi.fn(), requestKeyPages: vi.fn(),
     removeFileClient: vi.fn(), refreshFileBudget: vi.fn(), pushResourceStates: vi.fn(), applyResourcePolicy: vi.fn(), receiveQueue: { cancelWaiting: vi.fn() }, cancelReceives: vi.fn(), teardownLan: vi.fn(), closeStreamServers: vi.fn(), broadcast: vi.fn(), attachWire: vi.fn(), log: vi.fn(),
     retryWaitingSources: vi.fn(), assertCompatibleOwnerPin, retainRoomChat, ROOM_PROTOCOL_VERSION, DESKTOP_ROOM_CAPABILITIES, restoreKeyRotationSchedule, armKeyRotationTimer: vi.fn(), clearKeyRotationTimer: vi.fn(), publicRoomName,
     cancelScreenCapture: (id: string) => pendingScreenEpochs.set(id, (pendingScreenEpochs.get(id) ?? 0) + 1),
     validateScreenShareSettings,
     captureScreen: vi.fn(() => new Promise(resolve => { resolveCapture = resolve; })),
-    navigator: { mediaDevices: { enumerateDevices: vi.fn(async () => [{ deviceId: 'one', kind: 'audioinput', label: '' }]), getUserMedia: vi.fn() } },
+    ipcRenderer: { send: vi.fn() },
+    navigator: { mediaDevices: {
+      addEventListener: vi.fn(),
+      enumerateDevices: vi.fn(async () => [{ deviceId: 'one', kind: 'audioinput', label: '' }]), getUserMedia: vi.fn(),
+    } },
   };
   const js = ts.transpileModule(`${tracker}\n${restart}\n${close}\n${start}\n${presence}\n${devices}\nasync function screenStart(msg) {let data; ${screen}\nreturn data;}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(js, context);
@@ -124,6 +129,23 @@ describe('room engine setup and teardown', () => {
   it('lists devices without opening the microphone to reveal labels', async () => {
     const f = fixture(); expect(await f.context.listVoiceDevices()).toHaveLength(1);
     expect(f.context.navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+  it('starts monitoring only when voice needs it and forwards subsequent hardware changes', async () => {
+    const f = fixture(); f.start();
+    const media = f.context.navigator.mediaDevices;
+    expect(media.addEventListener).not.toHaveBeenCalled();
+    await f.context.listVoiceDevices();
+    await f.context.listVoiceDevices();
+    f.context.watchVoiceDevices();
+    expect(media.addEventListener).toHaveBeenCalledOnce();
+    const [event, listener] = media.addEventListener.mock.calls[0];
+    expect(event).toBe('devicechange');
+    listener();
+    expect(f.context.ipcRenderer.send).toHaveBeenCalledWith('room-voice-devices');
+    expect(f.rooms.get('room').voice.onDevicesChanged).toHaveBeenCalledOnce();
+    const left = f.context.leaveRoom('room');
+    await vi.advanceTimersByTimeAsync(200);
+    await left;
   });
   it('propagates a discovery retry failure without destroying established peers', async () => {
     const f = fixture(); f.start(); const room = f.rooms.get('room'), peer = { destroy: vi.fn() };

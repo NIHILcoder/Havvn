@@ -9,10 +9,12 @@
  */
 import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 
+export type ThemeEditorStartTab = 'appearance' | 'edit' | 'glass';
+
 interface ThemeEditorContextValue {
   open: boolean;
-  initialTab: 'edit' | 'glass';
-  openEditor: (tab?: 'edit' | 'glass') => void;
+  initialTab: ThemeEditorStartTab;
+  openEditor: (tab?: ThemeEditorStartTab) => void;
   closeEditor: () => void;
 }
 
@@ -20,8 +22,8 @@ const ThemeEditorCtx = createContext<ThemeEditorContextValue | null>(null);
 
 export const ThemeEditorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [open, setOpen] = useState(false);
-  const [initialTab, setInitialTab] = useState<'edit' | 'glass'>('edit');
-  const openEditor = useCallback((tab: 'edit' | 'glass' = 'edit') => { setInitialTab(tab); setOpen(true); }, []);
+  const [initialTab, setInitialTab] = useState<ThemeEditorStartTab>('appearance');
+  const openEditor = useCallback((tab: ThemeEditorStartTab = 'appearance') => { setInitialTab(tab); setOpen(true); }, []);
   const closeEditor = useCallback(() => setOpen(false), []);
   const value = useMemo(() => ({ open, initialTab, openEditor, closeEditor }), [open, initialTab, openEditor, closeEditor]);
   return <ThemeEditorCtx.Provider value={value}>{children}</ThemeEditorCtx.Provider>;

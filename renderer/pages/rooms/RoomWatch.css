@@ -141,15 +141,12 @@
       position: relative;
       isolation: isolate;
       border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent);
-      box-shadow: inset 0 1px 1px var(--ap-rim);
-      background: var(--ap-workspace-fill);
+      box-shadow: inset 0 0 0 1px var(--ap-workspace-rim);
+      background: var(--ap-workspace-sheen), var(--ap-workspace-fill);
     }
-    /* The chat draws its own face; the containing dock slot must not tint it twice. */
-    & .dock-panel-chat { background-color: transparent; }
-    & .room-chat {
-      border-radius: 20px;
-      background: var(--ap-workspace-fill);
-    }
+    /* A solo chat owns its strip and its face. Tabbed chat uses the dock face. */
+    & .dock-panel-chat:not([role="tabpanel"]) { background: transparent; }
+    & .room-chat { border-radius: 20px; }
     & .room-chat-log { padding-inline: 12px; }
     & .room-chat-bubble { border-radius: 15px 15px 15px 5px; clip-path: none; padding-block: 8px; }
     & .room-chat-msg.mine .room-chat-bubble { border-radius: 15px 15px 5px 15px; }

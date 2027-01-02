@@ -148,6 +148,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className={`pillar-btn ${pillar === 'transfers' ? 'on' : ''}`}
           role="tab"
           aria-selected={pillar === 'transfers'}
+          aria-label={t('nav.downloads')}
+          title={t('nav.downloads')}
           onClick={() => onNavigate('downloads')}
         >
           <Icon name="download" size={18} />
@@ -158,6 +160,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className={`pillar-btn ${pillar === 'rooms' ? 'on' : ''}`}
           role="tab"
           aria-selected={pillar === 'rooms'}
+          aria-label={t('nav.rooms')}
+          title={t('nav.rooms')}
           onClick={() => onNavigate('rooms')}
         >
           <Icon name="users" size={18} />
@@ -179,9 +183,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const active = favorite.kind === 'room' ? currentPage === 'rooms' && activeRoomId === favorite.id
               : favorite.kind === 'view' ? currentPage === 'downloads' && savedViews.activeId === favorite.id : page?.id === currentPage;
             return <button key={favoriteKey(favorite)} type="button" data-favorite-key={favoriteKey(favorite)} className={`nav-subitem ${active ? 'active' : ''}`}
-              disabled={!!reason || !!pending} title={reason || command?.description || label} onClick={() => { void activateFavorite(id); }}>
+              disabled={!!reason || !!pending} aria-label={label} title={reason || command?.description || label} onClick={() => { void activateFavorite(id); }}>
               <span className="nav-subitem-icon"><Icon name={favorite.kind === 'room' ? 'users' : favorite.kind === 'view' ? 'filter' : page?.icon ?? 'play'} size={14} /></span>
-              <span className="sidebar-favorite-name">{label}</span>
+              <span className="sidebar-favorite-name sidebar-item-label">{label}</span>
             </button>;
           })}
           {favoriteError && <p className="sidebar-favorite-error" role="alert"><ErrorMessage error={favoriteError} /></p>}
@@ -198,12 +202,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={filter.id}
                   className={`nav-subitem ${activeFilter === index ? 'active' : ''} ${filter.colorClass || ''}`}
                   aria-pressed={activeFilter === index}
+                  aria-label={filter.label}
+                  title={filter.label}
                   onClick={() => { onNavigate('downloads'); onFilterChange(filter.id); }}
                 >
                   <span className="nav-subitem-icon">
                     <Icon name={filter.icon} size={14} />
                   </span>
-                  <span>{filter.label}</span>
+                  <span className="sidebar-item-label">{filter.label}</span>
                   <span className={`nav-subitem-badge ${filter.colorClass || ''}`}>
                     {downloadCounts[filter.id] || 0}
                   </span>
@@ -215,12 +221,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="nav-section-title">{t('views.pinned')}</div>
               {pinnedViews.map(view => <button key={view.id} type="button"
                 className={`nav-subitem ${currentPage === 'downloads' && !archiveVisible && savedViews.activeId === view.id ? 'active' : ''}`}
-                title={view.name} onClick={() => onOpenView?.(view.id)}>
-                <span className="nav-subitem-icon"><Icon name="filter" size={14} /></span><span className="download-view-name">{view.name}</span>
+                aria-label={view.name} title={view.name} onClick={() => onOpenView?.(view.id)}>
+                <span className="nav-subitem-icon"><Icon name="filter" size={14} /></span><span className="download-view-name sidebar-item-label">{view.name}</span>
               </button>)}
             </>}
-            {preferences.showHistory && <button className={`nav-subitem ${currentPage === 'watch-history' ? 'active' : ''}`} onClick={() => onNavigate('watch-history')}>
-              <span className="nav-subitem-icon"><Icon name="film" size={14} /></span><span>{t('library.title')}</span>
+            {preferences.showHistory && <button className={`nav-subitem ${currentPage === 'watch-history' ? 'active' : ''}`}
+              aria-label={t('library.title')} title={t('library.title')} onClick={() => onNavigate('watch-history')}>
+              <span className="nav-subitem-icon"><Icon name="film" size={14} /></span><span className="sidebar-item-label">{t('library.title')}</span>
             </button>}
             <LensSelection value={currentPage === 'downloads' ? savedViews.activeId ?? null : currentPage} />
           </div>
@@ -236,6 +243,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={room.roomId}
                   className={`room-nav-item ${activeRoomId === room.roomId ? 'active' : ''}`}
+                  aria-label={room.name}
+                  title={room.name}
                   onClick={() => (onOpenRoom ? onOpenRoom(room.roomId) : onNavigate('rooms'))}
                 >
                   <span className="room-nav-ic" aria-hidden="true">
@@ -263,6 +272,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     key={p.memberId}
                     className="room-nav-item person"
+                    aria-label={p.name}
+                    title={p.name}
                     onClick={() => (p.roomId && onOpenRoom ? onOpenRoom(p.roomId) : onNavigate('rooms'))}
                   >
                     <Identicon seed={p.avatarSeed} memberId={p.memberId} size={26} online />

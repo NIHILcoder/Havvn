@@ -1,6 +1,6 @@
 if (!process.versions.electron) {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+  const child = require('node:child_process').spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
   child.on('error', error => { console.error(error); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 } else {
@@ -9,7 +9,9 @@ if (!process.versions.electron) {
   const root = path.resolve(__dirname, '..'), out = path.join(root, 'dist/screen-view-ui');
   const dict = JSON.parse(fs.readFileSync(path.join(root, 'renderer/i18n/ru.json')));
   app.setPath('userData', fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'havvn-screen-view-')));
-  app.disableHardwareAcceleration(); app.on('window-all-closed', () => {});
+  const measureLiving = process.argv.includes('--measure-living');
+  if (!measureLiving) app.disableHardwareAcceleration();
+  app.on('window-all-closed', () => {});
   const deadline = setTimeout(() => { console.error('Screen view deadline'); app.exit(1); }, 90000);
   app.whenReady().then(async () => {
     const errors = [], checks = [], children = [];
@@ -69,13 +71,20 @@ if (!process.versions.electron) {
         && title.clientWidth >= 48 && size?.clientWidth > 35 && head.scrollWidth <= head.clientWidth + 1
         && [status, title, size, ...head.querySelectorAll('button')].every(insideHeader);
     };
-    await win.loadFile(path.join(out, 'index.html')); await until('Fixture loaded', () => !!window.fixture);
+    await win.loadFile(path.join(out, 'index.html'), measureLiving ? { query: { 'measure-living': '1' } } : undefined);
+    await until('Fixture loaded', () => !!window.fixture);
     await run(() => fixture.mount(true));
     await until('Real loopback receives live video', () => document.querySelector('.ssv-video')?.readyState >= 2);
     await until('Resolution matches the live video', () => {
       const video = document.querySelector('.ssv-video');
       return document.querySelector('.ssv-size')?.textContent === video.videoWidth + ' × ' + video.videoHeight;
     });
+    if (measureLiving) {
+      await require('./fixtures/screen-view-performance.cjs')({ app, win, run, until, pause, capture, out });
+      check('No renderer errors during benchmark', errors.length === 0);
+      win.destroy(); clearTimeout(deadline); app.exit(0);
+      return;
+    }
     await run(() => { fixture.originalVideo = document.querySelector('.ssv-video'); });
     await run(() => fixture.lens('full'));
     await toolbarMenu();
@@ -227,7 +236,7 @@ if (!process.versions.electron) {
         }));
       check(`Screen viewer and open menu avoid optical filters with ${quality} glass ${JSON.stringify(layers)}`,
         layers.every(layer => layer.filter === 'none' && !layer.optical)
-        && await run(() => !document.querySelector('.glass-menu-bridge')));
+        && await run(() => !document.querySelector('.ssv-menu[data-glass-reveal]')));
       const brightPixels = await run(() => {
         const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
         const video = document.querySelector('.ssv-video');

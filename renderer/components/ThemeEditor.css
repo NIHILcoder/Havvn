@@ -108,8 +108,10 @@ body.te-resizing { cursor: ew-resize; user-select: none; }
   flex-shrink: 0;
 }
 .ted-tabs button {
-  flex: 1;
-  padding: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 3px;
+  overflow-wrap: anywhere;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
@@ -126,6 +128,16 @@ body.te-resizing { cursor: ew-resize; user-select: none; }
 /* ── Body ─────────────────────────────────────────────────────── */
 .ted-body { flex: 1; min-height: 0; overflow-y: auto; }
 .ted-edit { padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.ted-appearance { padding: var(--space-3); }
+.ted-display-mode.iface-seg { display: flex; margin-bottom: var(--space-3); }
+.ted-display-mode button { flex: 1 1 auto; }
+.ted-saved-theme { margin-bottom: var(--space-3); }
+.ted-appearance > .stg-card > .stg-card-h { padding-inline: var(--space-3); }
+.ted-appearance > .stg-card > .stg-card-b { padding-inline: var(--space-3); }
+.ted-appearance .stg-row { flex-wrap: wrap; }
+.ted-appearance .stg-row-ctl { min-width: 0; max-width: 100%; }
+.ted-appearance .ap-profiles [role="combobox"] { min-width: 0; }
+.ted-quick-overrides { margin-top: var(--space-3); }
 /* Preview owns its own inner scroll (the gallery), so the body itself doesn't. */
 .ted-body.ted-preview { overflow: hidden; display: flex; flex-direction: column; }
 
@@ -240,7 +252,7 @@ body.te-resizing { cursor: ew-resize; user-select: none; }
   font-family: var(--font-family);
   font-size: var(--font-size-sm);
 }
-.te-field--name input:focus { outline: none; border-color: var(--color-border-focus); }
+.te-field--name input:focus { border-color: var(--color-border-focus); }
 
 .te-copy-variant {
   display: inline-flex;
@@ -283,7 +295,7 @@ body.te-resizing { cursor: ew-resize; user-select: none; }
   font-family: var(--font-family-mono);
   font-size: 12px;
 }
-.te-token-text:focus { outline: none; border-color: var(--color-border-focus); }
+.te-token-text:focus { border-color: var(--color-border-focus); }
 .te-token--len .te-token-text { width: 100px; }
 .te-invalid { border-color: var(--color-error) !important; }
 
@@ -487,7 +499,7 @@ body.te-inspecting, body.te-inspecting * { cursor: crosshair !important; }
   font-family: var(--font-family);
   font-size: var(--font-size-sm);
 }
-.te-search:focus { outline: none; border-color: var(--color-border-focus); }
+.te-search:focus { border-color: var(--color-border-focus); }
 .te-onlychanged { display: flex; align-items: center; gap: 5px; font-size: var(--font-size-xs); color: var(--color-text-secondary); white-space: nowrap; cursor: pointer; }
 .te-onlychanged input { accent-color: var(--color-accent-primary); }
 .te-group-count { color: var(--color-text-tertiary); font-weight: var(--font-weight-normal); }

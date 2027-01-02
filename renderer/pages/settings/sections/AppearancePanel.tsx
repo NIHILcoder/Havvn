@@ -3,26 +3,24 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SettingsCard, SettingRow, TextField } from '../controls';
 import { Button, Icon, Select, Toggle } from '../../../components';
 import { useTranslation } from '../../../utils/i18nContext';
-import { APPEARANCE_PRESETS, DEFAULT_APPEARANCE, getThemeGlass, MAX_WALLPAPER_LENGTH, SCENIC_BACKGROUNDS,
+import { DEFAULT_APPEARANCE, MAX_WALLPAPER_LENGTH, SCENIC_BACKGROUNDS,
   validWallpaper, type Appearance } from '../../../../shared/appearance';
 import { AppearanceCollection } from '../../../components/AppearanceCollection';
 import { validateAppearanceProfile, type AppearanceProfile } from '../../../../shared/appearance-profile';
-import { acrylicStatus, APPEARANCE_EVENT, readAppearance, readEffectiveAppearance, saveAppearance } from '../../../utils/appearance';
+import { acrylicStatus, APPEARANCE_EVENT, readAppearance, saveAppearance } from '../../../utils/appearance';
 import { BACKGROUND_VIDEO_ACCEPT, readBackgroundVideoId, removeBackgroundVideo, saveBackgroundVideo,
   validateBackgroundVideo } from '../../../utils/appearance-video';
-import { applyThemeObject, getActiveTheme, loadLibrary, saveLibrary } from '../../../utils/theme-library';
 import { applyAppearanceProfile, captureAppearanceProfile, loadAppearanceProfiles,
   removeAppearanceProfile, saveAppearanceProfile, APPEARANCE_PROFILES_EVENT,
   loadPreviousAppearanceProfile, restorePreviousAppearanceProfile, standardAppearanceProfile } from '../../../utils/appearance-profiles';
-import { useThemeEditor } from '../../../components/ThemeEditorContext';
 import '../../../components/GlassControls.css';
 
-export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
+export function AppearancePanel({ onProfileApplied, onBusyChange, profilesLocked = false }: {
   onProfileApplied: (mode: 'dark' | 'light' | 'system') => void;
+  onBusyChange?: (busy: boolean) => void;
   profilesLocked?: boolean;
 }) {
   const { t } = useTranslation();
-  const { openEditor } = useThemeEditor();
   const [prefs, setPrefs] = useState(readAppearance);
   const [native, setNative] = useState(acrylicStatus);
   const [profiles, setProfiles] = useState(loadAppearanceProfiles);
@@ -30,6 +28,7 @@ export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
   const [profileIndex, setProfileIndex] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [feedback, setFeedback] = useState('');
   const [previous, setPrevious] = useState(loadPreviousAppearanceProfile);
   const wallpaperInput = useRef<HTMLInputElement>(null);
@@ -48,33 +47,25 @@ export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
     };
   }, []);
   const run = async (action: () => void | Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError(''); setFeedback(''); setBusy(true);
+    onBusyChange?.(true);
     try { await action(); } catch { if (alive.current) setError(t('appearance.saveError')); }
-    finally { if (alive.current) setBusy(false); }
+    finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+      onBusyChange?.(false);
+    }
   };
   const update = (patch: Partial<Appearance>) => { void run(() => saveAppearance({ ...readAppearance(), ...patch })); };
-  const applyLens = (withBackground: boolean) => { void run(async () => {
-    const current = readAppearance();
-    const appBackground = current.background === 'none' ? 'living' : current.background;
-    const background = withBackground ? appBackground : 'none';
-    const effective = readEffectiveAppearance();
-    if (effective.material === 'lens' && effective.intensity > 0) {
-      await saveAppearance({ ...current, background });
-      return;
-    }
-    const glass = getThemeGlass(APPEARANCE_PRESETS.lens);
-    await saveAppearance({ ...current, ...glass, background });
-    const theme = getActiveTheme();
-    if (!theme?.glass) return;
-    saveLibrary(loadLibrary().map(item => item.id === theme.id ? { ...theme, glass } : item));
-    const updated = getActiveTheme();
-    if (updated?.glass?.material !== 'lens') throw new Error('Theme storage is full');
-    applyThemeObject(updated);
-  }); };
   const slider = (key: 'backgroundDim', min: number, max: number) => (
     <label className="ap-slider">
-      <input type="range" min={min} max={max} value={prefs[key]} aria-label={t(`appearance.${key}`)}
-        onChange={event => update({ [key]: Number(event.target.value) })} />
+      <input type="range" min={min} max={max} value={prefs[key]} disabled={busy} aria-label={t(`appearance.${key}`)}
+        onChange={event => {
+          void saveAppearance({ ...readAppearance(), [key]: Number(event.target.value) })
+            .catch(() => { if (alive.current) setError(t('appearance.saveError')); });
+        }} />
       <output>{Math.round(prefs[key])}%</output>
     </label>
   );
@@ -106,10 +97,6 @@ export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
   }); };
   const hasVideo = !!readBackgroundVideoId();
   const activeBackground = prefs.background === 'video' && !hasVideo ? 'living' : prefs.background;
-  const effective = readEffectiveAppearance();
-  const lensActive = effective.material === 'lens' && effective.intensity > 0;
-  const lensWithoutBackground = lensActive && prefs.background === 'none';
-  const lensWithBackground = lensActive && prefs.background !== 'none';
   const loadVideo = (file?: File) => { if (file) void run(async () => {
     const clip = await validateBackgroundVideo(file);
     if (!clip) { if (alive.current) setError(t('appearance.videoError')); return; }
@@ -146,7 +133,6 @@ export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
         <span className="ap-disclosure-meta">{t('appearance.collection.count')}</span></summary>
       <div className="ap-disclosure-body">
         <p className="ap-hint">{t('appearance.collection.hint')}</p>
-        {profilesLocked && <p className="ap-hint">{t('appearance.editorHint')}</p>}
         <AppearanceCollection background={prefs.background} disabled={busy || profilesLocked} onApply={applyProfile} />
       </div>
     </details>
@@ -167,23 +153,7 @@ export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
         options={(['acrylic', 'mica'] as const).map(value => ({ value, label: t(`appearance.nativeMaterial.${value}`) }))}
         onChange={value => update({ nativeMaterial: value as Appearance['nativeMaterial'] })} />} />}
     {native.active && prefs.background !== 'none' && <p className="ap-hint ap-native-note">{t('appearance.nativeCovered')}</p>}
-    <SettingRow label={t('appearance.glassInEditor')} description={t('appearance.glassInEditorHint')}
-      control={<Button variant="secondary" size="sm" onClick={() => openEditor('glass')}>{t('appearance.editGlass')}</Button>} />
-    <SettingRow stack label={t('appearance.lensModes')} control={<div className="ap-lens-modes" role="group" aria-label={t('appearance.lensModes')}>
-      {([false, true] as const).map(withBackground => {
-        const selected = withBackground ? lensWithBackground : lensWithoutBackground;
-        const scene = activeBackground === 'none' ? 'living' : activeBackground;
-        return <button type="button" key={String(withBackground)} disabled={profilesLocked || busy}
-          aria-pressed={selected} onClick={() => applyLens(withBackground)}>
-          <span className="ap-mode-art" aria-hidden="true" data-scene={withBackground ? scene : 'none'}>
-            {withBackground && scene === 'video' && <Icon name="play" size={16} />}
-          </span>
-          <span>{t(withBackground ? 'appearance.lensWithBackground' : 'appearance.preset.lens')}</span>
-          {selected && <Icon name="check" size={16} />}
-        </button>;
-      })}
-    </div>} />
-    <SettingRow label={t('appearance.background')} description={t('appearance.backgroundHint')} control={<Select value={activeBackground}
+    <SettingRow stack label={t('appearance.background')} description={t('appearance.backgroundHint')} control={<Select value={activeBackground}
       ariaLabel={t('appearance.background')} disabled={busy}
       options={(['none', 'living', 'image', 'video', 'aurora', 'aero', 'sunset', ...SCENIC_BACKGROUNDS] as const)
         .map(value => ({ value, label: t(`appearance.background.${value}`),
@@ -214,7 +184,6 @@ export function AppearancePanel({ onProfileApplied, profilesLocked = false }: {
         <span className="ap-disclosure-meta">{profiles.length}/8</span></summary>
       <div className="ap-disclosure-body">
       <p className="ap-hint">{t('appearance.profilesHint')}</p>
-      {profilesLocked && <p className="ap-hint">{t('appearance.editorHint')}</p>}
       <div className="ap-profile-section">
         <strong className="ap-profile-heading">{t('appearance.saveCurrent')}</strong>
         <div className="ap-profile-save">

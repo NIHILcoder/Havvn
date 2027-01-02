@@ -75,7 +75,7 @@ export const DockSoloHandle: React.FC<DockSoloHandleProps> = ({
 
   // The only state here, and it changes once per menu open — never per pointer
   // move (invariant C: the room re-renders on every gossip push already).
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; open: boolean } | null>(null);
 
   const openAtButton = useCallback(() => {
     const el = btnRef.current;
@@ -83,15 +83,15 @@ export const DockSoloHandle: React.FC<DockSoloHandleProps> = ({
     const r = el.getBoundingClientRect();
     // Anchored under the control, the keyboard equivalent of a right-click at the
     // pointer — the menu appears attached to the thing it acts on.
-    setMenu({ x: r.left, y: r.bottom + 2 });
+    setMenu({ x: r.left, y: r.bottom + 2, open: true });
   }, []);
 
   const closeMenu = useCallback(() => {
-    setMenu(null);
+    setMenu(current => current?.open ? { ...current, open: false } : current);
     // A menu that closes onto <body> strands a keyboard user exactly as a move
     // without focus would.
     const el = btnRef.current;
-    if (el && el.isConnected) el.focus();
+    if (el?.isConnected) el.focus({ preventScroll: true });
   }, []);
 
   /**
@@ -176,11 +176,11 @@ export const DockSoloHandle: React.FC<DockSoloHandleProps> = ({
         type="button"
         className={`dock-solo-handle${className ? ` ${className}` : ''}`}
         data-dock-tab={panelId}
-        data-menu-open={menu ? '' : undefined}
+        data-menu-open={menu?.open ? '' : undefined}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
-        aria-expanded={menu ? true : undefined}
+        aria-expanded={menu?.open || undefined}
         draggable
         onDragStart={onDragStart}
         onDrag={onDrag}
@@ -215,7 +215,9 @@ export const DockSoloHandle: React.FC<DockSoloHandleProps> = ({
           actions={actions}
           x={menu.x}
           y={menu.y}
+          open={menu.open}
           onClose={closeMenu}
+          onExited={() => setMenu(current => current === menu ? null : current)}
         />,
         portalTargetFor(btnRef.current, host),
       )}

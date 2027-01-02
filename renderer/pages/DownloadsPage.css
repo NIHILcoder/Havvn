@@ -18,11 +18,23 @@
 }
 
 /* Animated opacity isolates the page's backdrop filters from the wallpaper. */
-html[data-material="lens"] .page-container { animation: none; }
+html[data-material="lens"] .page-container,
+html[data-material="liquid"] .downloads-page { animation: none; }
 
 .downloads-page > .page-header { height: auto; min-height: var(--topbar-height); flex-wrap: wrap; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
 .downloads-page .page-actions { width: auto; flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
 .downloads-page .page-actions .btn-label { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .downloads-page .page-actions {
+    --download-toolbar-button-padding: 7px;
+    --download-toolbar-button-gap: 4px;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  .downloads-page .page-actions .btn { padding-inline: 7px; gap: 4px; }
+  .downloads-page .page-actions .btn > svg { width: 14px; height: 14px; }
+}
 
 /* (fadeIn/slideDown keyframes, .page-loading and .spinner come from base.css —
    it injects after page CSS, so local duplicates would lose anyway.) */
@@ -803,16 +815,36 @@ input[type="checkbox"].download-checkbox {
 @media (hover: none) {
   .download-item-with-tail .trow-readouts { visibility: hidden; }
 }
-@container dl (max-width: 290px) {
+@container dl (max-width: 380px) {
   .download-item-with-tail {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    grid-template-columns: auto minmax(0, 1fr);
   }
-  .download-item-with-tail .trow-main { width: 100%; }
-  .download-item-with-tail .trow-tail { margin-inline: var(--space-2); }
+  .download-item-with-tail .download-checkbox { grid-area: 1 / 1; }
+  .download-item-with-tail .trow-main {
+    grid-area: 1 / 2;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+    padding-inline: 8px;
+    padding-block: 9px 5px;
+  }
+  .download-item-with-tail .trow-tile { width: 32px; height: 32px; }
+  .download-item-with-tail .trow-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .download-item-with-tail .trow-tail {
+    grid-area: 2 / 2;
+    justify-self: end;
+    margin: 0 8px 7px;
+  }
   .download-item-with-tail .trow-readouts { display: none; }
   .download-item-with-tail .trow-actions { opacity: 1; pointer-events: auto; }
+  .trow-tail .trow-actions { padding-inline-start: 0; }
 }
 
 .error-text {

@@ -219,6 +219,16 @@ if (!process.versions.electron) {
       void 0;
     `); await pause(150);
     await wait('!!doc().querySelector(".room-publications-trigger")');
+    await run(`Object.assign(child.document.documentElement.dataset, {material:'lens',glassScopes:'panels menus',glassQuality:'full',glassMotion:'on'});void 0`);
+    const inspect = require('./fixtures/button-menu-motion.cjs');
+    const sourceMenu = await inspect(run, '.room-file-sources-trigger', '[data-button-menu="dropdown"]', 'child.document');
+    assert.equal(sourceMenu.above, true, 'the detached file menu clears its button and opens upward');
+    await run(`child.document.querySelector('.room-file-sources-trigger').click();void 0`);
+    await wait('!child.document.querySelector("[data-button-menu=dropdown]")');
+    await inspect(run, '.room-view-wrap > button', '.room-view-pop', 'child.document');
+    await run(`child.document.querySelector('.room-view-wrap > button').click();void 0`);
+    await wait('!child.document.querySelector(".room-view-pop")');
+    await run(`for(const key of ['material','glassScopes','glassQuality','glassMotion'])delete child.document.documentElement.dataset[key];void 0`);
     const detachedList = await run(listGeometry);
     assert.equal(await run('doc().defaultView.innerWidth'), 400);
     await run('window.detachedOrder=[...doc().querySelectorAll("[data-file-id]")].map(node=>node.dataset.fileId);pick(detachedOrder[0]);clickRow(detachedOrder[3],{shiftKey:true})');

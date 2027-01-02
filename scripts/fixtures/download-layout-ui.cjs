@@ -21,7 +21,7 @@ function load(file) {
     if (name.startsWith('.')) {
       var target = path.resolve(path.dirname(file), name);
       if (name.endsWith('.json')) return require(target);
-      for (var ext of ['.tsx', '.ts']) if (fs.existsSync(target + ext)) return load(target + ext);
+      for (var ext of ['.tsx', '.ts', '/index.ts']) if (fs.existsSync(target + ext)) return load(target + ext);
       throw Error('Missing fixture import: ' + target);
     }
     return require(name.startsWith('node:') ? name : path.join(fixtureRoot, 'node_modules', name));
@@ -116,13 +116,14 @@ function paintTheme(name) {
 }
 paintTheme('dark');
 
-window.mountLensWorkspace = (bars = null) => {
+window.mountLensWorkspace = (bars = null, roomsPage = null) => {
   var Sidebar = load(path.join(fixtureRoot, 'renderer/layout/Sidebar.tsx')).Sidebar;
   const counts = { all: fixtureRows.length, downloading: 14, completed: 27, paused: 14, error: 13 };
   const rooms = [{ roomId: 'trip', name: 'Записи поездки', memberCount: 4, onlineCount: 3, fileCount: 8 },
     { roomId: 'studio', name: 'Монтаж', memberCount: 3, onlineCount: 1, fileCount: 16 }];
   function Workspace() {
-    const [page, onNavigate] = React.useState('downloads');
+    const [page, setPage] = React.useState('downloads');
+    const onNavigate = next => roomsPage ? React.startTransition(() => setPage(next)) : setPage(next);
     const [filterMode, onFilterChange] = React.useState('all');
     const [stats, setStats] = React.useState(bars?.stats);
     if (bars) bars.update = setStats;
@@ -130,7 +131,10 @@ window.mountLensWorkspace = (bars = null) => {
       bars && React.createElement(bars.TitleBar, bars.actions),
       React.createElement('div', { className: 'app-container' },
         React.createElement(Sidebar, { currentPage: page, onNavigate, filterMode, onFilterChange, downloadCounts: counts, activeDownloads: 14, rooms }),
-        React.createElement('main', { className: 'main-content' }, page === 'downloads' && React.createElement(Page, { filterMode, onFilterChange }),
+        React.createElement('main', { className: 'main-content', 'data-workspace-glass': '' },
+          React.createElement(React.Suspense, { fallback: null }, page === 'downloads'
+            ? React.createElement(Page, { filterMode, onFilterChange })
+            : roomsPage && React.createElement(roomsPage)),
           bars && React.createElement(bars.StatusBar, stats))));
   }
   const { APPEARANCE_PRESETS } = load(path.join(fixtureRoot, 'shared/appearance.ts'));

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { Icon, type IconName } from '../../components/Icon';
+import { LensSelection } from '../../components/LensSelection';
 import { useTranslation } from '../../utils/i18nContext';
 import './RoomContentTabs.css';
 
@@ -87,6 +88,7 @@ export function RoomContentTabs<Id extends string>({
             aria-label={`${t('common.close')} ${tab.label}`} onClick={tab.onClose}><Icon name="x" size={14} /></button>}
         </div>
       ))}
+      {tabs.length > 1 && <LensSelection value={active} tabOrder={JSON.stringify(tabs.map(tab => tab.id))} />}
     </div>
   );
 }

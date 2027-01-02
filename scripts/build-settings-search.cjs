@@ -14,8 +14,22 @@ function buildSettingsSearch() {
     return keys;
   };
   const readProps = node => Object.fromEntries(node.attributes.properties.filter(ts.isJsxAttribute).map(attr => [attr.name.getText(), readKeys(attr.initializer)]));
-  const add = entry => { const id = entry.section + ':' + entry.labelKey; if (!known.has(id)) { known.add(id); entries.push(entry); } };
-  const sources = fs.readdirSync(folder).filter(file => /(?:Section|AppearancePanel)\.tsx$/.test(file)).sort().map(file => ({ file: path.join(folder, file), section: file === 'AppearancePanel.tsx' ? 'interface' : file.replace('Section.tsx', '').toLowerCase() }));
+  const add = entry => {
+    const id = entry.section + ':' + entry.labelKey;
+    if (known.has(id)) return;
+    known.add(id);
+    if (id === 'interface:settings.theme') {
+      entry.aliases = [
+        'settings.theme.openEditor', 'settings.theme.customThemes', 'appearance.background',
+        'appearance.backgroundDim', 'appearance.acrylic', 'appearance.nativeMaterial', 'appearance.profiles',
+        'appearance.material', 'appearance.material.lens', 'appearance.material.liquid', 'appearance.quality',
+        'appearance.opacity', 'appearance.blur', 'appearance.tint', 'appearance.highlight', 'appearance.motion',
+        'appearance.radius.panels', 'appearance.radius.cards', 'appearance.radius.buttons', 'appearance.radius.inputs',
+      ];
+    }
+    entries.push(entry);
+  };
+  const sources = fs.readdirSync(folder).filter(file => /Section\.tsx$/.test(file)).sort().map(file => ({ file: path.join(folder, file), section: file.replace('Section.tsx', '').toLowerCase() }));
   sources.push({ file: path.join(folder, 'NavigationPanel.tsx'), section: 'interface', parentKey: 'navigation.title' });
   sources.push({ file: path.join(folder, 'WorkingProfilesPanel.tsx'), section: 'interface', parentKey: 'working.title' });
   sources.push({ file: path.join(folder, 'NotificationPolicyPanel.tsx'), section: 'notifications' });

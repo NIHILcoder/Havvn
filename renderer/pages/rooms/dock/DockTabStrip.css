@@ -148,7 +148,7 @@
 
 /* Fit the usual two or three tabs in one row using the zone's actual width.
    The badge uses the upper corner so longer counts cannot push a label off. */
-@container dock (max-width: 288px) {
+@container dock (max-width: 320px) {
   .dock-tabstrip { gap: 3px; }
   .dock-tab { flex-grow: 1; padding-inline: 4px; gap: 4px; }
   .dock-tab-icon > svg { width: 13px; height: 13px; }

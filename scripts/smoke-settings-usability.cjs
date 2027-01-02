@@ -297,7 +297,7 @@ if (!process.versions.electron) {
       });
     }
     await scenario('Settings shortcuts use the available content width', async () => {
-      win.setSize(800, 850); await mount('general');
+      win.setSize(640, 850); await mount('general');
       assert.equal(await run(`(() => {
         const grid = document.querySelector('.settings-task-grid');
         const rows = [...grid.children].map(button => button.getBoundingClientRect().top);

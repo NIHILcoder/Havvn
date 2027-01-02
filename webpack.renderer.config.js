@@ -22,6 +22,9 @@ module.exports = (env, argv) => ({
   },
   module: {
     rules: [
+      // This barrel only re-exports components. The used component's own CSS
+      // still loads with it, including when it lives in an on-demand chunk.
+      { test: /[\\/]renderer[\\/]components[\\/]index\.ts$/, sideEffects: false },
       { test: /\.svg$/, type: 'asset/resource', generator: { filename: 'assets/scenes/[name].[contenthash:8][ext]' } },
       {
         test: /\.tsx?$/,

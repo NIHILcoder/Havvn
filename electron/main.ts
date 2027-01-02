@@ -1238,20 +1238,21 @@ async function initializeApp(): Promise<void> {
     quitApp: () => { isQuitting = true; app.quit(); },
   });
 
+  const torrentManager = getTorrentManager();
+  torrentManager.onListening(() => {
+    void import('./utils/port-forwarding.js').then(({ restartPortForwardingFromConfig }) => {
+      if (!isQuitting) return restartPortForwardingFromConfig(() => torrentManager.getListeningPort());
+    }).catch(error => logger.error('App', 'Failed to start port forwarding', { error }));
+  });
+
   await createWindow();
   if (isQuitting || !mainWindow || mainWindow.isDestroyed()) return;
   logger.info('App', 'Main window created.');
 
-  // Initialize torrent manager (restores + verifies persisted torrents).
-  // The out-of-process host can now REJECT this (fail-fast) if it dies before
-  // signalling ready — previously it hung here forever. Catch it so the rest of
-  // startup (window is already up, RSS, tray) still proceeds in a degraded mode
-  // rather than aborting with an unhandled rejection; a later engine call will
-  // re-spawn the host.
-  const torrentManager = getTorrentManager();
+  // Restore persisted torrents at startup; empty profiles can wait for work.
   try {
-    await torrentManager.initialize();
-    logger.info('App', 'Torrent manager initialized with electron-store.');
+    const started = await torrentManager.initializeForStartup();
+    logger.info('App', started ? 'Torrent manager initialized.' : 'Torrent host deferred for an empty library.');
   } catch (e) {
     logger.error('App', 'Torrent engine failed to initialize — continuing in degraded mode', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -1313,15 +1314,6 @@ async function initializeApp(): Promise<void> {
     logger.error('App', 'Failed to init clipboard watcher', { error: e });
   }
 
-
-  // Forward the listening port via UPnP so peers can connect inbound (no-op if
-  // disabled in settings or the router has no UPnP). Best-effort; never blocks.
-  try {
-    const { restartPortForwardingFromConfig } = await import('./utils/port-forwarding.js');
-    await restartPortForwardingFromConfig(() => torrentManager.getListeningPort());
-  } catch (e) {
-    logger.error('App', 'Failed to init port forwarding', { error: e });
-  }
 
   // Initialize the auto-updater (no-op in dev; respects the autoUpdate setting)
   try {

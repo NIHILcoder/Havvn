@@ -61,7 +61,9 @@ import { RoomLanPanel } from './rooms/RoomLanPanel';
 import { RoomServerPanel } from './rooms/RoomServerPanel';
 import { RoomWorkspaceMenu } from './rooms/RoomWorkspaceMenu';
 import { WatchReadyGate } from './rooms/WatchReadyGate';
-import { PanelRefraction } from '../components/GlassRefraction';
+import { GlassRefraction, PanelRefraction } from '../components/GlassRefraction';
+import { useButtonMenuPosition } from '../utils/buttonMenuPosition';
+import { useLensMenuReveal } from '../utils/useLensMenuReveal';
 import { PlayerMenu } from '../components/PlayerMenu';
 import { RoomActionHint } from './rooms/RoomActionHint';
 import { checkRoomAction } from '../../shared/room-preflight';
@@ -720,15 +722,11 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
     }
   }, [publicationRequest, loading, rooms, selectedId, loadError, room, onPublicationHandled, toast, t]);
 
-  if (loading) {
-    return <div className="rooms-page"><div className="page-loading">{t('common.loading')}</div></div>;
-  }
-
   return (
     <div className="rooms-page">
       {/* Header */}
-      <div className="rooms-header room-glass-panel">
-        <PanelRefraction />
+      <div className="rooms-header workspace-glass-toolbar">
+        <GlassRefraction variant="chrome" strength={.92} animatedStrength />
         <h1 className="page-title">
           {rooms.length ? (
             <button type="button" className="rooms-lobby-open" aria-haspopup="dialog" title={t('rooms.lobby')}
@@ -738,7 +736,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
             </button>
           ) : <><Icon name="users" size={20} /> {t('rooms.title')}</>}
         </h1>
-        <div className="rooms-header-actions">
+        <div className="rooms-header-actions" ref={node => { if (node) node.inert = loading; }}>
           <Button variant="secondary" size="sm" className="rooms-local-servers-btn" title={t('rooms.server.local.title')}
             aria-label={t('rooms.server.local.title')} icon={<Icon name="server" size={14} />} onClick={() => setLocalServersOpen(true)}>
             {t('rooms.server.local.title')}{localServers.length > 0 ? ` (${localServers.filter(instance => instance.status === 'running' || instance.status === 'starting').length}/${localServers.length})` : ''}
@@ -760,7 +758,7 @@ const RoomsPage: React.FC<RoomsPageProps> = ({ taskRequest, onTaskHandled, focus
         </div>
       </div>
 
-      {rooms.length === 0 ? (
+      {loading ? <div className="page-loading" role="status">{t('common.loading')}</div> : rooms.length === 0 ? (
         <EmptyState
           icon="users"
           title={t('rooms.emptyTitle')}
@@ -1285,6 +1283,11 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, publicationReq
   const [viewPrefs, setViewPrefs] = useState<RoomFilesPrefs>(loadRoomFilesPrefs);
   const [viewOpen, setViewOpen] = useState(false);
   const viewWrapRef = useRef<HTMLDivElement>(null);
+  const viewButtonRef = useRef<HTMLButtonElement>(null);
+  const viewPanelRef = useRef<HTMLDivElement>(null);
+  const viewPanelId = useId();
+  useButtonMenuPosition(viewPanelRef, viewButtonRef, viewOpen, { popover: true });
+  const viewPanelPresent = useLensMenuReveal(viewPanelRef, viewButtonRef, viewOpen);
   const updateView = (patch: Partial<RoomFilesPrefs>) => {
     setViewPrefs((p) => { const next = { ...p, ...patch }; saveRoomFilesPrefs(next); return next; });
   };
@@ -1298,7 +1301,12 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, publicationReq
     const onDown = (e: MouseEvent) => {
       if (viewWrapRef.current && !viewWrapRef.current.contains(e.target as Node)) setViewOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setViewOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setViewOpen(false);
+        if (viewPanelRef.current?.contains(doc.activeElement)) viewButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
     doc.addEventListener('mousedown', onDown);
     doc.addEventListener('keydown', onKey);
     return () => { doc.removeEventListener('mousedown', onDown); doc.removeEventListener('keydown', onKey); };
@@ -1740,7 +1748,10 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, publicationReq
           {soloHandle}
           <div className="room-view-wrap" ref={viewWrapRef}>
             <button
+              ref={viewButtonRef}
               type="button"
+              aria-expanded={viewOpen}
+              aria-controls={viewPanelPresent ? viewPanelId : undefined}
               className={`room-newfolder-btn icon-only${viewOpen ? ' active' : ''}`}
               title={t('rooms.view')}
               aria-label={t('rooms.view')}
@@ -1748,19 +1759,23 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, publicationReq
             >
               <Icon name="sliders" size={14} />
             </button>
-            {viewOpen && (
-              <div className="room-view-pop">
-                <div className="room-view-row">
-                  <span>{t('rooms.viewCompact')}</span>
-                  <Toggle size="small" checked={viewPrefs.density === 'compact'} onChange={(v) => updateView({ density: v ? 'compact' : 'cozy' })} ariaLabel={t('rooms.viewCompact')} />
-                </div>
-                <div className="room-view-row">
-                  <span>{t('rooms.viewReactions')}</span>
-                  <Toggle size="small" checked={viewPrefs.showReactions} onChange={(v) => updateView({ showReactions: v })} ariaLabel={t('rooms.viewReactions')} />
-                </div>
-                <div className="room-view-row">
-                  <span>{t('rooms.viewTypeIcons')}</span>
-                  <Toggle size="small" checked={viewPrefs.typeIcons} onChange={(v) => updateView({ typeIcons: v })} ariaLabel={t('rooms.viewTypeIcons')} />
+            {viewPanelPresent && (
+              <div ref={viewPanelRef} id={viewPanelId} className="room-view-pop glass-lens-menu" data-button-menu="room-view"
+                role="group" aria-label={t('rooms.view')}>
+                <GlassRefraction strength={1.1} animatedStrength />
+                <div className="glass-menu-ink">
+                  <div className="room-view-row">
+                    <span>{t('rooms.viewCompact')}</span>
+                    <Toggle size="small" checked={viewPrefs.density === 'compact'} onChange={(v) => updateView({ density: v ? 'compact' : 'cozy' })} ariaLabel={t('rooms.viewCompact')} />
+                  </div>
+                  <div className="room-view-row">
+                    <span>{t('rooms.viewReactions')}</span>
+                    <Toggle size="small" checked={viewPrefs.showReactions} onChange={(v) => updateView({ showReactions: v })} ariaLabel={t('rooms.viewReactions')} />
+                  </div>
+                  <div className="room-view-row">
+                    <span>{t('rooms.viewTypeIcons')}</span>
+                    <Toggle size="small" checked={viewPrefs.typeIcons} onChange={(v) => updateView({ typeIcons: v })} ariaLabel={t('rooms.viewTypeIcons')} />
+                  </div>
                 </div>
               </div>
             )}
@@ -1796,8 +1811,7 @@ export const RoomFilesPanel: React.FC<FilesPanelProps> = ({ room, publicationReq
         : budget && <div className="room-files-tools">{budget}</div>}
 
       {room.files.length > 0 && (
-        <div className="room-file-search room-glass-panel">
-          <PanelRefraction />
+        <div className="room-file-search">
           <Icon name="search" size={13} />
           <input
             ref={searchInput}

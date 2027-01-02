@@ -97,21 +97,23 @@
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .dock-panel-voice { overflow-y: auto; scrollbar-width: thin; }
-:is(.rooms-lobby-open,.rooms-lobby-item,.room-voice-shortcut,.room-voice button):focus-visible,
-.rooms-lobby .rooms-lobby-search:focus-within {
+:is(.rooms-lobby-open,.rooms-lobby-item,.room-voice-shortcut,.room-voice button):focus-visible {
   outline: 2px solid var(--color-accent-primary);
   outline-offset: -2px;
 }
 
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-  html[data-material="lens"][data-glass-scopes~="panels"] {
+  html[data-material="lens"][data-glass-scopes~="header"] {
     & .rooms-header {
       margin: 12px 16px 0;
       padding: 10px 12px;
       border-radius: var(--ap-radius-panels, 22px);
       gap: 10px;
+      border: 1px solid transparent;
     }
     & .rooms-header .page-title { color: var(--color-text-primary); font-size: clamp(20px, 3cqi, 26px); }
+  }
+  html[data-material="lens"][data-glass-scopes~="panels"] {
     & .rooms-lobby-open, & .room-voice-shortcut, & .room-people-chip, & .rooms-profile-chip { border-radius: 99px; }
     & .room-detail-inner { padding: 14px 18px; gap: 12px; }
     & .room-detail-head { align-items: center; gap: 10px; padding-inline: 5px; }
@@ -122,13 +124,7 @@
     @container room (max-width: 720px) {
       & .room-detail-head { gap: 5px 8px; }
     }
-    & .dock-panel-voice {
-      padding: 12px;
-      border-radius: var(--ap-radius-panels, 22px);
-      background: var(--ap-workspace-fill);
-      box-shadow: inset 0 1px 1px var(--ap-rim);
-    }
-    & .dock-panel-voice::before, & .dock-panel-voice::after { content: none; }
+    & .dock-panel-voice { padding: 12px; }
     & .room-voice-title, & .room-voice-gear { color: var(--color-text-primary); }
     & .room-voice-ctl { padding: 4px; gap: 3px; border-radius: 22px; }
     & .room-voice-ctl .room-voice-btn {
@@ -152,7 +148,6 @@
     }
   }
   html[data-material="lens"][data-glass-scopes~="dialogs"] {
-    & .rooms-lobby-search { border-radius: 22px; }
     & .rooms-lobby-item {
       border-radius: 20px;
       box-shadow: inset 0 1px var(--ap-rim);

@@ -17,6 +17,7 @@ if (!process.versions.electron) {
     const { concurrently } = await import('concurrently');
     const env = { ...process.env, NODE_ENV: 'development', HAVVN_ENGINE: 'webtorrent' };
     if (process.argv.includes('--fail-first-load')) env.HAVVN_SMOKE_DEV_FIRST_LOAD = '1';
+    if (process.argv.includes('--glass-review')) env.HAVVN_SMOKE_DEV_GLASS = '1';
     delete env.ELECTRON_RUN_AS_NODE;
     const { result } = concurrently([
       { command: 'npm run dev:renderer', name: 'renderer', env },
@@ -63,9 +64,11 @@ if (!process.versions.electron) {
       const { getTorrentManager } = require(path.join(root, 'dist/electron/electron/torrent/index.js'));
       const downloads = await getTorrentManager().getDownloads();
       if (downloads.length !== 0) throw new Error('Temporary profile unexpectedly contains downloads');
+      const glass = process.env.HAVVN_SMOKE_DEV_GLASS === '1'
+        ? await require('./fixtures/development-glass.cjs')(event.sender, root) : undefined;
       await getTorrentManager().destroy();
       if (process.env.HAVVN_SMOKE_DEV_FIRST_LOAD === '1' && !failedFirstLoad) throw new Error('Development load failure was not injected');
-      finish(null, { renderer, downloads: downloads.length, electron: process.versions.electron, recoveredFromLoadFailure: failedFirstLoad });
+      finish(null, { renderer, downloads: downloads.length, electron: process.versions.electron, recoveredFromLoadFailure: failedFirstLoad, glass });
     } catch (error) { finish(error); }
   });
   (async () => {

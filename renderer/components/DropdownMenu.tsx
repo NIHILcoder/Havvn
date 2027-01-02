@@ -15,11 +15,12 @@
  * `document` / `window` exactly as before.
  */
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GlassRefraction } from './GlassRefraction';
 import { useAnchoredOverlayDismiss } from '../utils/useAnchoredOverlayDismiss';
-import { menuTrigger, useLensMenuReveal } from '../utils/useLensMenuReveal';
+import { useLensMenuReveal } from '../utils/useLensMenuReveal';
+import { useButtonMenuPosition } from '../utils/buttonMenuPosition';
 import { useHostWindow, resolveHostWindow, portalTargetFor } from '../utils/hostWindow';
 
 export interface DropdownMenuItem {
@@ -52,28 +53,6 @@ interface DropdownMenuProps {
   portal?: boolean;
 }
 
-/**
- * Where a portaled menu is placed: below the trigger and right-aligned to it,
- * clamped so it never spills off an edge (the clip `portal` exists to fix), and
- * flipped above when there is no room below.
- *
- * Pure so the geometry is testable — and so the wrong-window bug it used to have
- * is impossible to reintroduce silently: the rect and the viewport are separate
- * arguments, and a caller that passes a rect measured in one window with a
- * viewport read from another gets a visibly wrong answer in the unit test.
- */
-export function clampMenuPos(
-  rect: { top: number; bottom: number; right: number },
-  menuW: number,
-  menuH: number,
-  viewportW: number,
-  viewportH: number,
-): { x: number; y: number } {
-  const x = Math.max(8, Math.min(rect.right - menuW, viewportW - menuW - 8));
-  const y = rect.bottom + 4 + menuH > viewportH ? Math.max(8, rect.top - menuH - 4) : rect.bottom + 4;
-  return { x, y };
-}
-
 export const DropdownMenu: React.FC<DropdownMenuProps> = ({
   renderTrigger,
   items,
@@ -84,38 +63,23 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const host = useHostWindow();
 
   const close = useCallback(() => setOpen(false), []);
   useAnchoredOverlayDismiss(wrapperRef.current, menuRef, open, close);
 
   const toggle = useCallback(() => setOpen((o) => !o), []);
-  const positioned = !portal || pos !== null;
   useEffect(() => {
-    if (!open || !positioned) return;
+    if (!open) return;
     const doc = resolveHostWindow(wrapperRef.current, host).document;
     const previous = doc.activeElement as HTMLElement | null;
     const menu = menuRef.current;
     menu?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     return () => { if (previous?.isConnected && (!doc.activeElement || doc.activeElement === doc.body || menu?.contains(doc.activeElement))) previous.focus({ preventScroll: true }); };
-  }, [open, positioned, host]);
+  }, [open, host]);
 
-  // Position the portaled menu below-right-aligned to the trigger, clamped to
-  // the viewport so it never spills off an edge (the clip #3 was fixing).
-  // The rect is measured in the trigger's own window, so the clamp must read
-  // that window's viewport — mixing the two windows here is what let the menu
-  // hang off the right edge of a narrow detached panel.
-  useLayoutEffect(() => {
-    if (!open || !portal || !wrapperRef.current) return;
-    const win = resolveHostWindow(wrapperRef.current, host).window;
-    const r = menuTrigger(wrapperRef.current).getBoundingClientRect();
-    const mw = menuRef.current?.offsetWidth ?? 220;
-    const mh = menuRef.current?.offsetHeight ?? 240;
-    setPos(clampMenuPos(r, mw, mh, win.innerWidth, win.innerHeight));
-  }, [open, portal, items.length, host]);
-  const menuPresent = useLensMenuReveal(menuRef, wrapperRef, open, positioned);
-  useLayoutEffect(() => { if (!menuPresent) setPos(null); }, [menuPresent]);
+  useButtonMenuPosition(menuRef, wrapperRef, open && portal, { contentKey: items.length });
+  const menuPresent = useLensMenuReveal(menuRef, wrapperRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -159,7 +123,7 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : event.key === 'ArrowDown' ? (index + 1) % buttons.length : event.key === 'ArrowUp' ? (index - 1 + buttons.length) % buttons.length : -1;
         if (next >= 0) { event.preventDefault(); buttons[next]?.focus(); }
       }}
-      style={portal ? { position: 'fixed', left: pos?.x ?? -9999, top: pos?.y ?? -9999, right: 'auto', marginTop: 0, maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', boxSizing: 'border-box', visibility: pos ? 'visible' : 'hidden', zIndex: 1000 } : undefined}
+      data-button-menu={portal ? 'dropdown' : undefined}
     >
       <GlassRefraction strength={1.1} animatedStrength />
       <div className="glass-menu-ink">

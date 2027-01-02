@@ -52,7 +52,12 @@ describe('search individual settings', () => {
   it('includes hotkeys and nested appearance parameters, and rejects missing/empty queries', () => {
     expect(searchSettings(SETTINGS_SEARCH_ENTRIES, 'VLC', key => en[key]).some(item => item.labelKey === 'external.choose' && item.kind === 'control')).toBe(true);
     expect(searchSettings(SETTINGS_SEARCH_ENTRIES, en['hotkeys.voiceMute'], key => en[key]).some(item => item.section === 'hotkeys' && item.labelKey === 'hotkeys.voiceMute')).toBe(true);
-    expect(searchSettings(SETTINGS_SEARCH_ENTRIES, en['appearance.backgroundDim'], key => en[key]).some(item => item.section === 'interface')).toBe(true);
+    for (const dictionary of [en, ru]) {
+      for (const parameter of ['appearance.backgroundDim', 'appearance.material.lens', 'appearance.quality'] as const) {
+        expect(searchSettings(SETTINGS_SEARCH_ENTRIES, dictionary[parameter], key => dictionary[key]))
+          .toEqual([expect.objectContaining({ section: 'interface', labelKey: 'settings.theme' })]);
+      }
+    }
     expect(searchSettings(SETTINGS_SEARCH_ENTRIES, 'nonexistent-parameter-83921', key => en[key])).toEqual([]);
     expect(searchSettings(SETTINGS_SEARCH_ENTRIES, '', key => en[key])).toEqual([]);
   });

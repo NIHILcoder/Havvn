@@ -2,16 +2,20 @@ import React, { useLayoutEffect, useRef } from 'react';
 import { PanelRefraction } from './GlassRefraction';
 import { revealListOption } from '../utils/lensMenuHighlight';
 
+const tabBox = (node: HTMLElement) => ({ x: node.offsetLeft, y: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight });
+
 /** Place last in a group with one active button or listbox option. CSS anchors own the resting
  * geometry, including wrapping, scrolling, RTL and changes to badge widths. */
-export function LensSelection({ value, reveal = false, settings = false, listbox = false }: {
+export function LensSelection({ value, reveal = false, settings = false, listbox = false, tabOrder }: {
   value: string | number | null;
   reveal?: boolean;
   settings?: boolean;
   listbox?: boolean;
+  tabOrder?: string;
 }) {
   const plate = useRef<HTMLSpanElement>(null);
   const previous = useRef<HTMLElement | null>(null);
+  const previousTab = useRef<{ order: string; box: ReturnType<typeof tabBox> } | null>(null);
   const flight = useRef<Animation | null>(null);
   const velocity = useRef<(progress: number) => [number, number]>(() => [0, 0]);
 
@@ -20,9 +24,14 @@ export function LensSelection({ value, reveal = false, settings = false, listbox
     const group = node?.parentElement;
     if (!node || !group) return;
     const from = previous.current;
-    const to = group.querySelector<HTMLElement>(settings ? '.stg-nav-item[aria-current="page"]'
-      : ':scope > :is(button.active, button.on, [role="option"][aria-selected="true"])');
+    const to = group.querySelector<HTMLElement>(tabOrder !== undefined
+      ? ':scope > :is([role="tab"][aria-selected="true"], .room-content-tab[data-active="true"])'
+      : settings ? '.stg-nav-item[aria-current="page"]'
+        : ':scope > :is(button.active, button.on, [role="option"][aria-selected="true"])');
+    const oldTab = previousTab.current;
+    const reordered = !!oldTab && oldTab.order !== tabOrder;
     previous.current = to;
+    previousTab.current = tabOrder !== undefined && to ? { order: tabOrder, box: tabBox(to) } : null;
     // Reveal keyboard choices even in plain/reduced-motion mode. Measure the
     // actual scroll in this commit only, never wheel travel between choices.
     const scrollBefore = reveal ? group.scrollTop : 0;
@@ -42,15 +51,19 @@ export function LensSelection({ value, reveal = false, settings = false, listbox
     motion?.cancel();
     flight.current = null;
     delete node.dataset.travelling;
-    if (!host || !from || !to || from === to || !group.contains(from) ||
+    if (!host || !from || !to || (!reordered && (from === to || !group.contains(from))) ||
         host.getComputedStyle(node).getPropertyValue('--ap-travel').trim() !== '1' || !node.offsetWidth) return;
-    const w = to.offsetWidth, h = to.offsetHeight;
-    if (!w || !h || !from.offsetWidth || !from.offsetHeight) return;
-    const x = from.offsetLeft - to.offsetLeft + (from.offsetWidth - w) / 2 + leftDelta + (matrix?.e ?? 0);
-    const rowDelta = from.offsetTop - to.offsetTop + (from.offsetHeight - h) / 2;
+    // React has already moved keyed tabs at this point. Only a reorder needs
+    // the previous layout, ordinary selections can measure both live buttons.
+    const start = reordered && oldTab ? oldTab.box : tabBox(from);
+    const end = tabBox(to);
+    const { width: w, height: h } = end;
+    if (!w || !h || !start.width || !start.height) return;
+    const x = start.x - end.x + (start.width - w) / 2 + leftDelta + (matrix?.e ?? 0);
+    const rowDelta = start.y - end.y + (start.height - h) / 2;
     const y = rowDelta + scrollDelta + (matrix?.f ?? 0);
-    const sx = from.offsetWidth * (matrix?.a ?? 1) / w;
-    const sy = from.offsetHeight * (matrix?.d ?? 1) / h;
+    const sx = start.width * (matrix?.a ?? 1) / w;
+    const sy = start.height * (matrix?.d ?? 1) / h;
     const horizontal = Math.abs(x) > Math.abs(y);
     const duration = listbox ? (listScrolled ? 105 : 132) : settings ? 265 : 245;
     // Bound the old momentum so a rapid reversal cannot pull the lens
@@ -69,7 +82,7 @@ export function LensSelection({ value, reveal = false, settings = false, listbox
       : listbox && Math.max(Math.abs(rowDelta), Math.abs(y)) > h * 1.65;
     // At the scroll boundary the next row can land exactly under the plate.
     // Keep the glass still and skip mounting its temporary SVG filter.
-    if ((listbox || settings) && !jump && Math.abs(x) < 1 && Math.abs(y) < 1 &&
+    if ((listbox || settings || tabOrder !== undefined) && !jump && Math.abs(x) < 1 && Math.abs(y) < 1 &&
         Math.abs((sx - 1) * w) < 1 && Math.abs((sy - 1) * h) < 1) return;
     // Sample the cubic once per selection. Its derivative supplies the initial
     // velocity if a new destination interrupts the compositor animation.
@@ -100,7 +113,7 @@ export function LensSelection({ value, reveal = false, settings = false, listbox
       flight.current = null;
       delete node.dataset.travelling;
     };
-  }, [value, reveal, settings, listbox]);
+  }, [value, reveal, settings, listbox, tabOrder]);
 
   useLayoutEffect(() => () => flight.current?.cancel(), []);
 

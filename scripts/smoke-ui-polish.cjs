@@ -21,7 +21,9 @@ if (!process.versions.electron) {
       'renderer/components/Select.css', 'renderer/components/NumberInput.css', 'renderer/components/Modal.css', 'renderer/components/Toggle.css',
       'renderer/components/PlayerPreferencesPanel.css', 'renderer/components/EpisodePrefetchControl.css',
       'renderer/components/ProviderConnectionSettings.css', 'renderer/components/SearchQueryInput.css', 'renderer/components/DownloadDefaultsPreview.css',
-      'renderer/components/CreateTorrentModal.css','renderer/components/ExternalPlayer.css','renderer/components/TorrentSearchModal.css','renderer/components/TorrentFileSelector.css','renderer/components/FileTreeSelector.css','renderer/components/SelectionCheckbox.css','renderer/pages/settings/shell.css','renderer/pages/settings/controls.css','renderer/pages/settings/SettingsNav.css','renderer/styles/layout.css','renderer/styles/appearance.css'];
+      'renderer/pages/settings/SettingsTasks.css', 'renderer/pages/settings/EffectiveLimits.css', 'renderer/pages/settings/SpeedLimitField.css',
+      'renderer/pages/settings/StorageOverview.css', 'renderer/pages/settings/ResourceModePanel.css',
+      'renderer/components/CreateTorrentModal.css','renderer/components/ExternalPlayer.css','renderer/components/TorrentSearchModal.css','renderer/components/TorrentFileSelector.css','renderer/components/FileTreeSelector.css','renderer/components/SelectionCheckbox.css','renderer/pages/settings/shell.css','renderer/pages/settings/controls.css','renderer/pages/settings/SettingsNav.css','renderer/styles/layout.css','renderer/styles/appearance.css','renderer/styles/focus.css'];
     const css = require('./smoke-ui-fonts.cjs')(root) + sheets.map(p => fs.readFileSync(path.join(root, p), 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
     const html = path.join(out, 'controls.html');
     fs.writeFileSync(html, `<html class="dark" data-theme="dark" lang="ru"><style>${css}
@@ -54,7 +56,7 @@ if (!process.versions.electron) {
       var Button=load(path.join(root,'renderer/components/Button.tsx')).Button,Icon=load(path.join(root,'renderer/components/Icon.tsx')).Icon,Avatar=load(path.join(root,'renderer/components/Avatar.tsx')).Avatar;
       var roomsSource=fs.readFileSync(path.join(root,'renderer/pages/RoomsPage.tsx'),'utf8'),roomsAst=ts.createSourceFile('RoomsPage.tsx',roomsSource,ts.ScriptTarget.ES2022,true,ts.ScriptKind.TSX),headerNode;function headerVisit(n){if(ts.isJsxElement(n)&&n.openingElement.attributes.properties.some(a=>ts.isJsxAttribute(a)&&a.name.getText(roomsAst)==='className'&&a.initializer?.text?.split(' ').includes('rooms-header')))headerNode=n;ts.forEachChild(n,headerVisit);}headerVisit(roomsAst);var hm={exports:{}};new Function('module','exports',ts.transpileModule('const RoomHeader=()=>('+headerNode.getText(roomsAst)+');module.exports.RoomHeader=RoomHeader;',{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText)(hm,hm.exports);var RoomHeader=hm.exports.RoomHeader;
       var publicRoomName=load(path.join(root,'shared/profile.ts')).publicRoomName;
-      var rooms=[{roomId:'fixture'}],PanelRefraction=load(path.join(root,'renderer/components/GlassRefraction.tsx')).PanelRefraction,profile={name:'papoooooo',memberId:'fixture-profile',avatarSeed:'rings:peer'},localServers=[],openProfile=()=>{},setLocalServersOpen=()=>{},setDialog=()=>{},setCreateName=()=>{};
+      var loading=false,rooms=[{roomId:'fixture'}],GlassRefraction=load(path.join(root,'renderer/components/GlassRefraction.tsx')).GlassRefraction,profile={name:'papoooooo',memberId:'fixture-profile',avatarSeed:'rings:peer'},localServers=[],openProfile=()=>{},setLocalServersOpen=()=>{},setDialog=()=>{},setCreateName=()=>{};
       var SearchPrefs=load(path.join(root,'renderer/components/SearchPreferencesPanel.tsx')).SearchPreferencesPanel;
       var PlayerPrefs=load(path.join(root,'renderer/components/PlayerPreferencesPanel.tsx')).PlayerPreferencesPanel;
       var Provider=load(path.join(root,'renderer/components/ProviderConnectionSettings.tsx')).ProviderConnectionSettings;
@@ -153,6 +155,26 @@ if (!process.versions.electron) {
     await run('dom.flushSync(()=>document.querySelector(".file-item").click())');assert.equal(await run('document.querySelectorAll(".file-item input:checked").length'),2);await run('dom.flushSync(()=>[...document.querySelectorAll("button")].find(node=>node.textContent.trim().startsWith(t("filePicker.downloadSelected"))).click())');assert.deepEqual(await run('calls.find(call=>call.kind==="confirmFiles").ids'),[1,2]);
     await mount('tree');await run('dom.flushSync(()=>document.querySelectorAll(".tree-content input")[1].click())');assert.equal(await run('document.querySelector(".tree-header input").indeterminate'),true);await capture('torrent-tree-round-markers');await run('dom.flushSync(()=>document.querySelector(".tree-header input").click())');assert.equal(await run('[...document.querySelectorAll(".tree-node input")].every(node=>node.checked)'),true);
 
+    if (process.argv.includes('--bright-glass')) {
+      const { applyAuditTheme } = require('./fixtures/interface-audit-theme.cjs');
+      const measureInk = require('./fixtures/lens-ink-contrast.cjs');
+      const pixels = async clip => {
+        win.webContents.invalidate();
+        await pause(120);
+        return (await win.webContents.capturePage()).crop(clip);
+      };
+      await run('settingsMessage=null');
+      win.setContentSize(960, 820);
+      await applyAuditTheme(run, { mode: 'light', profile: 'nihil-aero-biosphere' });
+      await mount('settings');
+      await capture('biosphere-settings');
+      const sample = {};
+      for (const [name, selector] of Object.entries({
+        heading: '.stg-head h1', subtitle: '.stg-head-sub', cardTitle: '.stg-card h2', cardIcon: '.stg-card-ic svg',
+      })) sample[name] = await measureInk({ run, capture: pixels, selector });
+      console.log('Biosphere settings contrast:', JSON.stringify(sample));
+      assert.ok(Object.entries(sample).every(([name, { ratio }]) => ratio >= (name.endsWith('Icon') ? 3 : 4.5)), JSON.stringify(sample));
+    }
     if (review) {
       const phase = process.argv.includes('--before') ? 'before' : 'after', geometry = [];
       const measure = () => run(`(()=>{
@@ -167,24 +189,83 @@ if (!process.versions.electron) {
       await run(`var ReviewModal=load(path.join(root,'renderer/components/Modal.tsx')).Modal,ReviewInput=load(path.join(root,'renderer/components/Input.tsx')).Input;
         function ReviewDialog(){return React.createElement(ReviewModal,{title:'Параметры сохранённого представления загрузок',onClose:()=>{},footer:React.createElement(React.Fragment,null,...['Сохранить текущий вид','Использовать общие настройки','Отмена'].map(label=>React.createElement(Button,{key:label},label)))},React.createElement(ReviewInput,{label:'Название представления',value:'Видео и музыка для совместного просмотра',readOnly:true}));}
       `);
-      for (const theme of ['dark', 'light', 'aero']) {
-        await run(`document.documentElement.style.cssText='';document.documentElement.className=${JSON.stringify(theme==='light'?'light':'dark')};document.documentElement.dataset.theme=${JSON.stringify(theme==='light'?'light':'dark')};delete document.documentElement.dataset.radiusOverrides;`);
-        if (theme === 'aero') await run(`var tokens=JSON.parse(fs.readFileSync(path.join(root,'themes/nihil-aero-midnight.havvn-theme.json'),'utf8')).dark;for(var [key,value]of Object.entries(tokens))document.documentElement.style.setProperty(key,value);`);
-        for (const width of (process.argv.includes('--zoom-only') ? [] : [1120, 760, 440, 320])) {
+      const interfaceAudit = process.argv.includes('--interface-audit');
+      const { themes, applyAuditTheme } = require('./fixtures/interface-audit-theme.cjs');
+      const cases = interfaceAudit ? themes : ['dark', 'light', 'aero'].map(name=>({name,mode:name==='light'?'light':'dark'}));
+      if (interfaceAudit) await run(`
+        settingsMessage = null;
+        const now = new Date().toISOString();
+        const feed = { id: 'updates', name: 'FOSS Torrents', url: 'https://example.test/updates.xml',
+          enabled: true, autoDownload: false, intervalMinutes: 45, lastItemCount: 2, lastChecked: now };
+        window.api.rss.getFeeds = async () => [feed];
+        window.api.rss.getItems = async () => [
+          { guid: 'linux', feedId: feed.id, title: 'Linux Workstation · Образ системы', size: 2_500_000_000,
+            pubDate: now, link: 'https://example.test/linux.torrent', downloaded: false },
+          { guid: 'live', feedId: feed.id, title: 'Live Tools · Диагностика', size: 300_000_000,
+            pubDate: now, link: 'https://example.test/live.torrent', downloaded: true },
+        ];
+        void 0;
+      `);
+      for (const palette of cases) {
+        const theme = palette.name;
+        if (interfaceAudit) {
+          await applyAuditTheme(run, palette);
+          if (palette.profile) {
+            const ready = "document.documentElement.hasAttribute('data-app-video-ready')";
+            for (let attempt=0;attempt<35 && !await run(ready);attempt++) await pause(40);
+            assert.ok(await run(ready), `Video for ${theme} is ready`);
+          }
+        } else {
+          await run(`document.documentElement.style.cssText='';document.documentElement.className=${JSON.stringify(palette.mode)};document.documentElement.dataset.theme=${JSON.stringify(palette.mode)};delete document.documentElement.dataset.radiusOverrides;`);
+          if (theme === 'aero') await run(`var tokens=JSON.parse(fs.readFileSync(path.join(root,'themes/nihil-aero-midnight.havvn-theme.json'),'utf8')).dark;for(var [key,value]of Object.entries(tokens))document.documentElement.style.setProperty(key,value);`);
+        }
+        for (const width of (process.argv.includes('--zoom-only') ? [] : interfaceAudit ? [1120, 400] : [1120, 760, 440, 320])) {
           win.setContentSize(width, 820);
-          for (const kind of ['preferences', 'create', 'modal', 'rss', 'roomhead', 'dialog']) {
+          for (const kind of interfaceAudit ? ['settings', 'create', 'modal', 'rss', 'files', 'dialog'] : ['preferences', 'create', 'modal', 'rss', 'roomhead', 'dialog']) {
             if (kind === 'dialog') {
               await run(`if(mounted)dom.flushSync(()=>mounted.unmount());document.querySelector('#page-style').textContent='';mounted=createRoot(document.querySelector('#root'));dom.flushSync(()=>mounted.render(React.createElement(ReviewDialog)));`);
             } else await mount(kind);
             if (kind === 'preferences') await run(`choose('search.preferences.profile','2160p · ≤ 40 GiB');document.querySelector('details').open=true;`);
-            if (kind === 'rss') { await run(`dom.flushSync(()=>document.querySelectorAll('.rss-tab')[2].click());clickText('rss.rule.add');`); await pause(100); }
+            if (kind === 'rss') {
+              if (interfaceAudit) {
+                await capture(`${phase}-${theme}-${width}-rss-feeds`);
+                geometry.push({ theme, width, kind: 'rss-feeds', ...await measure() });
+                if (width === 400) assert.ok(await run(`(() => {
+                  const name = document.querySelector('.feed-name').getBoundingClientRect();
+                  const actions = document.querySelector('.feed-actions').getBoundingClientRect();
+                  return actions.top > name.bottom && name.width > 200;
+                })()`), `RSS feed details have room at 400px in ${theme}`);
+                await run(`document.querySelectorAll('.rss-tab')[1].click();void 0`);
+                await pause(120);
+                assert.ok(await run(`(() => {
+                  const input = document.querySelector('.items-search-input');
+                  inputValue(input, 'Linux');
+                  document.querySelector('.items-search-clear').click();
+                  const sample = document.body.appendChild(document.createElement('span'));
+                  sample.style.backgroundColor = 'var(--ap-field-face)';
+                  const background = getComputedStyle(sample).backgroundColor;
+                  sample.remove();
+                  return document.activeElement === input && getComputedStyle(input.parentElement).backgroundColor === background &&
+                    getComputedStyle(input).backgroundColor === 'rgba(0, 0, 0, 0)';
+                })()`), `RSS search keeps its tint and restores focus after clearing at ${width}px`);
+                await capture(`${phase}-${theme}-${width}-rss-items`);
+                geometry.push({ theme, width, kind: 'rss-items', ...await measure() });
+                assert.ok(await run(`(() => {
+                  const buttons = [...document.querySelectorAll('.item-row:first-child .item-actions button')]
+                    .map(button => button.getBoundingClientRect());
+                  return buttons.length === 2 && Math.abs(buttons[0].y + buttons[0].height / 2 - buttons[1].y - buttons[1].height / 2) < 1;
+                })()`), `RSS item actions line up in ${theme} at ${width}px`);
+              }
+              await run(`dom.flushSync(()=>document.querySelectorAll('.rss-tab')[2].click());clickText('rss.rule.add');`);
+              await pause(100);
+            }
             if (kind === 'roomhead') await run(`profile.name='Очень длинное имя участника комнаты для проверки переноса';dom.flushSync(()=>mounted.render(React.createElement(RoomHeader)));`);
             await capture(phase + '-' + theme + '-' + width + '-' + kind);
             const measurement = await measure();
             geometry.push({ theme, width, kind, ...measurement });
           }
         }
-        for (const zoom of [1.25, 1.5]) {
+        for (const zoom of (interfaceAudit ? [] : [1.25, 1.5])) {
           win.setContentSize(760,620);win.webContents.setZoomFactor(zoom);await pause(100);
           for (const kind of ['modal','roomhead','dialog']) {
             if (kind === 'dialog') {

@@ -4,6 +4,7 @@
 
 .rss-page {
   --rss-inline-gutter: clamp(14px, 2.4vw, 24px);
+  container: rss / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -389,7 +390,38 @@
 }
 
 .item-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
+}
+
+@container rss (max-width: 560px) {
+  .feed-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 10px 12px;
+  }
+  .feed-status-dot { margin-block-start: 5px; }
+  .feed-actions { grid-column: 2; flex-wrap: wrap; }
+  .item-row { gap: 8px; padding-inline: 10px; }
+  .item-meta { gap: 8px; overflow: hidden; white-space: nowrap; }
+}
+
+html[data-material="lens"][data-glass-scopes~="header"] .rss-header {
+  background: var(--ap-workspace-sheen), color-mix(in srgb, var(--ap-workspace-fill) 55%, var(--color-bg-secondary));
+  border-color: var(--ap-workspace-rim);
+}
+
+html[data-material="lens"][data-glass-scopes~="panels"] .rss-page {
+  & :is(.feed-card, .items-list) {
+    border-radius: var(--ap-radius-cards, 16px);
+    background: color-mix(in srgb, var(--ap-workspace-fill) 65%, var(--color-bg-secondary));
+  }
+  & :is(.feed-view-btn, .feed-edit-btn, .feed-toggle-btn, .feed-delete-btn) {
+    border-radius: var(--ap-radius-buttons, 12px);
+  }
 }
 
 .check-done {

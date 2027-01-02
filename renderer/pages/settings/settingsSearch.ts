@@ -3,6 +3,7 @@ export interface SettingSearchEntry {
   section: string;
   labelKey: TranslationKey;
   descriptionKey?: TranslationKey;
+  aliases?: readonly TranslationKey[];
   parentKey?: TranslationKey;
   kind: 'row' | 'card' | 'control';
 }
@@ -16,7 +17,8 @@ export function searchSettings(entries: readonly SettingSearchEntry[], query: st
   const terms = normalized.split(' ');
   return entries.map((entry, order) => {
     const label = t(entry.labelKey), description = entry.descriptionKey ? t(entry.descriptionKey) : '';
-    const title = normalizeSettingsSearch(label), text = title + ' ' + normalizeSettingsSearch(description);
+    const title = normalizeSettingsSearch(label);
+    const text = normalizeSettingsSearch([label, description, ...(entry.aliases ?? []).map(t)].join(' '));
     if (!terms.every(term => text.includes(term))) return null;
     const score = title === normalized ? 100 : title.startsWith(normalized) ? 80 : title.includes(normalized) ? 60 : terms.every(term => title.includes(term)) ? 40 : 20;
     return { ...entry, label, description, score: score + (entry.kind === 'row' ? 2 : 0), order };

@@ -16,4 +16,4 @@ window.__perfOverrides = {
 };
 window.__perfBaseline = { downloads: 100, files: 1000, messages: 200, history: 0, capabilities: ['file-sync-v1'] };
 require('./performance-renderer-entry.cjs');
-window.perfNavigate = page => document.querySelector('.pillar-btn:' + (page === 'rooms' ? 'last' : 'first') + '-child').click();
+window.perfNavigate = page => document.querySelectorAll('.pillar-switch .pillar-btn')[page === 'rooms' ? 1 : 0].click();

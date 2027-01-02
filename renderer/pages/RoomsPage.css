@@ -168,6 +168,17 @@
   .room-detail-actions .btn { padding-inline: 8px; min-width: 34px; min-height: 34px; justify-content: center; }
   .room-detail-actions .btn-label { display: none; }
 }
+@container room (max-width: 400px) {
+  .room-detail-head { grid-template-columns: minmax(0, 1fr); }
+  .room-detail-actions { grid-area: 2 / 1; justify-self: start; }
+  .room-detail-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 
 /* Owner-set topic line under the room name. */
 .room-topic {
@@ -1883,12 +1894,26 @@
 }
 /* Keep the avatar or checkbox beside the name. Actions sit on a second row
    when the dock column or detached window is narrow. */
-@container dock (max-width: 372px) {
-  .room-files-panel .room-file { display: grid; grid-template-columns: auto minmax(0, 1fr) 22px; gap: 6px 8px; }
+@container dock (max-width: 420px) {
+  .room-files-panel .room-file {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 22px;
+    gap: 6px 4px;
+    padding-inline: 10px;
+  }
   .room-files-panel .room-file-leading { grid-column: 1; grid-row: 1; align-self: start; }
-  .room-files-panel .room-file-main { grid-column: 2; grid-row: 1; order: 0; }
-  .room-files-panel .room-file-status { grid-column: 3; grid-row: 1; min-width: 0; align-self: start; }
-  .room-files-panel .room-file-acts { grid-column: 2 / -1; grid-row: 2; justify-self: start; max-width: 100%; flex-wrap: wrap; opacity: 1; }
+  .room-files-panel .room-file-main { grid-column: 2 / -1; grid-row: 1; order: 0; }
+  .room-files-panel .room-file-status { grid-column: 3; grid-row: 2; min-width: 0; }
+  .room-files-panel .room-file-acts { grid-column: 2; grid-row: 2; justify-self: start; max-width: 100%; flex-wrap: wrap; opacity: 1; }
+  .room-files-panel .room-file-name { align-items: flex-start; gap: 4px; }
+  .room-files-panel .room-file-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .room-files-panel .room-file-name > svg { flex: none; margin-block-start: 2px; }
   .room-files-panel .room-autofetch .toggle-label { display: none; }
   .room-files-panel .room-section-title-actions { gap: 6px; flex-shrink: 0; }
 }
@@ -2093,10 +2118,7 @@
 }
 
 .room-limit input:focus {
-  outline: none;
   border-color: var(--color-accent-primary);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35),
-              0 0 0 1px color-mix(in srgb, var(--color-accent-primary) 40%, transparent);
 }
 
 /* ── Identicon ─────────────────────────────────────────────────────────── */
@@ -2144,7 +2166,7 @@
   font-family: var(--font-family);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
-.rooms-input:focus { outline: none; border-color: var(--color-border-focus); box-shadow: var(--shadow-focus); }
+.rooms-input:focus { border-color: var(--color-border-focus); }
 .rooms-input-code { font-family: var(--font-family-mono); letter-spacing: 0.02em; }
 
 /* Leave-room dialog: two stacked option cards (keep files / delete files) */

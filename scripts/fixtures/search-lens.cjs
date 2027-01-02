@@ -114,7 +114,7 @@ module.exports = async function searchLens({ win, run, wait, root, hardware }) {
   await check("!!document.querySelector('.glass-lens-menu[role=menu]') && document.querySelector('.row-menu-btn').getAttribute('aria-expanded')==='true'");
   await run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   await check("document.querySelector('.row-menu-btn').getAttribute('aria-expanded')==='false'");
-  if (hardware) {
+  if (hardware && !process.argv.includes('--interface-audit')) {
     await require('./search-scroll-performance.cjs')({ run, wait, output });
     return;
   }
@@ -126,6 +126,8 @@ module.exports = async function searchLens({ win, run, wait, root, hardware }) {
   await run("theme('light');document.querySelector('.release-filters summary').click()");
   await capture('filters');
   await run("theme('dark');document.querySelector('.refine-clear').click();document.querySelector('.release-filters summary').click()");
+  assert.equal(await run("document.activeElement === document.querySelector('.refine-input')"), true,
+    'Clearing the result filter returns focus to the input');
   await check("document.querySelector('.search-result-count').innerText.includes('96')");
   win.setContentSize(400,820);
   await run(`downloadHistory=[{downloadId:'removed',infoHash:samples[0].infoHash,name:samples[0].title,
@@ -139,35 +141,54 @@ module.exports = async function searchLens({ win, run, wait, root, hardware }) {
   await check(slots);
   await check("[...document.querySelectorAll('.results-filters,.results-row,.search-sources,.page-content')].every(el=>el.scrollWidth<=el.clientWidth+1)");
   await capture('narrow');
+  if (process.argv.includes('--interface-audit')) {
+    const { themes, applyAuditTheme } = require('./interface-audit-theme.cjs');
+    for (const palette of themes) {
+      await applyAuditTheme(run, palette);
+      if (palette.profile) await check("document.documentElement.hasAttribute('data-app-video-ready')");
+      for (const width of [1120, 400]) {
+        win.setContentSize(width,820);
+        await capture(`audit-${palette.name}-${width}-search`);
+        if (width === 400) await check(`(() => {
+          const actions = document.querySelector('.search-header-actions');
+          const boxes = [...actions.children].map(child => child.getBoundingClientRect());
+          return boxes.length === 2 && Math.abs(boxes[0].top - boxes[1].top) < 1 && boxes[1].right <= innerWidth;
+        })()`);
+        await run(`document.querySelector('.release-filters summary').click()`);
+        await capture(`audit-${palette.name}-${width}-filters`);
+        await run(`document.querySelector('.release-filters summary').click()`);
+      }
+    }
+    await applyAuditTheme(run, themes[0]);
+  }
   await run("paint.paintAppearance({...preset,background:'living',motion:true})");
-  const reveal = await run(`(() => {
+  const { readMenuGlassFrame } = require('./button-menu-motion.cjs');
+  const reveal = await run(`(async () => {
     const flush = require(path.join(root,'node_modules/react-dom')).flushSync;
     const trigger = document.querySelector('.row-menu-btn');
     const motionFor = menu => menu.getAnimations().find(animation =>
       animation.effect.getKeyframes().some(frame => '--ap-menu-thickness' in frame));
     flush(() => trigger.click());
     const menu = document.querySelector('.glass-lens-menu[role=menu]');
-    const bridge = document.querySelector('.glass-menu-bridge');
     const motion = motionFor(menu);
-    if (!bridge || !motion) return { bridge: !!bridge, motion: !!motion };
-    for (const animation of [motion, bridge.getAnimations()[0]]) {
-      animation.pause(); animation.currentTime = 52;
-    }
+    if (!motion || menu.dataset.glassReveal!=='button') return null;
+    motion.pause(); motion.currentTime = 0;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const origin=(${readMenuGlassFrame.toString()})(menu), anchor=trigger.getBoundingClientRect();
+    motion.currentTime = 52;
     const active = getComputedStyle(menu).getPropertyValue('--ap-menu-thickness');
-    const anchor = trigger.getBoundingClientRect(), joint = bridge.getBoundingClientRect();
-    const panel = menu.getBoundingClientRect();
+    const left=parseFloat(menu.style.left), top=parseFloat(menu.style.top);
     flush(() => document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
     const reverse = motionFor(menu);
     const first = reverse?.effect.getKeyframes()[0]['--ap-menu-thickness'];
-    return {
-      onButton: joint.left >= anchor.left - 1 && joint.right <= anchor.right + 1 &&
-        Math.min(Math.abs(joint.top - anchor.bottom), Math.abs(joint.bottom - anchor.top)) < 1,
-      insideWindow: panel.left >= 0 && panel.right <= innerWidth && panel.top >= 0 && panel.bottom <= innerHeight,
+    return { origin, anchor:anchor.toJSON(), flags:{
+      onButton: Math.max(...['left','right','top','bottom'].map(key=>Math.abs(origin[key]-anchor[key]))) < 2,
+      insideWindow: left >= 0 && left + menu.offsetWidth <= innerWidth && top >= 0 && top + menu.offsetHeight <= innerHeight,
       reversible: menu.inert && Math.abs(Number(active) - Number(first)) <= .015,
-    };
+    } };
   })()`);
-  assert.deepEqual(reveal, { onButton:true, insideWindow:true, reversible:true });
-  await check("!document.querySelector('.glass-menu-bridge,.glass-lens-menu[role=menu]')");
+  assert.deepEqual(reveal?.flags, { onButton:true, insideWindow:true, reversible:true }, JSON.stringify(reveal));
+  await check("!document.querySelector('.glass-lens-menu[role=menu]')");
   await run("document.querySelector('.search-header-actions .tab-btn').click()");
   await check("document.querySelectorAll('.provider-card').length===3");
   await check("[...document.querySelectorAll('.providers-panel,.provider-card')].every(el=>el.scrollWidth<=el.clientWidth+1)");

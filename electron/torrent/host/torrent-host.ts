@@ -31,6 +31,7 @@ interface EngineManager {
   isAltSpeedEnabled(): boolean;
   /** Native engine only — the webtorrent manager cannot bind and omits it. */
   getVpnBindStatus?(): unknown;
+  applyIpBlocklist(ranges: Array<[number, number]>): void | Promise<void>;
   getCastFileInfo(id: string, fileIndex: number): unknown;
   onStats(cb: (stats: DownloadStats[]) => void): () => void;
   onComplete(cb: (info: { id: string; name: string }) => void): () => void;
@@ -142,6 +143,10 @@ port.on('message', async (e) => {
         // yet at the postState() below, so main's mirror would otherwise keep 0.
         manager.onListening(() => postState());
         await manager.initialize();
+        if (msg.ipBlocklist?.length) {
+          try { await manager.applyIpBlocklist(msg.ipBlocklist); }
+          catch (error) { console.error('[host] initial IP blocklist failed:', error); }
+        }
         postState();
         post({ kind: 'ready' });
       } catch (err) {
