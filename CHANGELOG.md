@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [3.6.0-rc.1]
+
+- Refine Liquid Glass contrast, curved edges, and menu transitions across downloads, rooms, settings, and playback.
+- Bring theme, background, and lens controls together in the theme editor.
+- Keep the torrent engine idle on an empty library until it is needed, and avoid sending the download list through the engine during refresh.
+- Start monitoring audio devices when voice settings or a call needs them, reducing memory use in rooms used for chat or files.
+
 ## [3.5.0] - 2026-12-05
 
 Havvn 3.5 improves room transfers when sources go offline and adds a way to ask trusted room members to seed a stalled torrent.
